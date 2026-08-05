@@ -85,7 +85,8 @@ internal fun HeroFeature(
     ) {
         // 封面层
         RemoteCoverV2(
-            url = coverUrl(serverUrl, token, item),
+            url = coverUrl(serverUrl, item),
+            authToken = token,
             label = mediaTypeLabelV2(item.mediaType),
             accent = accent,
             decodeWidthPx = 640,
@@ -315,7 +316,8 @@ private fun QueueTile(
                     .aspectRatio(2f / 3f),
             ) {
                 RemoteCoverV2(
-                    url = coverUrl(serverUrl, token, item),
+                    url = coverUrl(serverUrl, item),
+                    authToken = token,
                     label = mediaTypeLabelV2(item.mediaType),
                     accent = typeAccent(item.mediaType),
                     decodeWidthPx = 260,

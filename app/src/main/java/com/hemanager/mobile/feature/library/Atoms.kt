@@ -310,7 +310,8 @@ internal fun MediaDetailRowV2(
                     .height(116.dp)
                 ) {
                     RemoteCoverV2(
-                        url = coverUrl(serverUrl, token, item),
+                        url = coverUrl(serverUrl, item),
+                        authToken = token,
                         label = mediaTypeLabelV2(item.mediaType),
                         accent = accent,
                         decodeWidthPx = 220,
@@ -415,6 +416,7 @@ internal fun TinyBadgeV2(label: String, color: Color, modifier: Modifier = Modif
 @Composable
 internal fun RemoteCoverV2(
     url: String?,
+    authToken: String,
     label: String,
     accent: Color,
     decodeWidthPx: Int = 240,
@@ -443,6 +445,7 @@ internal fun RemoteCoverV2(
         )
         CoilCoverImage(
             url = url,
+            authToken = authToken,
             label = label,
             decodeWidthPx = decodeWidth,
             decodeHeightPx = decodeHeight,

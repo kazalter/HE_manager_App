@@ -144,20 +144,22 @@ internal fun openItem(
     })
 }
 
-internal fun coverUrl(serverUrl: String, token: String, item: MediaItem): String? {
+internal fun coverUrl(serverUrl: String, item: MediaItem): String? {
     val cover = item.coverPath
     if (cover.isNullOrBlank() || cover == "null") return null
     // URL-encode the path so that thumbnails with non-ASCII characters (e.g. Japanese
     // dirname containing parens, brackets, CJK) reach the server intact.
     val encoded = android.net.Uri.encode(cover, "")
-    return "$serverUrl/mobile/thumbnails/$encoded?${ApiClient.tokenQuery(token)}"
+    // List thumbnails authenticate through Coil's Authorization header. Keeping the token
+    // out of the URL prevents it leaking through logs, cache keys, and diagnostics.
+    return "$serverUrl/mobile/thumbnails/$encoded"
 }
 
 /** 创作者头像 URL（封面路径走 mobile/thumbnails，独立于 MediaItem.coverPath）。 */
-internal fun creatorThumbUrl(serverUrl: String, token: String, coverPath: String?): String? {
+internal fun creatorThumbUrl(serverUrl: String, coverPath: String?): String? {
     if (coverPath.isNullOrBlank() || coverPath == "null") return null
     val encoded = android.net.Uri.encode(coverPath, "")
-    return "$serverUrl/mobile/thumbnails/$encoded?${ApiClient.tokenQuery(token)}"
+    return "$serverUrl/mobile/thumbnails/$encoded"
 }
 
 

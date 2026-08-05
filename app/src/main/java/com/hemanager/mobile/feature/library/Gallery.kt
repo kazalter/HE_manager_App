@@ -211,6 +211,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hemanager.mobile.data.HePrefs
 import com.hemanager.mobile.data.image.coverCacheKey
+import com.hemanager.mobile.data.image.bearerHeaders
 import com.hemanager.mobile.data.image.coverDecodeBucketPx
 import com.hemanager.mobile.data.image.coverImageRequest
 import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
@@ -762,7 +763,7 @@ private class NativeImageGalleryAdapterV2(
             lp.height = tilePx.coerceAtLeast(1)
             root.layoutParams = lp
         }
-        val placeholder = imageGalleryPlaceholderColor(coverUrl(serverUrl, token, item) ?: item.title)
+        val placeholder = imageGalleryPlaceholderColor(coverUrl(serverUrl, item) ?: item.title)
         root.setBackgroundColor(placeholder.toArgbInt())
         holder.favoriteBadge.visibility = if (item.favorite) View.VISIBLE else View.GONE
         holder.missingBadge.visibility = if (item.missing) View.VISIBLE else View.GONE
@@ -773,7 +774,7 @@ private class NativeImageGalleryAdapterV2(
 
         holder.disposable?.dispose()
         holder.imageView.setImageDrawable(null)
-        val url = coverUrl(serverUrl, token, item)
+        val url = coverUrl(serverUrl, item)
         if (url.isNullOrBlank()) return
         val decodePx = imageGalleryDecodeBucketPx(tilePx, columns)
         val key = coverCacheKey(url, decodePx, decodePx)
@@ -786,6 +787,7 @@ private class NativeImageGalleryAdapterV2(
             memoryCachePolicy(CachePolicy.ENABLED)
             diskCachePolicy(CachePolicy.ENABLED)
             networkCachePolicy(if (networkAllowed) CachePolicy.ENABLED else CachePolicy.DISABLED)
+            if (token.isNotBlank()) headers(bearerHeaders(token))
             crossfade(false)
         }
     }

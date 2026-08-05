@@ -8,6 +8,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
+import okhttp3.Headers
 
 // ---------------------------------------------------------------------------
 // 这个文件集中所有「为媒体封面图构造 Coil 请求/缓存 key」的逻辑。
@@ -102,7 +103,8 @@ fun coverImageRequest(
     reqWidth: Int,
     reqHeight: Int,
     crossfadeMillis: Int = 80,
-    networkAllowed: Boolean = true
+    networkAllowed: Boolean = true,
+    authToken: String = "",
 ): ImageRequest {
     val width = coverDecodeBucketPx(reqWidth)
     val height = coverDecodeBucketPx(reqHeight)
@@ -117,8 +119,16 @@ fun coverImageRequest(
         .memoryCachePolicy(CachePolicy.ENABLED)
         .diskCachePolicy(CachePolicy.ENABLED)
         .networkCachePolicy(if (networkAllowed) CachePolicy.ENABLED else CachePolicy.DISABLED)
+    if (authToken.isNotBlank()) {
+        builder.headers(bearerHeaders(authToken))
+    }
     if (crossfadeMillis > 0) {
         builder.crossfade(crossfadeMillis)
     }
     return builder.build()
 }
+
+/** Authentication headers for protected thumbnail requests. Tokens never enter URLs/cache keys. */
+fun bearerHeaders(token: String): Headers = Headers.Builder()
+    .set("Authorization", "Bearer $token")
+    .build()

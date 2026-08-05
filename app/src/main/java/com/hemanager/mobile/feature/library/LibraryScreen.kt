@@ -167,6 +167,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -175,6 +176,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -225,6 +227,9 @@ import com.hemanager.mobile.data.image.coverImageRequest
 import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
 import com.hemanager.mobile.data.image.imageGalleryPlaceholderColor
 import com.hemanager.mobile.data.image.isCoverInMemory
+import com.hemanager.mobile.data.media.MediaPagingController
+import com.hemanager.mobile.data.media.MediaQuery
+import com.hemanager.mobile.data.media.ServerMediaPageLoader
 import com.hemanager.mobile.feature.login.LoginScreen
 import com.hemanager.mobile.ui.components.BrandMark
 import com.hemanager.mobile.ui.components.GlassPanel
@@ -256,6 +261,7 @@ internal val imageGalleryPerfLogTag = "ImageGalleryPerf"
 @Composable
 internal fun CoilCoverImage(
     url: String?,
+    authToken: String = "",
     label: String,
     decodeWidthPx: Int,
     decodeHeightPx: Int,
@@ -271,14 +277,15 @@ internal fun CoilCoverImage(
     val loader = LocalCoverImageLoader.current
     val width = remember(decodeWidthPx) { coverDecodeBucketPx(decodeWidthPx) }
     val height = remember(decodeHeightPx) { coverDecodeBucketPx(decodeHeightPx) }
-    val request = remember(url, width, height, crossfadeMillis, networkAllowed, requestRestartKey) {
+    val request = remember(url, authToken, width, height, crossfadeMillis, networkAllowed, requestRestartKey) {
         coverImageRequest(
             context,
             url,
             width,
             height,
             crossfadeMillis,
-            networkAllowedProvider?.invoke() ?: networkAllowed
+            networkAllowedProvider?.invoke() ?: networkAllowed,
+            authToken,
         )
     }
 
@@ -304,19 +311,30 @@ internal fun LibraryScreenV2(
     val hostUiController = com.hemanager.mobile.ui.host.LocalHostUiController.current
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
-    var mediaType by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf("") }
+    var mediaType by rememberSaveable { mutableStateOf("") }
+    var statusFilter by rememberSaveable { mutableStateOf("") }
     // sourceFilter / sortFilter 来自 HE OP filter sheet 新增的两个分区。
     // sourceFilter 走客户端筛（MediaItem.sourceSite 字段，来自 backend Media.source_site）：
     //   "all" → 不筛；"local" → sourceSite==null；其它 → sourceSite 精确匹配 ("x" / "wnacg" / "asmr" / "bd2")
-    // sortFilter / search 在首轮全量拉取后走客户端即时筛排；手动刷新和 onResume 才重新请求后端。
-    var sourceFilter by remember { mutableStateOf("all") }
-    var sortFilter by remember { mutableStateOf("added") }
-    var search by remember { mutableStateOf("") }
-    var allItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var requestId by remember { mutableStateOf(0) }
+    // mediaType / sortFilter / debouncedSearch 直接交给服务端分页；服务端尚未提供的
+    // status/source 筛选只作用于当前已加载页，不再为了本地筛选拉取整个媒体库。
+    var sourceFilter by rememberSaveable { mutableStateOf("all") }
+    var sortFilter by rememberSaveable { mutableStateOf("added") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var debouncedSearch by rememberSaveable { mutableStateOf(search.trim()) }
+    val pagingController = remember(serverUrl, token) {
+        MediaPagingController(
+            scope = scope,
+            loader = ServerMediaPageLoader(serverUrl, token),
+        )
+    }
+    DisposableEffect(pagingController) {
+        onDispose { pagingController.close() }
+    }
+    val pagingState by pagingController.state.collectAsState()
+    val allItems = pagingState.items
+    val loading = pagingState.refreshing
+    val error = pagingState.error?.let(::readableError)
     val mediaFilters = remember {
         listOf(
             FilterOption("全部", ""),
@@ -402,23 +420,14 @@ internal fun LibraryScreenV2(
     val pendingDeletes = remember { mutableStateMapOf<Int, Job>() }
     val snackbarHostState = remember { SnackbarHostState() }
     var unauthorizedHandled by remember { mutableStateOf(false) }
-    val visibleItems by remember {
-        derivedStateOf {
-            sortMediaItems(
-                allItems.filter { item ->
-                    item.id !in pendingDeletes &&
-                        (mediaType.isBlank() || item.mediaType == mediaType) &&
-                        matchesStatusV2(item, statusFilter) &&
-                        matchesSource(item, sourceFilter) &&
-                        matchesSearch(item, search)
-                },
-                sortFilter
-            )
+    val visibleItems = remember(allItems, statusFilter, sourceFilter, pendingDeletes.size) {
+        allItems.filter { item ->
+            item.id !in pendingDeletes &&
+                matchesStatusV2(item, statusFilter) &&
+                matchesSource(item, sourceFilter)
         }
     }
-    val visibleGridRows by remember {
-        derivedStateOf { visibleItems.chunked(3) }
-    }
+    val visibleGridRows = remember(visibleItems) { visibleItems.chunked(3) }
     val listState = rememberLazyListState()
     val imageGridState = rememberLazyGridState()
     var coverPrefetchJob by remember { mutableStateOf<Job?>(null) }
@@ -426,6 +435,9 @@ internal fun LibraryScreenV2(
     var visibleCoverWarmupJob by remember { mutableStateOf<Job?>(null) }
     val visibleCoverWarmupDisposables = remember { mutableListOf<coil.request.Disposable>() }
     var imageGalleryRecyclerView by remember { mutableStateOf<RecyclerView?>(null) }
+    var imageGallerySavedPosition by rememberSaveable { mutableIntStateOf(0) }
+    var imageGallerySavedOffset by rememberSaveable { mutableIntStateOf(0) }
+    var imageGalleryRestorePending by remember { mutableStateOf(true) }
     var imageGalleryBackTopVisible by remember { mutableStateOf(false) }
     var imageGalleryCurrentColumns by remember { mutableStateOf(5) }
     val imageGalleryNetworkAllowed = remember { AtomicBoolean(true) }
@@ -444,6 +456,66 @@ internal fun LibraryScreenV2(
         }
     }
     val galleryPrefs = remember { HePrefs(context) }
+
+    LaunchedEffect(listState, viewMode, mediaType, pagingController, visibleItems.size) {
+        if (mediaType == "image") return@LaunchedEffect
+        val expectedMediaRows = when (viewMode) {
+            LibraryViewMode.Grid -> (visibleItems.size + 2) / 3
+            else -> visibleItems.size
+        }
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            last to layout.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .collect { (last, total) ->
+                val prefetchRows = if (viewMode == LibraryViewMode.Grid) 4 else 10
+                // LazyColumn briefly reports the old header-only layout on refresh. Waiting
+                // until the loaded media rows are present prevents an eager second-page fetch.
+                if (
+                    expectedMediaRows > 0 &&
+                    total >= expectedMediaRows &&
+                    last >= total - prefetchRows - 1
+                ) {
+                    pagingController.append()
+                }
+            }
+    }
+
+    DisposableEffect(imageGalleryRecyclerView, pagingController) {
+        val recyclerView = imageGalleryRecyclerView
+        if (recyclerView == null) return@DisposableEffect onDispose { }
+        val listener = object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                val layout = recyclerView.layoutManager as? GridLayoutManager ?: return
+                val first = layout.findFirstVisibleItemPosition().coerceAtLeast(0)
+                imageGallerySavedPosition = first
+                imageGallerySavedOffset = layout.findViewByPosition(first)?.top ?: 0
+                val last = layout.findLastVisibleItemPosition()
+                val total = recyclerView.adapter?.itemCount ?: 0
+                if (total > 0 && last >= total - 11) pagingController.append()
+            }
+        }
+        recyclerView.addOnScrollListener(listener)
+        onDispose { recyclerView.removeOnScrollListener(listener) }
+    }
+
+    LaunchedEffect(imageGalleryRecyclerView, allItems.size, imageGalleryRestorePending) {
+        val recyclerView = imageGalleryRecyclerView ?: return@LaunchedEffect
+        if (!imageGalleryRestorePending) return@LaunchedEffect
+        if (imageGallerySavedPosition == 0) {
+            imageGalleryRestorePending = false
+            return@LaunchedEffect
+        }
+        if (allItems.size > imageGallerySavedPosition) {
+            (recyclerView.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(
+                imageGallerySavedPosition,
+                imageGallerySavedOffset,
+            )
+            imageGalleryRestorePending = false
+        }
+    }
     // 列数是 pinch 的主单位（用户偏好稳定值就是列数，不是瓦片像素）。pinch 期间
     // 只动 pinchVisualScale，不动 spanCount；松手时一次性 swap 列数 + snap scale 回 1。
     val initialImageGalleryColumns = remember {
@@ -598,7 +670,7 @@ internal fun LibraryScreenV2(
             .distinct()
             .mapNotNull { visibleItems.getOrNull(it) }
             .filter { item ->
-                val url = coverUrl(serverUrl, token, item)
+                val url = coverUrl(serverUrl, item)
                 url != null && !coverImageLoader.isCoverInMemory(url, reqWidth, reqHeight)
             }
         if (itemsToLoad.isEmpty()) return
@@ -613,9 +685,16 @@ internal fun LibraryScreenV2(
                 coroutineScope {
                     chunk.forEach { item ->
                         launch {
-                            val url = coverUrl(serverUrl, token, item) ?: return@launch
+                            val url = coverUrl(serverUrl, item) ?: return@launch
                             val disposable = coverImageLoader.enqueue(
-                                coverImageRequest(context, url, reqWidth, reqHeight, crossfadeMillis = 0)
+                                coverImageRequest(
+                                    context,
+                                    url,
+                                    reqWidth,
+                                    reqHeight,
+                                    crossfadeMillis = 0,
+                                    authToken = token,
+                                )
                             )
                             synchronized(visibleCoverWarmupDisposables) {
                                 visibleCoverWarmupDisposables.add(disposable)
@@ -670,7 +749,7 @@ internal fun LibraryScreenV2(
                 .drop((startIndex - 8).coerceAtLeast(0))
                 .take(64)
         }.filter { item ->
-            val url = coverUrl(serverUrl, token, item)
+            val url = coverUrl(serverUrl, item)
             url != null && !coverImageLoader.isCoverInMemory(url, reqWidth, reqHeight)
         }
         if (itemsToPrefetch.isEmpty()) return
@@ -689,9 +768,16 @@ internal fun LibraryScreenV2(
                 coroutineScope {
                     chunk.forEach { item ->
                         launch {
-                            val url = coverUrl(serverUrl, token, item) ?: return@launch
+                            val url = coverUrl(serverUrl, item) ?: return@launch
                             val disposable = coverImageLoader.enqueue(
-                                coverImageRequest(context, url, reqWidth, reqHeight, crossfadeMillis = 0)
+                                coverImageRequest(
+                                    context,
+                                    url,
+                                    reqWidth,
+                                    reqHeight,
+                                    crossfadeMillis = 0,
+                                    authToken = token,
+                                )
                             )
                             synchronized(coverPrefetchDisposables) {
                                 coverPrefetchDisposables.add(disposable)
@@ -783,25 +869,7 @@ internal fun LibraryScreenV2(
         return true
     }
 
-    fun load() {
-        val currentRequest = requestId + 1
-        requestId = currentRequest
-        loading = true
-        error = null
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { ApiClient(serverUrl, token).getMedia() }
-            }
-            if (requestId != currentRequest) return@launch
-            loading = false
-            result.onSuccess { allItems = it }
-            result.onFailure {
-                if (handleUnauthorized(it)) return@onFailure
-                // error state 已经走 ErrorPanelV2，不再额外弹 Toast 避免重复
-                error = readableError(it)
-            }
-        }
-    }
+    fun load() = pagingController.refresh()
 
     // Single dispatch point for all per-card quick actions (long-press grid overlay
     // and left-swipe pane both call this). Optimistic local update first, network
@@ -811,21 +879,17 @@ internal fun LibraryScreenV2(
         when (action) {
             "favorite" -> {
                 val target = !item.favorite
-                allItems = allItems.map {
-                    if (it.id == item.id) it.copy(favorite = target) else it
-                }
+                pagingController.updateItem(item.id) { it.copy(favorite = target) }
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
                         runCatching { ApiClient(serverUrl, token).toggleFavorite(item.id, target) }
                     }
                     result.onSuccess { fresh ->
-                        allItems = allItems.map { if (it.id == fresh.id) fresh else it }
+                        pagingController.updateItem(fresh)
                     }
                     result.onFailure {
                         // Roll back optimistic flip and surface the error.
-                        allItems = allItems.map {
-                            if (it.id == item.id) it.copy(favorite = !target) else it
-                        }
+                        pagingController.updateItem(item.id) { it.copy(favorite = !target) }
                         if (handleUnauthorized(it)) return@onFailure
                         snackbarHostState.showSnackbar(
                             message = "收藏失败: ${readableError(it)}",
@@ -856,7 +920,7 @@ internal fun LibraryScreenV2(
                         runCatching { ApiClient(serverUrl, token).deleteMedia(item.id) }
                     }
                     outcome.onSuccess {
-                        allItems = allItems.filterNot { it.id == item.id }
+                        pagingController.removeItem(item.id)
                         pendingDeletes.remove(item.id)
                     }
                     outcome.onFailure {
@@ -873,8 +937,28 @@ internal fun LibraryScreenV2(
         }
     }
 
-    LaunchedEffect(serverUrl, token) {
-        load()
+    LaunchedEffect(search) {
+        delay(400L)
+        debouncedSearch = search.trim()
+    }
+
+    val serverSort = when (sortFilter) {
+        "name" -> "title"
+        "rating" -> "rating"
+        "opened" -> "opened"
+        else -> "date"
+    }
+    LaunchedEffect(serverUrl, token, mediaType, debouncedSearch, serverSort) {
+        pagingController.submitQuery(
+            MediaQuery(
+                mediaType = mediaType,
+                search = debouncedSearch,
+                sort = serverSort,
+            )
+        )
+    }
+    LaunchedEffect(pagingState.error) {
+        pagingState.error?.let { handleUnauthorized(it) }
     }
 
     // Activity 重回前台时刷新媒体库；首次进入由上方 LaunchedEffect 负责初次加载，跳过避免重复。
@@ -903,7 +987,7 @@ internal fun LibraryScreenV2(
         drawerContent = {
             AppDrawerV2(
                 serverUrl = serverUrl,
-                items = allItems,
+                totalCount = pagingState.totalCount,
                 filters = mediaFilters,
                 selectedValue = mediaType,
                 selectedStatusValue = statusFilter,
@@ -1079,7 +1163,7 @@ internal fun LibraryScreenV2(
                                     ErrorPanelV2(
                                         error = error ?: "",
                                         loading = loading,
-                                        onRetry = { load() }
+                                        onRetry = { pagingController.retry() }
                                     )
                                 }
                             }
@@ -1134,7 +1218,7 @@ internal fun LibraryScreenV2(
                                         onViewModeSelected = { viewMode = it },
                                         onMenu = { scope.launch { drawerState.open() } },
                                         onRefresh = { load() },
-                                        onRetry = { load() },
+                                        onRetry = { pagingController.retry() },
                                         onRecycler = { imageGalleryRecyclerView = it },
                                         onBackTopVisible = { visible ->
                                             imageGalleryBackTopVisible = visible
@@ -1277,7 +1361,11 @@ internal fun LibraryScreenV2(
                             enter = fadeIn(tween(180)) + expandVertically(),
                             exit = fadeOut(tween(160)) + shrinkVertically()
                         ) {
-                            ErrorPanelV2(error = error ?: "", loading = loading, onRetry = { load() })
+                            ErrorPanelV2(
+                                error = error ?: "",
+                                loading = loading || pagingState.appending,
+                                onRetry = { pagingController.retry() }
+                            )
                         }
                     }
                     item {
@@ -1348,6 +1436,11 @@ internal fun LibraryScreenV2(
                             }
                         }
                     }
+                    if (pagingState.appending) {
+                        item(key = "library-append-loading", contentType = "library-append-loading") {
+                            LoadingLineV2()
+                        }
+                    }
                     item(key = "status-stripe", contentType = "library-status") {
                         Spacer(Modifier.height(12.dp))
                         com.hemanager.mobile.ui.op.StatusStripe(
@@ -1415,7 +1508,7 @@ internal fun LibraryScreenV2(
                         onDismiss = { tagSheetItem = null },
                         onUnauthorized = { error -> handleUnauthorized(error) },
                         onTagAdded = { fresh ->
-                            allItems = allItems.map { if (it.id == fresh.id) fresh else it }
+                            pagingController.updateItem(fresh)
                             tagSheetItem = fresh
                         }
                     )

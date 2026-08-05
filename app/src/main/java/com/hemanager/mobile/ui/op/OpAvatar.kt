@@ -22,7 +22,7 @@ import com.hemanager.mobile.ui.theme.HeColors
  */
 @Composable
 fun OpAvatar(
-    modelUrl: String?,
+    modelUrl: Any?,
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     ring: Boolean = false,

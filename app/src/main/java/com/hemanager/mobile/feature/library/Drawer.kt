@@ -236,7 +236,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun AppDrawerV2(
     serverUrl: String,
-    items: List<MediaItem>,
+    totalCount: Int?,
     filters: List<FilterOption>,
     selectedValue: String,
     selectedStatusValue: String,
@@ -313,14 +313,12 @@ internal fun AppDrawerV2(
                             cn = "继续观看", en = "Continue",
                             icon = Icons.Default.History,
                             active = selectedStatusValue == "viewing",
-                            count = items.count { it.viewStatus == "viewing" },
                             onClick = { onStatusSelected("viewing") }
                         )
                         DNavRow(
                             cn = "收藏夹", en = "Starred",
                             icon = Icons.Default.StarBorder,
                             active = selectedStatusValue == "favorite",
-                            count = items.count { it.favorite },
                             onClick = { onStatusSelected("favorite") }
                         )
                         DNavRow(
@@ -354,7 +352,7 @@ internal fun AppDrawerV2(
                                 en = categoryEnLabel(option.value),
                                 icon = categoryIcon(option.value),
                                 active = selectedValue == option.value && selectedStatusValue.isBlank(),
-                                count = countForFilter(items, option.value),
+                                count = totalCount.takeIf { selectedValue == option.value },
                                 onClick = { onSelected(option.value) }
                             )
                         }

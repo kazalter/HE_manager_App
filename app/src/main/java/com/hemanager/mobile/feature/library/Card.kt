@@ -292,7 +292,8 @@ internal fun MediaCardV2(
                         .aspectRatio(1.60f)
                 ) {
                     RemoteCoverV2(
-                        url = coverUrl(serverUrl, token, item),
+                        url = coverUrl(serverUrl, item),
+                        authToken = token,
                         label = mediaTypeLabelV2(item.mediaType),
                         accent = accent,
                         decodeWidthPx = 420,
@@ -864,7 +865,8 @@ internal fun MediaGridTileV2(
             Column {
                 Box {
                     RemoteCoverV2(
-                        url = coverUrl(serverUrl, token, item),
+                        url = coverUrl(serverUrl, item),
+                        authToken = token,
                         label = mediaTypeLabelV2(item.mediaType),
                         accent = accent,
                         decodeWidthPx = 220,

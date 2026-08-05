@@ -67,6 +67,7 @@ import com.hemanager.mobile.ApiClient
 import com.hemanager.mobile.Creator
 import com.hemanager.mobile.CreatorDetail
 import com.hemanager.mobile.MediaItem
+import com.hemanager.mobile.data.image.coverImageRequest
 import com.hemanager.mobile.feature.library.FilterOption
 import com.hemanager.mobile.feature.library.coverUrl
 import com.hemanager.mobile.feature.library.creatorThumbUrl
@@ -358,7 +359,8 @@ private fun CreatorsListView(
                     CreatorDossier(
                         creator = c,
                         index = creators.indexOf(c) + 1,
-                        coverUrl = creatorThumbUrl(serverUrl, token, c.coverPath),
+                        coverUrl = creatorThumbUrl(serverUrl, c.coverPath),
+                        token = token,
                         onClick = { onCreatorClick(c) }
                     )
                 }
@@ -375,6 +377,7 @@ private fun CreatorDossier(
     creator: Creator,
     index: Int,
     coverUrl: String?,
+    token: String,
     onClick: () -> Unit,
 ) {
     // Rank 0..6 — 仅装饰，依 mediaCount 分档
@@ -389,6 +392,18 @@ private fun CreatorDossier(
     }
     val srcLabel = if (creator.kind == "x") "X-SRC" else "ARTIST"
     val opCode = "OP-${index.toString().padStart(3, '0')}"
+    val context = LocalContext.current
+    val coverRequest = remember(coverUrl, token) {
+        coverUrl?.let {
+            coverImageRequest(
+                context = context,
+                url = it,
+                reqWidth = 320,
+                reqHeight = 448,
+                authToken = token,
+            )
+        }
+    }
 
     AngularPanel(
         modifier = Modifier
@@ -405,9 +420,9 @@ private fun CreatorDossier(
                     .fillMaxWidth()
                     .aspectRatio(5f / 7f)
             ) {
-                if (coverUrl != null) {
+                if (coverRequest != null) {
                     AsyncImage(
-                        model = coverUrl,
+                        model = coverRequest,
                         contentDescription = creator.label(),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -555,7 +570,19 @@ private fun CreatorDetailView(
         else -> 0
     }
     val srcLabel = if (creator.kind == "x") "X-SRC" else "ARTIST"
-    val coverUrl = creatorThumbUrl(serverUrl, token, creator.coverPath)
+    val context = LocalContext.current
+    val coverUrl = creatorThumbUrl(serverUrl, creator.coverPath)
+    val coverRequest = remember(coverUrl, token) {
+        coverUrl?.let {
+            coverImageRequest(
+                context = context,
+                url = it,
+                reqWidth = 420,
+                reqHeight = 560,
+                authToken = token,
+            )
+        }
+    }
     val mediaList = detail?.media ?: emptyList()
     val starredCount = mediaList.count { it.favorite }
     val viewedCount = mediaList.count { it.viewStatus == "viewed" }
@@ -568,9 +595,9 @@ private fun CreatorDetailView(
                 .height(360.dp),
         ) {
             // 模糊放大背景
-            if (coverUrl != null) {
+            if (coverRequest != null) {
                 AsyncImage(
-                    model = coverUrl,
+                    model = coverRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -628,7 +655,7 @@ private fun CreatorDetailView(
                 // OpAvatar + 标题
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OpAvatar(
-                        modelUrl = coverUrl,
+                        modelUrl = coverRequest,
                         size = 72.dp,
                         ring = true,
                     )
@@ -774,7 +801,19 @@ private fun WorkTile(
     index: Int,
     onClick: () -> Unit,
 ) {
-    val cover = coverUrl(serverUrl, token, item)
+    val context = LocalContext.current
+    val cover = coverUrl(serverUrl, item)
+    val coverRequest = remember(cover, token) {
+        cover?.let {
+            coverImageRequest(
+                context = context,
+                url = it,
+                reqWidth = 240,
+                reqHeight = 320,
+                authToken = token,
+            )
+        }
+    }
     val shape = CutCornerShape(6.dp)
     Column(
         modifier = Modifier
@@ -792,9 +831,9 @@ private fun WorkTile(
                     .clip(shape)
                     .background(HeColors.Panel),
             ) {
-                if (cover != null) {
+                if (coverRequest != null) {
                     AsyncImage(
-                        model = cover,
+                        model = coverRequest,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
