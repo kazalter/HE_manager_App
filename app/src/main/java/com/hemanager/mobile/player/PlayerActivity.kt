@@ -7,10 +7,16 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Surface
 import android.util.Rational
 import android.view.OrientationEventListener
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
@@ -27,9 +33,8 @@ import com.hemanager.mobile.player.ui.PlayerColorScheme
 /**
  * Host Activity for the Compose player.
  *
- * Orientation behaviour (unchanged from Phase 1):
- *  - Activity does NOT recreate on rotation (configChanges in manifest).
- *  - "Fullscreen" = setRequestedOrientation(LANDSCAPE) + hide system bars.
+ * The Activity survives rotation and retains playback. Manual fullscreen and sensor
+ * changes share one direction policy, so handing the phone sideways cannot undo a tap.
  *
  * Phase 2 additions:
  *  - Reads `playlist_ids` int-array extra and feeds it to the ViewModel's PlaylistController.
@@ -39,7 +44,18 @@ import com.hemanager.mobile.player.ui.PlayerColorScheme
 @UnstableApi
 class PlayerActivity : ComponentActivity() {
 
-    private var orientationUnlocker: OrientationEventListener? = null
+    private var orientationSensor: OrientationEventListener? = null
+    private lateinit var orientationController: PlayerOrientationController
+    private val orientationHandler = Handler(Looper.getMainLooper())
+    private var orientationManaged = false
+    private var orientationResumed = false
+    private var lastPhysicalAngle = OrientationEventListener.ORIENTATION_UNKNOWN
+    private val settleOrientation = Runnable {
+        if (orientationManaged && orientationResumed && !isInPictureInPictureModeCompat()) {
+            applyRequestedAxis(orientationController.settle(SystemClock.elapsedRealtime(), autoRotateEnabled()))
+            scheduleOrientationSettle()
+        }
+    }
 
     private val playerViewModel by viewModels<PlayerViewModel>(
         factoryProducer = {
@@ -80,7 +96,18 @@ class PlayerActivity : ComponentActivity() {
         }
 
         val systemControls = SystemControls(this)
-        setupOrientationUnlock()
+        val initialAxis = savedInstanceState?.getString("player_orientation_axis")
+            ?.let { runCatching { PlayerOrientationController.Axis.valueOf(it) }.getOrNull() }
+            ?: displayAxis()
+        orientationController = PlayerOrientationController(
+            naturalLandscape = isNaturallyLandscape(), initialAxis = initialAxis,
+        )
+        orientationManaged = savedInstanceState?.getBoolean("player_orientation_managed") == true
+        if (orientationManaged) applyRequestedAxis(orientationController.request(initialAxis, SystemClock.elapsedRealtime()))
+        setupOrientationSensor()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = onBackOrFinish()
+        })
         playerViewModel.player.addListener(pipListener)
         updatePipParams()
 
@@ -108,8 +135,27 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        orientationResumed = true
+        if (!isInPictureInPictureModeCompat()) {
+            orientationSensor?.enable()
+            if (orientationManaged) applyRequestedAxis(orientationController.requestedAxis)
+        }
         applySystemBarsForOrientation(resources.configuration.orientation)
         updatePipParams()
+    }
+
+    override fun onPause() {
+        orientationResumed = false
+        orientationSensor?.disable()
+        orientationHandler.removeCallbacks(settleOrientation)
+        orientationController.resetSensorTracking()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("player_orientation_managed", orientationManaged)
+        outState.putString("player_orientation_axis", orientationController.requestedAxis.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStop() {
@@ -121,8 +167,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        orientationUnlocker?.disable()
-        orientationUnlocker = null
+        orientationSensor?.disable()
+        orientationSensor = null
+        orientationHandler.removeCallbacks(settleOrientation)
         playerViewModel.player.removeListener(pipListener)
         super.onDestroy()
     }
@@ -195,71 +242,81 @@ class PlayerActivity : ComponentActivity() {
         // PiP 小窗里没有地方放我们那一整套控件（和竖屏的信息区），
         // 进入时切成纯视频，退出时恢复。
         playerViewModel.setPictureInPicture(isInPictureInPictureMode)
-    }
-
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun onBackPressed() {
-        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            return
-        }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+        orientationHandler.removeCallbacks(settleOrientation)
+        orientationController.resetSensorTracking()
+        if (isInPictureInPictureMode) orientationSensor?.disable()
+        else if (orientationResumed) orientationSensor?.enable()
     }
 
     private fun onBackOrFinish() {
-        @Suppress("DEPRECATION")
-        onBackPressed()
+        val target = if (orientationManaged) orientationController.requestedAxis else displayAxis()
+        if (target == PlayerOrientationController.Axis.LANDSCAPE ||
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            requestPlayerAxis(PlayerOrientationController.Axis.PORTRAIT)
+            return
+        }
+        finish()
     }
 
     private fun toggleFullscreen() {
-        requestedOrientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
+        val axis = if (orientationManaged) orientationController.requestedAxis else displayAxis()
+        requestPlayerAxis(if (axis == PlayerOrientationController.Axis.LANDSCAPE)
+            PlayerOrientationController.Axis.PORTRAIT else PlayerOrientationController.Axis.LANDSCAPE)
     }
 
-    /**
-     * 方向锁自动解除。
-     *
-     * [toggleFullscreen] / [onBackPressed] 会把 requestedOrientation 钉成
-     * LANDSCAPE 或 PORTRAIT，而之前没有任何地方把它放回去——结果是：用户点过一次
-     * 全屏按钮之后，"转动手机自动横竖屏"就永久失效了，只能靠按钮切。
-     *
-     * 这里监听物理方向：一旦手机实际朝向已经和锁定的方向一致，就把
-     * requestedOrientation 放回 [ActivityInfo.SCREEN_ORIENTATION_USER]
-     * （跟随系统的自动旋转开关），转屏能力恢复，且不会立刻被转回去。
-     */
-    private fun setupOrientationUnlock() {
-        if (orientationUnlocker != null) return
-        orientationUnlocker = object : OrientationEventListener(this) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (orientation == ORIENTATION_UNKNOWN) return
-                val locked = requestedOrientation
-                if (
-                    locked != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE &&
-                    locked != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                ) return
-
-                val deviceIsLandscape = orientation in 60..120 || orientation in 240..300
-                val deviceIsPortrait = orientation <= 30 || orientation >= 330 ||
-                    orientation in 150..210
-                val matched = when (locked) {
-                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE -> deviceIsLandscape
-                    else -> deviceIsPortrait
-                }
-                if (matched) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
-                }
-            }
-        }
-        if (orientationUnlocker?.canDetectOrientation() == true) {
-            orientationUnlocker?.enable()
-        } else {
-            orientationUnlocker = null
-        }
+    private fun requestPlayerAxis(axis: PlayerOrientationController.Axis) {
+        orientationManaged = true
+        applyRequestedAxis(orientationController.request(axis, SystemClock.elapsedRealtime()))
+        // Arm the settle timer even when a still phone emits no new angle after a tap.
+        onPhysicalOrientation(lastPhysicalAngle)
     }
+
+    private fun setupOrientationSensor() {
+        orientationSensor = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) = onPhysicalOrientation(orientation)
+        }.takeIf { it.canDetectOrientation() }
+    }
+
+    /** Both hardware events and regression tests enter the same debounced direction policy. */
+    internal fun onPhysicalOrientation(angle: Int) {
+        lastPhysicalAngle = angle
+        if (!orientationManaged || !orientationResumed || isInPictureInPictureModeCompat()) return
+        applyRequestedAxis(orientationController.offerSensor(
+            angle, SystemClock.elapsedRealtime(), autoRotateEnabled(),
+        ))
+        scheduleOrientationSettle()
+    }
+
+    private fun scheduleOrientationSettle() {
+        orientationHandler.removeCallbacks(settleOrientation)
+        val deadline = orientationController.nextSettleAtMillis ?: return
+        orientationHandler.postDelayed(settleOrientation,
+            (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+    }
+
+    private fun applyRequestedAxis(axis: PlayerOrientationController.Axis) {
+        // Never return to USER here: Android may still have the previous sensor
+        // rotation when our physical sample has already crossed its threshold.
+        val next = if (axis == PlayerOrientationController.Axis.LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != next) requestedOrientation = next
+    }
+
+    private fun autoRotateEnabled(): Boolean =
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+
+    private fun displayAxis() = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        PlayerOrientationController.Axis.LANDSCAPE else PlayerOrientationController.Axis.PORTRAIT
+
+    @Suppress("DEPRECATION")
+    private fun isNaturallyLandscape(): Boolean {
+        val rotation = windowManager.defaultDisplay.rotation
+        val quarterTurn = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        return if (quarterTurn) !landscape else landscape
+    }
+
+    private fun isInPictureInPictureModeCompat() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
 
     private fun applySystemBarsForOrientation(orientation: Int) {
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)

@@ -211,6 +211,10 @@ private fun LibraryContent(
     val hostUiController = com.hemanager.mobile.ui.host.LocalHostUiController.current
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val galleryPrefs = remember { HePrefs(context) }
+    // Read the shared preference on each fresh screen entry, so library/favorites
+    // use the latest choice instead of restoring a stale per-tab column count.
+    var libraryGridColumns by remember { mutableIntStateOf(galleryPrefs.libraryGridColumns) }
     var mediaType by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf("") }
     var sourceFilter by rememberSaveable { mutableStateOf("all") }
@@ -312,9 +316,10 @@ private fun LibraryContent(
                 matchesSource(item, sourceFilter)
         }
     }
+    val maxLibraryColumns = if (contentWidth.value >= 600f) 6 else 4
     val columns = when (viewMode) {
-        LibraryViewMode.Large -> (contentWidth.value / 320).toInt().coerceIn(1, 4)
-        LibraryViewMode.Grid -> (contentWidth.value / 156).toInt().coerceIn(2, 9)
+        LibraryViewMode.Large -> 1
+        LibraryViewMode.Grid -> libraryGridColumns.coerceIn(1, maxLibraryColumns)
         LibraryViewMode.Detail -> 1
     }
     val mediaRows = remember(visibleItems, columns) { visibleItems.chunked(columns) }
@@ -345,8 +350,6 @@ private fun LibraryContent(
             }
         }
     }
-    val galleryPrefs = remember { HePrefs(context) }
-
     LaunchedEffect(listState, viewMode, mediaType, pagingController, mediaRows.size) {
         if (mediaType == "image") return@LaunchedEffect
         val expectedMediaRows = mediaRows.size
@@ -523,11 +526,10 @@ private fun LibraryContent(
             val px = imageGalleryDecodeBucketPx(tilePx, imageGalleryCurrentColumns)
             px to px
         } else {
-            when (viewMode) {
-                LibraryViewMode.Large -> 420 to 280
-                LibraryViewMode.Grid -> 220 to 320
-                LibraryViewMode.Detail -> 156 to 216
-            }
+            val widthDp = if (viewMode == LibraryViewMode.Detail) 68f else
+                ((contentWidth.value - 32f - 12f * (columns - 1)) / columns).coerceAtLeast(1f)
+            val widthPx = with(density) { widthDp.dp.toPx().roundToInt() }
+            widthPx to (widthPx * 4f / 3f).roundToInt()
         }
     }
 
@@ -844,6 +846,38 @@ private fun LibraryContent(
         }
     }
 
+    fun selectLibraryColumns(requested: Int) {
+        val selected = requested.coerceIn(1, maxLibraryColumns)
+        val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+        val firstId = (first?.key as? String)?.substringAfter('-')?.toIntOrNull()
+        val mediaIndex = visibleItems.indexOfFirst { it.id == firstId }
+        val headerCount = if (first != null && mediaIndex >= 0) first.index - mediaIndex / columns else 0
+        libraryGridColumns = selected
+        galleryPrefs.libraryGridColumns = selected
+        viewMode = LibraryViewMode.Grid
+        swipeController.close()
+        if (first != null && mediaIndex >= 0) scope.launch {
+            withFrameNanos { }
+            listState.scrollToItem(headerCount + mediaIndex / selected, (-first.offset).coerceAtLeast(0))
+        }
+    }
+
+    fun selectImageGalleryColumns(requested: Int) {
+        if (imageGalleryPinching || imageGallerySettling) return
+        val selected = requested.coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns)
+        val layout = imageGalleryRecyclerView?.layoutManager as? GridLayoutManager
+        val first = layout?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+        imageGalleryAnchor = if (first >= 0) GalleryPinchAnchor(first, layout?.findViewByPosition(first)?.top ?: 0) else null
+        cancelVisibleCoverWarmup()
+        cancelCoverPrefetches()
+        imageGalleryStableColumns = selected
+        imageGalleryCurrentColumns = selected
+        galleryPrefs.galleryColumns = selected
+        imageGalleryColumnsMigrated = true
+        scheduleImageGalleryAnchorCorrection()
+        imageGalleryAnchor = null
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -885,7 +919,12 @@ private fun LibraryContent(
             topBar = {
                 ShelfHeader(favorites, search, { search = it }, mediaType, mediaFilters, { mediaType = it },
                     viewMode, { viewMode = it }, filterActive = sourceFilter != "all" || statusFilter.isNotBlank() || sortFilter != "added",
-                    onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = { scope.launch { drawerState.open() } })
+                    onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = { scope.launch { drawerState.open() } },
+                    columns = if (mediaType == "image") imageGalleryStableColumns else columns,
+                    columnOptions = if (mediaType == "image") imageGalleryMinColumns..imageGalleryMaxColumns else 1..maxLibraryColumns,
+                    galleryMode = mediaType == "image",
+                    onColumnsSelected = { if (mediaType == "image") selectImageGalleryColumns(it) else selectLibraryColumns(it) },
+                    columnsEnabled = !imageGalleryPinching && !imageGallerySettling)
             }) { padding ->
             Box(
                 modifier = Modifier
@@ -1079,10 +1118,7 @@ private fun LibraryContent(
                                 if (!imageGalleryPinching && !imageGallerySettling) {
                                     ColsPill(
                                         currentColumns = imageGalleryStableColumns,
-                                        onColumnsChange = { newCols ->
-                                            imageGalleryStableColumns = newCols
-                                            galleryPrefs.galleryColumns = newCols
-                                        },
+                                        onColumnsChange = ::selectImageGalleryColumns,
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
                                             .padding(bottom = 22.dp),

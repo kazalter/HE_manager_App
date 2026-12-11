@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
@@ -57,6 +60,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -130,6 +136,44 @@ internal fun ViewModeIconButtonV2(
                         onSelect(mode)
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LibraryColumnsButton(
+    columns: Int,
+    options: IntRange,
+    detailMode: Boolean,
+    onColumnsSelected: (Int) -> Unit,
+    onDetailSelected: (() -> Unit)?,
+    enabled: Boolean = true,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }, enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.heightIn(min = 48.dp).semantics {
+                contentDescription = "封面列数"
+                stateDescription = if (detailMode) "详细列表" else "当前${columns}列"
+            }) {
+            Text(if (detailMode) "列表" else "${columns}列", maxLines = 1)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { count ->
+                val selected = !detailMode && count == columns
+                DropdownMenuItem(
+                    text = { Text("${count}列", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) },
+                    leadingIcon = { Icon(if (selected) Icons.Default.Check else Icons.Default.GridView, null) },
+                    onClick = { expanded = false; onColumnsSelected(count) },
+                )
+            }
+            if (onDetailSelected != null) {
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text("详细列表") },
+                    leadingIcon = { Icon(if (detailMode) Icons.Default.Check else Icons.AutoMirrored.Filled.ViewList, null) },
+                    onClick = { expanded = false; onDetailSelected() })
             }
         }
     }

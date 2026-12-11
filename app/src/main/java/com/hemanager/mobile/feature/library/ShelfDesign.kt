@@ -19,8 +19,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
 import com.hemanager.mobile.MediaItem
 import com.hemanager.mobile.ui.theme.ArchiveMark
 
@@ -38,6 +41,8 @@ internal fun ShelfHeader(
     kinds: List<FilterOption>, onKind: (String) -> Unit, mode: LibraryViewMode,
     onMode: (LibraryViewMode) -> Unit, filterActive: Boolean, onFilter: () -> Unit,
     onRefresh: () -> Unit, onMenu: () -> Unit,
+    columns: Int, columnOptions: IntRange, galleryMode: Boolean,
+    onColumnsSelected: (Int) -> Unit, columnsEnabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
@@ -66,7 +71,10 @@ internal fun ShelfHeader(
                         } })
                     if (search.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Outlined.Close, "清除搜索") }
                 }
-                ViewModeIconButtonV2(mode, { focus.clearFocus(); onMode(it) })
+                LibraryColumnsButton(columns, columnOptions, detailMode = !galleryMode && mode == LibraryViewMode.Detail,
+                    onColumnsSelected = { focus.clearFocus(); onColumnsSelected(it) },
+                    onDetailSelected = if (galleryMode) null else { { focus.clearFocus(); onMode(LibraryViewMode.Detail) } },
+                    enabled = columnsEnabled)
                 IconButton(onClick = { focus.clearFocus(); onFilter() }, modifier = Modifier.semantics {
                     stateDescription = if (filterActive) "已启用筛选" else "未启用筛选"
                 }) { Icon(Icons.Outlined.Tune, "筛选与排序",
@@ -103,10 +111,13 @@ internal fun ShelfCover(item: MediaItem, server: String, token: String, modifier
         "image" -> listOf(Color(0xFF548583), Color(0xFF2F4B60))
         else -> listOf(Color(0xFF83769E), Color(0xFF4B4165))
     }
-    Box(modifier.background(Brush.linearGradient(stops)), contentAlignment = Alignment.Center) {
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.background(Brush.linearGradient(stops)), contentAlignment = Alignment.Center) {
+        val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        val heightPx = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
         Icon(typeIcon(item.mediaType), null, Modifier.size(if (large) 52.dp else 32.dp), tint = Color.White.copy(alpha = .7f))
-        CoilCoverImage(coverUrl(server, item), token, item.title, if (large) 760 else 360,
-            if (large) 900 else 480, modifier = Modifier.matchParentSize())
+        CoilCoverImage(coverUrl(server, item), token, item.title, widthPx, heightPx,
+            modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -156,7 +167,7 @@ internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: Lib
             val caption: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(metaInlineV2(item), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -164,11 +175,15 @@ internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: Lib
             if (mode == LibraryViewMode.Detail) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    cover(Modifier.width(68.dp).aspectRatio(.77f))
+                    cover(Modifier.width(68.dp).aspectRatio(3f / 4f)
+                        .semantics(mergeDescendants = true) {}
+                        .clearAndSetSemantics { contentDescription = "封面：${item.title}" })
                     Column(Modifier.weight(1f)) { caption() }
                 }
             } else Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                cover(Modifier.fillMaxWidth().aspectRatio(if (item.mediaType == "video" || mode == LibraryViewMode.Large) 1.55f else .82f))
+                cover(Modifier.fillMaxWidth().aspectRatio(3f / 4f)
+                    .semantics(mergeDescendants = true) {}
+                    .clearAndSetSemantics { contentDescription = "封面：${item.title}" })
                 caption()
             }
             DropdownMenu(menu, { menu = false }) {

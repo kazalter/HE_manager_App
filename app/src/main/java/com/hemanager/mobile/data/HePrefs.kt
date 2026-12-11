@@ -77,6 +77,13 @@ class HePrefs(context: Context) {
             prefs.edit().putInt(KEY_GALLERY_COLUMNS, value).apply()
         }
 
+    /** 主媒体库每行封面数；手机提供 1..4，宽屏最多 6 列。 */
+    var libraryGridColumns: Int
+        get() = prefs.getInt(KEY_LIBRARY_GRID_COLUMNS, DEFAULT_LIBRARY_GRID_COLUMNS).coerceIn(1, 6)
+        set(value) {
+            prefs.edit().putInt(KEY_LIBRARY_GRID_COLUMNS, value.coerceIn(1, 6)).apply()
+        }
+
     /** 封面磁盘缓存上限。当前 ImageLoader 会在下次 Activity/进程重建时读取该值。 */
     var coverCacheSizeMb: Int
         get() = prefs.getInt(KEY_COVER_CACHE_SIZE_MB, DEFAULT_COVER_CACHE_SIZE_MB)
@@ -152,11 +159,13 @@ class HePrefs(context: Context) {
         private const val KEY_SERVER_HISTORY = "server_history"
         private const val KEY_GALLERY_TILE_DP = "mobile_image_gallery_tile_dp"
         private const val KEY_GALLERY_COLUMNS = "mobile_image_gallery_columns"
+        private const val KEY_LIBRARY_GRID_COLUMNS = "mobile_library_grid_columns"
         private const val KEY_COVER_CACHE_SIZE_MB = "cover_cache_size_mb"
         private const val MAX_SERVER_HISTORY = 6
 
         const val DEFAULT_GALLERY_TILE_DP = 78f
         const val DEFAULT_GALLERY_COLUMNS = 5
+        const val DEFAULT_LIBRARY_GRID_COLUMNS = 2
         const val DEFAULT_COVER_CACHE_SIZE_MB = 256
         const val MIN_COVER_CACHE_SIZE_MB = 128
         const val MAX_COVER_CACHE_SIZE_MB = 512
