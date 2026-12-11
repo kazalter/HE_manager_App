@@ -75,6 +75,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -235,6 +236,12 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+private enum class AppScreen {
+    Library,
+    Creators,
+    Settings
+}
+
 class MainActivity : ComponentActivity(), HostUiController {
     private val coverImageLoader: ImageLoader by lazy {
         ImageLoader.Builder(this)
@@ -306,7 +313,12 @@ class MainActivity : ComponentActivity(), HostUiController {
                 LocalHostUiController provides this,
             ) {
                 MaterialTheme(colorScheme = scheme) {
-                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .imePadding(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
                         HeManagerApp()
                     }
                 }
@@ -594,46 +606,72 @@ class MainActivity : ComponentActivity(), HostUiController {
             var showSettings by androidx.compose.runtime.saveable.rememberSaveable {
                 mutableStateOf(false)
             }
-            if (showCreators) {
-                CreatorsScreen(
-                    serverUrl = serverUrl,
-                    token = token,
-                    onBack = { showCreators = false },
-                    onLogout = {
-                        showCreators = false
-                        prefs.clearToken()
-                        token = ""
+            val currentScreen = when {
+                showCreators -> AppScreen.Creators
+                showSettings -> AppScreen.Settings
+                else -> AppScreen.Library
+            }
+
+            AnimatedContent(
+                targetState = currentScreen,
+                transitionSpec = {
+                    if (targetState == AppScreen.Library) {
+                        // Returning to Library (exit to the right, enter from left)
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)))
+                    } else {
+                        // Pushing to sub-screen (enter from right, exit to left)
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween(180)))
+                    } using SizeTransform(clip = false)
+                },
+                label = "appScreenTransition"
+            ) { screen ->
+                when (screen) {
+                    AppScreen.Creators -> {
+                        CreatorsScreen(
+                            serverUrl = serverUrl,
+                            token = token,
+                            onBack = { showCreators = false },
+                            onLogout = {
+                                showCreators = false
+                                prefs.clearToken()
+                                token = ""
+                            }
+                        )
                     }
-                )
-            } else if (showSettings) {
-                SettingsScreen(
-                    serverUrl = serverUrl,
-                    serverHistory = serverHistory,
-                    onBack = { showSettings = false },
-                    onSwitchServer = { nextServer ->
-                        prefs.serverUrl = nextServer
-                        prefs.clearToken()
-                        serverUrl = nextServer
-                        token = ""
-                        showSettings = false
-                    },
-                    onLogout = {
-                        prefs.clearToken()
-                        token = ""
-                        showSettings = false
+                    AppScreen.Settings -> {
+                        SettingsScreen(
+                            serverUrl = serverUrl,
+                            serverHistory = serverHistory,
+                            onBack = { showSettings = false },
+                            onSwitchServer = { nextServer ->
+                                prefs.serverUrl = nextServer
+                                prefs.clearToken()
+                                serverUrl = nextServer
+                                token = ""
+                                showSettings = false
+                            },
+                            onLogout = {
+                                prefs.clearToken()
+                                token = ""
+                                showSettings = false
+                            }
+                        )
                     }
-                )
-            } else {
-                LibraryScreenV2(
-                    serverUrl = serverUrl,
-                    token = token,
-                    onOpenCreators = { showCreators = true },
-                    onOpenSettings = { showSettings = true },
-                    onLogout = {
-                        prefs.clearToken()
-                        token = ""
+                    AppScreen.Library -> {
+                        LibraryScreenV2(
+                            serverUrl = serverUrl,
+                            token = token,
+                            onOpenCreators = { showCreators = true },
+                            onOpenSettings = { showSettings = true },
+                            onLogout = {
+                                prefs.clearToken()
+                                token = ""
+                            }
+                        )
                     }
-                )
+                }
             }
         }
     }

@@ -273,7 +273,7 @@ internal fun AppDrawerV2(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 18.dp, end = 17.dp, top = 24.dp, bottom = 18.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 16.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -360,14 +360,14 @@ internal fun AppDrawerV2(
                 }
 
                 // 底部分隔 + 刷新 + DISCONNECT
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(1.dp)
                         .background(com.hemanager.mobile.ui.theme.HeColors.HairlineMid)
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

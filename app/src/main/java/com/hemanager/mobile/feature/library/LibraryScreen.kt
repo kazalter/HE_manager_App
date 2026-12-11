@@ -79,6 +79,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -200,6 +201,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
@@ -1291,23 +1294,36 @@ internal fun LibraryScreenV2(
                 val viewingItems = allItems.filter { it.viewStatus == "viewing" }
                 val showHero = mediaType.isBlank() && statusFilter.isBlank() &&
                     search.isBlank() && viewingItems.isNotEmpty()
-                val queueItems = if (showHero) {
-                    (viewingItems.drop(1) + allItems.filter { it.favorite && it.viewStatus != "viewing" })
-                        .distinctBy { it.id }
-                        .take(8)
-                } else emptyList()
+                val queueItems = (viewingItems.drop(1) + allItems.filter { it.favorite && it.viewStatus != "viewing" })
+                    .distinctBy { it.id }
+                    .take(8)
+
+                val isDragged by listState.interactionSource.collectIsDraggedAsState()
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
+
+                LaunchedEffect(isDragged) {
+                    if (isDragged) {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                    }
+                }
 
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(swipeController) {
-                            detectTapGestures(onTap = { swipeController.close() })
-                        },
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .then(
+                            if (swipeController.openKey != null) {
+                                Modifier.pointerInput(swipeController) {
+                                    detectTapGestures(onTap = { swipeController.close() })
+                                }
+                            } else Modifier
+                        ),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item {
+                    item(key = "library_header", contentType = "library-header") {
                         LibraryHeaderV2(
                             loading = loading,
                             viewMode = viewMode,
@@ -1317,32 +1333,38 @@ internal fun LibraryScreenV2(
                             onRefresh = { load() }
                         )
                     }
-                    if (showHero) {
-                        item(key = "hero", contentType = "library-hero") {
-                            HeroFeature(
-                                serverUrl = serverUrl,
-                                token = token,
-                                item = viewingItems.first(),
-                                onContinue = { restart ->
-                                    openItem(context, viewingItems.first(), serverUrl, token, restart, visibleItems)
-                                },
-                                onToggleStar = { runQuickAction(viewingItems.first(), "favorite") },
-                            )
-                        }
-                        if (queueItems.isNotEmpty()) {
-                            item(key = "queue", contentType = "library-queue") {
-                                QueueRow(
-                                    serverUrl = serverUrl,
-                                    token = token,
-                                    items = queueItems,
-                                    onItemClick = { clicked ->
-                                        openItem(context, clicked, serverUrl, token, false, visibleItems)
-                                    },
-                                )
+                    item(key = "hero_section", contentType = "library-hero-section") {
+                        AnimatedVisibility(
+                            visible = showHero,
+                            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (viewingItems.isNotEmpty()) {
+                                    HeroFeature(
+                                        serverUrl = serverUrl,
+                                        token = token,
+                                        item = viewingItems.first(),
+                                        onContinue = { restart ->
+                                            openItem(context, viewingItems.first(), serverUrl, token, restart, visibleItems)
+                                        },
+                                        onToggleStar = { runQuickAction(viewingItems.first(), "favorite") },
+                                    )
+                                }
+                                if (queueItems.isNotEmpty()) {
+                                    QueueRow(
+                                        serverUrl = serverUrl,
+                                        token = token,
+                                        items = queueItems,
+                                        onItemClick = { clicked ->
+                                            openItem(context, clicked, serverUrl, token, false, visibleItems)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
-                    item {
+                    item(key = "search_and_filter", contentType = "library-search-filter") {
                         SearchAndFilterPanelV2(
                             search = search,
                             onSearchChange = { search = it },
@@ -1352,10 +1374,15 @@ internal fun LibraryScreenV2(
                             statusFilters = statusFilters,
                             selectedStatusValue = statusFilter,
                             onStatusSelected = { statusFilter = it },
-                            onOpenFilters = { filterSheetOpen = true }
+                            onOpenFilters = { filterSheetOpen = true },
+                            onSearchFocused = {
+                                scope.launch {
+                                    listState.animateScrollToItem(index = 2)
+                                }
+                            }
                         )
                     }
-                    item {
+                    item(key = "error_panel", contentType = "library-error") {
                         AnimatedVisibility(
                             visible = error != null,
                             enter = fadeIn(tween(180)) + expandVertically(),
@@ -1368,7 +1395,7 @@ internal fun LibraryScreenV2(
                             )
                         }
                     }
-                    item {
+                    item(key = "loading_line", contentType = "library-loading") {
                         AnimatedVisibility(
                             visible = loading,
                             enter = fadeIn(tween(160)),
@@ -1385,7 +1412,17 @@ internal fun LibraryScreenV2(
                         }
                     }
                     if (!loading && error == null && visibleItems.isEmpty()) {
-                        item(key = "library-empty", contentType = "library-empty") { EmptyStateV2() }
+                        item(key = "library-empty", contentType = "library-empty") {
+                            EmptyStateV2(
+                                onResetFilters = {
+                                    mediaType = ""
+                                    statusFilter = ""
+                                    sourceFilter = "all"
+                                    sortFilter = "added"
+                                    search = ""
+                                }
+                            )
+                        }
                     }
                     when (viewMode) {
                         LibraryViewMode.Large -> {

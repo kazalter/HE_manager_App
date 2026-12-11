@@ -171,6 +171,18 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -387,67 +399,112 @@ internal fun SearchAndFilterPanelV2(
     statusFilters: List<FilterOption>,
     selectedStatusValue: String,
     onStatusSelected: (String) -> Unit,
-    onOpenFilters: () -> Unit
+    onOpenFilters: () -> Unit,
+    onSearchFocused: () -> Unit = {}
 ) {
     val selectedMediaLabel = filters.firstOrNull { it.value == selectedValue }?.label ?: "全部"
     val selectedStatusLabel = statusFilters.firstOrNull { it.value == selectedStatusValue }?.label ?: "全部"
     val activeCount = listOf(selectedValue, selectedStatusValue).count { it.isNotBlank() }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val focusRequester = remember { FocusRequester() }
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val focusManager = LocalFocusManager.current
+
         // HE OP 搜索框：切角 + hairline border + GeistMono 输入 + 黄色光标
         val searchShape = com.hemanager.mobile.ui.theme.CutCornerShape(8.dp)
-        Row(
+        androidx.compose.foundation.text.BasicTextField(
+            value = search,
+            onValueChange = onSearchChange,
+            singleLine = true,
+            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+                color = com.hemanager.mobile.ui.theme.HeColors.OpWhite,
+                fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(com.hemanager.mobile.ui.theme.HeColors.Yellow),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 46.dp)
-                .clip(searchShape)
-                .background(com.hemanager.mobile.ui.theme.HeColors.Panel)
-                .border(1.dp, com.hemanager.mobile.ui.theme.HeColors.HairlineMid, searchShape)
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Default.Search,
-                contentDescription = null,
-                tint = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (search.isBlank()) {
-                    Text(
-                        "搜索标题、作者、文件夹",
-                        color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
-                        fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                    )
+                .focusRequester(focusRequester)
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        onSearchFocused()
+                        keyboardController?.show()
+                    }
                 }
-                androidx.compose.foundation.text.BasicTextField(
-                    value = search,
-                    onValueChange = onSearchChange,
-                    singleLine = true,
-                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
-                        color = com.hemanager.mobile.ui.theme.HeColors.OpWhite,
-                        fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                    ),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(com.hemanager.mobile.ui.theme.HeColors.Yellow),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            AnimatedVisibility(visible = search.isNotBlank()) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "清除搜索",
-                    tint = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial)
+                        keyboardController?.show()
+                    }
+                },
+            decorationBox = { innerTextField ->
+                Row(
                     modifier = Modifier
-                        .size(16.dp)
-                        .clickable { onSearchChange("") },
-                )
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(searchShape)
+                        .background(com.hemanager.mobile.ui.theme.HeColors.Panel)
+                        .border(1.dp, com.hemanager.mobile.ui.theme.HeColors.HairlineMid, searchShape)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.CenterStart,
+                        propagateMinConstraints = true
+                    ) {
+                        if (search.isBlank()) {
+                            Text(
+                                "搜索标题、作者、文件夹",
+                                color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
+                                fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                modifier = Modifier.wrapContentHeight(Alignment.CenterVertically)
+                            )
+                        }
+                        innerTextField()
+                    }
+                    AnimatedVisibility(visible = search.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clickable {
+                                    onSearchChange("")
+                                    focusRequester.requestFocus()
+                                    keyboardController?.show()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "清除搜索",
+                                tint = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
-        }
+        )
 
         QuickFilterRowV2(
             mediaValue = selectedValue,

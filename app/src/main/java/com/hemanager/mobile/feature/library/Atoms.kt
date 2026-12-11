@@ -497,7 +497,7 @@ internal fun FloatingPlayButtonV2(label: String, onClick: () -> Unit, modifier: 
 }
 
 @Composable
-internal fun EmptyStateV2() {
+internal fun EmptyStateV2(onResetFilters: (() -> Unit)? = null) {
     com.hemanager.mobile.ui.op.AngularPanel(
         modifier = Modifier.fillMaxWidth(),
         cut = 14.dp,
@@ -526,6 +526,14 @@ internal fun EmptyStateV2() {
                 fontSize = 13.5.sp,
                 textAlign = TextAlign.Center
             )
+            if (onResetFilters != null) {
+                Spacer(Modifier.height(18.dp))
+                com.hemanager.mobile.ui.op.YellowCTA(
+                    text = "重置所有筛选",
+                    onClick = onResetFilters,
+                    size = com.hemanager.mobile.ui.op.CtaSize.Small,
+                )
+            }
         }
     }
 }
