@@ -20,6 +20,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -48,6 +51,9 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var orientationController: PlayerOrientationController
     private val orientationHandler = Handler(Looper.getMainLooper())
     private var orientationManaged = false
+    // Some tablets ignore requestedOrientation. The user's fullscreen choice must
+    // still control the layout, Back behavior and system bars in that window.
+    private var fullscreenOverride by mutableStateOf<Boolean?>(null)
     private var orientationResumed = false
     private var lastPhysicalAngle = OrientationEventListener.ORIENTATION_UNKNOWN
     private val settleOrientation = Runnable {
@@ -118,6 +124,7 @@ class PlayerActivity : ComponentActivity() {
                     systemControls = systemControls,
                     onBack = { onBackOrFinish() },
                     onToggleFullscreen = { toggleFullscreen() },
+                    fullscreen = fullscreenOverride,
                 )
             }
         }
@@ -125,7 +132,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        applySystemBarsForOrientation(newConfig.orientation)
+        applySystemBarsForFullscreen()
     }
 
     override fun onStart() {
@@ -140,7 +147,7 @@ class PlayerActivity : ComponentActivity() {
             orientationSensor?.enable()
             if (orientationManaged) applyRequestedAxis(orientationController.requestedAxis)
         }
-        applySystemBarsForOrientation(resources.configuration.orientation)
+        applySystemBarsForFullscreen()
         updatePipParams()
     }
 
@@ -249,9 +256,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun onBackOrFinish() {
-        val target = if (orientationManaged) orientationController.requestedAxis else displayAxis()
-        if (target == PlayerOrientationController.Axis.LANDSCAPE ||
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        if (isPlayerFullscreen()) {
             requestPlayerAxis(PlayerOrientationController.Axis.PORTRAIT)
             return
         }
@@ -259,8 +264,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun toggleFullscreen() {
-        val axis = if (orientationManaged) orientationController.requestedAxis else displayAxis()
-        requestPlayerAxis(if (axis == PlayerOrientationController.Axis.LANDSCAPE)
+        requestPlayerAxis(if (isPlayerFullscreen())
             PlayerOrientationController.Axis.PORTRAIT else PlayerOrientationController.Axis.LANDSCAPE)
     }
 
@@ -295,9 +299,14 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun applyRequestedAxis(axis: PlayerOrientationController.Axis) {
-        // Never return to USER here: Android may still have the previous sensor
-        // rotation when our physical sample has already crossed its threshold.
-        val next = if (axis == PlayerOrientationController.Axis.LANDSCAPE)
+        fullscreenOverride = axis == PlayerOrientationController.Axis.LANDSCAPE
+        applySystemBarsForFullscreen()
+        // A tablet keeps its current window and follows the system's physical rotation.
+        // A fixed portrait request can otherwise letterbox it instead of leaving fullscreen.
+        // Phones keep explicit targets: returning to USER can revive a stale system angle.
+        val next = if (resources.configuration.smallestScreenWidthDp >= 600)
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        else if (axis == PlayerOrientationController.Axis.LANDSCAPE)
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         if (requestedOrientation != next) requestedOrientation = next
     }
@@ -318,9 +327,12 @@ class PlayerActivity : ComponentActivity() {
 
     private fun isInPictureInPictureModeCompat() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
 
-    private fun applySystemBarsForOrientation(orientation: Int) {
+    private fun isPlayerFullscreen() = fullscreenOverride
+        ?: (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+
+    private fun applySystemBarsForFullscreen() {
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        if (isPlayerFullscreen()) {
             insetsController.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController.hide(WindowInsetsCompat.Type.systemBars())

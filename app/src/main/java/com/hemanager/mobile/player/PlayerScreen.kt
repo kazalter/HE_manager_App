@@ -4,10 +4,12 @@ import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -25,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -55,8 +59,8 @@ import kotlinx.coroutines.launch
 /**
  * Top-level player screen.
  *
- * - Portrait: 16:9 video on top, scrolling info section below.
- * - Landscape: full-bleed video with overlay controls.
+ * - Embedded: 16:9 video on top, scrolling info section below.
+ * - Fullscreen: full-bleed video with overlay controls, independently of window rotation.
  *
  * Owns the gesture feedback transient state (seek bubble, brightness/volume bars,
  * 2x indicator). The VM owns the player state; the screen owns "what is currently
@@ -71,10 +75,13 @@ fun PlayerScreen(
     systemControls: SystemControls,
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    fullscreen: Boolean? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Large-screen devices may ignore orientation requests; the user's display mode still applies.
+    val effectiveFullscreen = fullscreen ?: isLandscape
     val scope = rememberCoroutineScope()
 
     val resumeAsk = remember { ResumeAskTracker() }
@@ -103,31 +110,34 @@ fun PlayerScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         // 画中画小窗：整窗只画视频，不要竖屏那套 16:9 + 信息区布局。
-        if (isLandscape || state.inPictureInPicture) {
+        if (effectiveFullscreen || state.inPictureInPicture) {
             VideoFrame(
                 viewModel = viewModel,
                 systemControls = systemControls,
                 state = state,
-                isFullscreen = true,
+                isFullscreen = effectiveFullscreen || state.inPictureInPicture,
                 onBack = onBack,
                 onToggleFullscreen = onToggleFullscreen,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().semantics { contentDescription = "视频全屏" },
             )
         } else {
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            // Keep information visible after leaving fullscreen even in a wide tablet window.
+            val embeddedVideoHeight = minOf(maxWidth * (9f / 16f), maxHeight * 0.55f)
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .navigationBarsPadding().semantics { contentDescription = "视频与作品信息" }) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .height(embeddedVideoHeight)
                         .background(Color.Black),
                 ) {
                     VideoFrame(
                         viewModel = viewModel,
                         systemControls = systemControls,
                         state = state,
-                        isFullscreen = false,
+                        isFullscreen = effectiveFullscreen,
                         onBack = onBack,
                         onToggleFullscreen = onToggleFullscreen,
                         modifier = Modifier.fillMaxSize(),

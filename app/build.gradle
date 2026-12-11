@@ -62,10 +62,11 @@ dependencies {
     testImplementation "org.json:json:20240303"
     testImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"
     implementation "com.esotericsoftware.spine:spine-libgdx:4.1.0"
-    implementation "com.badlogicgames.gdx:gdx:1.11.0"
-    implementation "com.badlogicgames.gdx:gdx-backend-android:1.11.0"
+    def gdxVersion = "1.13.1" // Keep Java/JNI versions together; Android natives support 16 KB pages.
+    implementation "com.badlogicgames.gdx:gdx:$gdxVersion"
+    implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
     ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"].each { abi ->
-        gdxNatives "com.badlogicgames.gdx:gdx-platform:1.11.0:natives-$abi"
+        gdxNatives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-$abi"
     }
     def composeBom = platform("androidx.compose:compose-bom:2024.10.00")
     implementation composeBom

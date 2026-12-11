@@ -1,13 +1,13 @@
 package com.hemanager.mobile.feature.library
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -18,6 +18,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
@@ -33,11 +34,14 @@ class CoverColumnsTest {
     private val originalTitles = linkedMapOf<Int, String>()
     private var originalPreferences: Map<String, *>? = null
     private var activity: Activity? = null
+    private var originalIdleTimeout: Long? = null
 
     @Before fun openIsolatedLibrary() = runBlocking {
         check(context.packageName == "com.hemanager.mobile.uitest") {
             "Cover layout tests must never change the real app or service"
         }
+        originalIdleTimeout = Configurator.getInstance().waitForIdleTimeout
+        Configurator.getInstance().waitForIdleTimeout = 0
         val prefs = context.getSharedPreferences("he_manager", 0)
         originalPreferences = prefs.all.toMap()
         prefs.edit().putString("server_url", "http://127.0.0.1:18010")
@@ -54,7 +58,6 @@ class CoverColumnsTest {
         if (context.packageName != "com.hemanager.mobile.uitest") return@runBlocking
         // Finish before restoring preferences so a late UI write cannot leak into the next test.
         instrumentation.runOnMainSync { resumedMainActivity()?.finish(); activity?.finish() }
-        instrumentation.waitForIdleSync()
         try {
             originalTypes.forEach { (id, type) -> api.send("/media/$id", obj("media_type" to type), "PATCH") }
         } finally {
@@ -72,10 +75,13 @@ class CoverColumnsTest {
                 }
                 editor.commit()
             }
+            originalIdleTimeout?.let { Configurator.getInstance().waitForIdleTimeout = it }
         }
     }
 
     @Test fun mixedCoversAndThreeColumnsSurviveDetailAndActivityRecreation() {
+        val initialCoverWidth = cover(1).width()
+        if (context.resources.configuration.smallestScreenWidthDp >= 600) chooseColumns(6)
         val video = cover(1)
         val manga = cover(2)
         assertTrue("Video and manga cover widths differ: $video vs $manga", abs(video.width() - manga.width()) <= 1)
@@ -85,7 +91,7 @@ class CoverColumnsTest {
         chooseColumns(3)
         assertRow(listOf(1, 2, 3).map(::coverDescription))
         assertEquals(3, context.getSharedPreferences("he_manager", 0).getInt("mobile_library_grid_columns", -1))
-        assertTrue("Choosing three columns did not resize cards", cover(1).width() < video.width())
+        assertTrue("Choosing three columns did not resize cards", cover(1).width() < initialCoverWidth)
 
         device.findObject(By.desc(coverDescription(2))).click()
         assertTrue(device.wait(Until.hasObject(By.text("作品详情")), 10_000))
@@ -101,14 +107,29 @@ class CoverColumnsTest {
     @Test fun gallerySevenColumnsAreAppliedAndRestored() = runBlocking {
         for (id in 3..9) changeType(id, "image")
         launchLibrary()
-        device.wait(Until.findObject(By.text("图片")), 10_000)!!.click()
-        assertTrue(device.wait(Until.hasObject(By.desc(originalTitles.getValue(3))), 10_000))
+        selectImageFilter()
+        if (!device.wait(Until.hasObject(By.desc(originalTitles.getValue(3))), 10_000)) {
+            failUi("The image filter did not expose the first fixture tile: ${originalTitles.getValue(3)}")
+        }
         chooseColumns(7)
         assertRow((3..9).map { originalTitles.getValue(it) })
         assertEquals(7, context.getSharedPreferences("he_manager", 0).getInt("mobile_image_gallery_columns", -1))
         recreateLibrary()
         assertColumnLabel(7)
         assertRow((3..9).map { originalTitles.getValue(it) })
+    }
+
+    @Test fun tabletSixColumnsAreAppliedAndRetainedAcrossRecreation() = runBlocking {
+        assumeTrue("Six-column selection is available on tablet windows",
+            context.resources.configuration.smallestScreenWidthDp >= 600)
+        for (id in 4..6) originalTitles[id] = api.get("/media/$id").getString("title")
+        chooseColumns(6)
+        assertEquals(6, context.getSharedPreferences("he_manager", 0).getInt("mobile_library_grid_columns", -1))
+        assertRow((1..6).map(::coverDescription))
+        recreateLibrary()
+        assertColumnLabel(6)
+        assertEquals(6, context.getSharedPreferences("he_manager", 0).getInt("mobile_library_grid_columns", -1))
+        assertRow((1..6).map(::coverDescription))
     }
 
     private suspend fun changeType(id: Int, type: String) {
@@ -121,16 +142,44 @@ class CoverColumnsTest {
     }
 
     private fun launchLibrary() {
-        activity = instrumentation.startActivitySync(Intent().setClassName(context.packageName,
-            "com.hemanager.mobile.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        assertTrue(device.wait(Until.hasObject(By.desc("封面列数")), 15_000))
-        instrumentation.waitForIdleSync()
+        var previous: Activity? = null
+        instrumentation.runOnMainSync { previous = resumedMainActivity() }
+        activity = null
+        // MIUI blocks background starts by the instrumentation UID; MainActivity is exported.
+        val output = device.executeShellCommand("am start -n ${context.packageName}/com.hemanager.mobile.MainActivity -f 0x10008000")
+        if (output.contains("Error", ignoreCase = true)) failUi("Could not launch isolated library: $output")
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        do {
+            var current: Activity? = null
+            instrumentation.runOnMainSync { current = resumedMainActivity()?.takeIf { it !== previous } }
+            if (current != null) { activity = current; break }
+            android.os.SystemClock.sleep(100)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        if (activity == null || activity === previous) failUi("MainActivity did not resume after launch")
+        if (!device.wait(Until.hasObject(By.desc("封面列数")), 15_000)) failUi("Library column control did not become visible")
     }
 
     private fun chooseColumns(count: Int) {
         device.wait(Until.findObject(By.desc("封面列数")), 10_000)!!.click()
         device.wait(Until.findObject(By.text("${count}列")), 5_000)!!.click()
         assertColumnLabel(count)
+    }
+
+    private fun selectImageFilter() {
+        val firstCoverTop = cover(1).top
+        val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+        do {
+            try {
+                // Match the kind chip in the header, never a cover placeholder or media caption.
+                val filter = device.findObjects(By.text("图片")).filter { candidate ->
+                    val bounds = candidate.visibleBounds
+                    bounds.width() > 0 && bounds.height() >= 24 && bounds.centerY() < firstCoverTop
+                }.minByOrNull { it.visibleBounds.top }
+                if (filter != null) { filter.click(150); return }
+            } catch (_: StaleObjectException) { }
+            android.os.SystemClock.sleep(100)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        failUi("The visible image kind filter was not found above the first library cover")
     }
 
     private fun assertColumnLabel(count: Int) {
@@ -196,7 +245,13 @@ class CoverColumnsTest {
             replacement?.let { activity = it; return }
             android.os.SystemClock.sleep(100)
         } while (android.os.SystemClock.uptimeMillis() < deadline)
-        error("MainActivity did not complete recreation")
+        failUi("MainActivity did not complete recreation")
+    }
+
+    private fun failUi(message: String): Nothing {
+        device.takeScreenshot(java.io.File(context.filesDir, "cover-columns-failure.png"))
+        device.dumpWindowHierarchy(java.io.File(context.filesDir, "cover-columns-failure.xml"))
+        error(message)
     }
 
     private fun resumedMainActivity(): Activity? = ActivityLifecycleMonitorRegistry.getInstance()

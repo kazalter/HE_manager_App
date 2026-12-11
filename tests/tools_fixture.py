@@ -15,6 +15,7 @@ def png(width=32,height=32,landscape=False):
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',width,height,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b'')
 PORTRAIT=png(600,900);LANDSCAPE=png(900,600,True)
 PAW_IMAGE_FAIL=False
+VIDEO_BYTES=None
 PNG=png();EVENTS=[];TAGS=[dict(id=1,name='Alpha',namespace='general',count=2),dict(id=2,name='Beta',namespace='artist',count=3),dict(id=3,name='Unused',namespace='general',count=0)]
 MEDIA=[dict(id=i,title='QA media %02d'%i,media_type='manga',cover_path='qa.png',duration=10,progress=0,rating=0,favorite=False,view_status='unviewed',tags=[],is_missing=False,absolute_path='/qa/media/%d'%i,source_url='',source_site='local',file_size=100,width=32,height=32,page_count=2) for i in range(1,56)]
 USERS=[dict(id=1,username='QA',is_admin=True,is_active=True,created_at='2026-10-01'),dict(id=2,username='guest',is_admin=False,is_active=True,created_at='2026-10-01')]
@@ -66,6 +67,9 @@ class H(BaseHTTPRequestHandler):
   if p=='/events':return self.send(EVENTS)
   if p=='/auth/me':return self.send(USERS[0])
   if p=='/auth/status':return self.send(dict(has_users=True))
+  if p=='/mobile/stream/55' and VIDEO_BYTES is not None:
+   self.send_response(200);self.send_header('Content-Type','video/mp4');self.send_header('Content-Length',str(len(VIDEO_BYTES)))
+   self.end_headers();self.wfile.write(VIDEO_BYTES);return
   if p in ['/media','/mobile/media']:
    items=MEDIA
    for key in ('media_type','view_status','source_site'):
@@ -74,6 +78,7 @@ class H(BaseHTTPRequestHandler):
    if 'search' in q:items=[m for m in items if q['search'][0].casefold() in m['title'].casefold()]
    return self.send(items[offset:offset+limit],total=len(items))
   if p.startswith('/media/') and p.count('/')==2:return self.send(next(m for m in MEDIA if m['id']==int(p.split('/')[-1])))
+  if p.startswith('/mobile/media/') and p.count('/')==3:return self.send(next(m for m in MEDIA if m['id']==int(p.split('/')[-1])))
   if p=='/tags':return self.send(TAGS)
   if p=='/users':return self.send(USERS)
   if p=='/folders':return self.send(FOLDERS)
@@ -178,4 +183,14 @@ class H(BaseHTTPRequestHandler):
  do_PUT=mutate
  do_PATCH=mutate
  do_DELETE=mutate
-ThreadingHTTPServer(('127.0.0.1',18010),H).serve_forever()
+if __name__=='__main__':
+ import argparse
+ from pathlib import Path
+ parser=argparse.ArgumentParser(description=__doc__)
+ parser.add_argument('--video',type=Path,help='Optional local MP4 served only at /mobile/stream/55')
+ args=parser.parse_args()
+ if args.video:
+  if not args.video.is_file():parser.error(f'Video fixture does not exist: {args.video}')
+  VIDEO_BYTES=args.video.read_bytes()
+  if not VIDEO_BYTES:parser.error('Video fixture is empty')
+ ThreadingHTTPServer(('127.0.0.1',18010),H).serve_forever()
