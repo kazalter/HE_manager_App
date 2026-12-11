@@ -186,7 +186,7 @@ internal fun MediaCardV2(
                         )
                     }
                     FloatingPlayButtonV2(
-                        label = if (item.viewStatus == "viewing") "RESUME" else "PLAY",
+                        label = if (item.viewStatus == "viewing") "继续" else "打开",
                         onClick = { playWhileSomethingOpen(false) },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -200,18 +200,14 @@ internal fun MediaCardV2(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        com.hemanager.mobile.ui.op.CodeChip(
-                            text = fakeCode(item),
-                            color = accent,
-                        )
                         Spacer(Modifier.weight(1f))
                         when (item.viewStatus) {
                             "viewing" -> StatusPillV2(
-                                label = "ONGOING",
+                                label = "观看中",
                                 color = com.hemanager.mobile.ui.theme.HeColors.Yellow,
                             )
                             "viewed" -> StatusPillV2(
-                                label = "COMPLETED",
+                                label = "已看完",
                                 color = com.hemanager.mobile.ui.theme.HeColors.Online,
                             )
                         }
@@ -252,7 +248,7 @@ internal fun MediaCardV2(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (item.missing) TinyBadgeV2("MISSING", com.hemanager.mobile.ui.theme.HeColors.OpDanger)
+                            if (item.missing) TinyBadgeV2("文件缺失", com.hemanager.mobile.ui.theme.HeColors.OpDanger)
                             if (item.mediaType == "manga" && (item.viewStatus == "viewing" || item.viewStatus == "viewed")) {
                                 ActionPillV2("RESTART", com.hemanager.mobile.ui.theme.HeColors.OpWhite) {
                                     playWhileSomethingOpen(true)
@@ -774,12 +770,9 @@ internal fun MediaGridTileV2(
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
                 Spacer(Modifier.height(4.dp))
-                com.hemanager.mobile.ui.op.CodeChip(
-                    text = fakeCode(item),
-                    color = accent,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                )
+                Text(metaInlineV2(item), color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft,
+                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 2.dp))
             }
         }
         // Spans the whole tile (cover + text). Pointer-passthrough when invisible

@@ -4,7 +4,6 @@ package com.hemanager.mobile.feature.library
 // 只在 mediaFilter / statusFilter 全空 且 有 viewing 项时显示，避免和筛选模式冲突。
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,49 +18,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.MediaItem
 import com.hemanager.mobile.ui.op.CodeChip
-import com.hemanager.mobile.ui.op.CtaSize
-import com.hemanager.mobile.ui.op.GhostCta
-import com.hemanager.mobile.ui.op.HudBrackets
 import com.hemanager.mobile.ui.op.ProgressO
-import com.hemanager.mobile.ui.op.Slash
 import com.hemanager.mobile.ui.op.TypeChip
-import com.hemanager.mobile.ui.op.YellowCTA
-import com.hemanager.mobile.ui.op.YellowCornerSeal
 import com.hemanager.mobile.ui.theme.GeistMono
 import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 
-/**
- * 主屏首屏 Hero：展示当前正在看的 item，全宽 460dp。
- *
- * 视觉构成：
- *   - 全宽封面背景（ContentScale.Crop） + 底部 ink 渐变保证文字对比
- *   - 4 角 HudBrackets registration marks
- *   - 左上 28×3dp 黄短线 + 右上 fakeCode CodeChip
- *   - 底部 stack：Slash + OpTitle + meta + ProgressO + CTA 行
- */
 @Composable
 internal fun HeroFeature(
     serverUrl: String,
@@ -72,128 +52,27 @@ internal fun HeroFeature(
 ) {
     val accent = typeAccent(item.mediaType)
     val progress = progressFraction(item)
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val heroHeight = (screenHeight * 0.56f).coerceIn(340.dp, 430.dp)
-
-    val heroShape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heroHeight)
-            .clip(heroShape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, heroShape),
-    ) {
-        // 封面层
-        RemoteCoverV2(
-            url = coverUrl(serverUrl, item),
-            authToken = token,
-            label = mediaTypeLabelV2(item.mediaType),
-            accent = accent,
-            decodeWidthPx = 640,
-            decodeHeightPx = 920,
-            cutDp = 0.dp,
-            modifier = Modifier.fillMaxSize(),
-        )
-        // 自上向下的 ink 渐变，让标题和按钮可读
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f   to Color.Transparent,
-                        0.40f to Color.Transparent,
-                        1f   to HeColors.Ink.copy(alpha = 0.94f),
-                    )
-                )
-        )
-
-        // 顶部装饰：左 28×3 分类色短线 + 右 CodeChip
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 18.dp, end = 18.dp, top = 22.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .width(28.dp)
-                    .height(3.5.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(accent)
-            )
-            Spacer(Modifier.weight(1f))
-            CodeChip(text = fakeCode(item), color = accent)
-        }
-
-        // 底部内容栈
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Slash(cn = "正在看", en = "Now Streaming", fontSize = 14.sp)
-            Text(
-                item.title,
-                color = HeColors.OpWhite,
-                fontFamily = NotoSansSC,
-                fontWeight = FontWeight.Black,
-                fontSize = 28.sp,
-                lineHeight = 34.sp,
-                letterSpacing = (-0.2).sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 340.dp),
-            )
-            // meta 行
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeChip(mediaType = item.mediaType)
-                Spacer(Modifier.width(8.dp))
-                if (item.extension.isNotBlank()) {
-                    Text(
-                        item.extension.uppercase(),
-                        color = HeColors.OpWhiteSoft,
-                        fontFamily = Oxanium,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.2.sp,
-                    )
-                    Spacer(Modifier.width(8.dp))
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+        color = HeColors.PanelLight) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            RemoteCoverV2(url = coverUrl(serverUrl, item), authToken = token,
+                label = mediaTypeLabelV2(item.mediaType), accent = accent,
+                decodeWidthPx = 240, decodeHeightPx = 340, cutDp = 10.dp,
+                modifier = Modifier.width(78.dp).aspectRatio(0.7f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("继续观看", color = HeColors.Yellow, fontSize = 12.sp)
+                Text(item.title, color = HeColors.OpWhite, fontWeight = FontWeight.Bold, fontSize = 19.sp,
+                    lineHeight = 24.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(progressTextV2(item), color = HeColors.OpWhiteSoft, fontSize = 12.sp)
+                if (progress != null) ProgressO(value = progress, height = 3.dp, color = accent)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.FilledTonalButton(onClick = { onContinue(false) }) { Text("继续") }
+                    androidx.compose.material3.IconButton(onClick = onToggleStar) {
+                        Icon(if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            if (item.favorite) "取消收藏" else "收藏", tint = HeColors.Yellow)
+                    }
                 }
-                Text(
-                    progressTextV2(item),
-                    color = HeColors.OpWhiteSoft,
-                    fontFamily = GeistMono,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    letterSpacing = 0.3.sp,
-                )
-            }
-            if (progress != null) {
-                ProgressO(value = progress, height = 3.5.dp, color = accent)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                YellowCTA(
-                    text = if (item.viewStatus == "viewing") "继续观看" else "播放",
-                    onClick = { onContinue(false) },
-                    icon = Icons.Default.PlayArrow,
-                    size = CtaSize.Medium,
-                    fullWidth = true,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostCta(
-                    text = if (item.favorite) "已收藏" else "收藏",
-                    onClick = onToggleStar,
-                    icon = if (item.favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    size = CtaSize.Medium,
-                    modifier = Modifier.widthIn(min = 104.dp),
-                )
             }
         }
     }
@@ -211,7 +90,7 @@ internal fun QueueRow(
 ) {
     if (items.isEmpty()) return
     Column {
-        Slash(cn = "队列", en = "Queue", fontSize = 13.5.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        Text("接着看", style = androidx.compose.material3.MaterialTheme.typography.titleMedium, color = HeColors.OpWhite)
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier

@@ -20,12 +20,12 @@ object HeColors {
     // ===================================================================
 
     // ---- HE OP 表面层（偏冷的近黑 + 微层次） ----
-    val Void        = Color(0xFF07080B)  // 最深 — 顶级背景、状态条底色
-    val Ink         = Color(0xFF0E1016)  // 主背景底色
-    val Panel       = Color(0xFF141720)  // 卡片背景深处
-    val PanelLight  = Color(0xFF1D212D)  // 卡片顶部微光高光表面
-    val OpSurface   = Color(0xFF202534)  // 抬升卡片 / drawer item active
-    val SurfaceAlt  = Color(0xFF262C3D)
+    val Void        = Color(0xFF101316)  // 最深 — 顶级背景、状态条底色
+    val Ink         = Color(0xFF15191C)  // 主背景底色
+    val Panel       = Color(0xFF1C2124)  // 卡片背景深处
+    val PanelLight  = Color(0xFF242A2D)  // 卡片顶部微光高光表面
+    val OpSurface   = Color(0xFF2A3135)  // 抬升卡片 / drawer item active
+    val SurfaceAlt  = Color(0xFF353C40)
 
     // ---- 表面高质感微光渐变 ----
     val PanelGradient = Brush.verticalGradient(
@@ -43,25 +43,25 @@ object HeColors {
     // ---- HE OP 文字 ----
     val OpWhite      = Color(0xFFF4F3EE)  // 主文字
     val OpWhiteSoft  = Color(0xFFB8B9C2)  // 次要文字
-    val OpWhiteMuted = Color(0xFF6E6F78)  // muted / metadata
+    val OpWhiteMuted = Color(0xFFA1A9AD)  // muted / metadata
     val OpWhiteFaint = Color(0xFF3C3D45)  // 极淡 / disabled
 
     // ---- HE OP 签名色：高饱和黄 ----
-    val Yellow     = Color(0xFFF5D800)
-    val YellowDim  = Color(0xFFB8A100)
-    val YellowSoft = Color(0x1AF5D800)  // alpha 0.10
+    val Yellow     = Color(0xFFF6C56D)
+    val YellowDim  = Color(0xFFD6A65C)
+    val YellowSoft = Color(0x1AF6C56D)  // alpha 0.10
 
     // ---- CTA 渐变（更丰满灵动的暖金光感） ----
     val CtaGradient = Brush.horizontalGradient(
-        listOf(Color(0xFFFFE054), Color(0xFFFFB300))
+        listOf(Color(0xFFF9D891), Color(0xFFE7AD57))
     )
 
     // ---- 媒体分类视觉色彩（赋予各类别独立辨识度，彻底告别单调） ----
-    val VideoAccent  = Color(0xFFFFB300) // 琥珀暖金 (Video)
-    val MangaAccent  = Color(0xFF00E676) // 霓虹薄荷绿 (Manga)
-    val ImageAccent  = Color(0xFF00E5FF) // 赛博青蓝 (Image)
-    val AudioAccent  = Color(0xFFE040FB) // 电光紫 (Audio)
-    val StarAccent   = Color(0xFFFF5252) // 收藏珊瑚红
+    val VideoAccent  = Color(0xFFE7AD57) // 琥珀暖金 (Video)
+    val MangaAccent  = Color(0xFF8AD1AA) // 霓虹薄荷绿 (Manga)
+    val ImageAccent  = Color(0xFF82C7D7) // 赛博青蓝 (Image)
+    val AudioAccent  = Color(0xFFC5ACDC) // 电光紫 (Audio)
+    val StarAccent   = Color(0xFFF59389) // 收藏珊瑚红
 
     fun mediaAccent(type: String?): Color = when (type?.lowercase()) {
         "video" -> VideoAccent
@@ -72,11 +72,11 @@ object HeColors {
     }
 
     fun mediaChipBg(type: String?): Color = when (type?.lowercase()) {
-        "video" -> Color(0x28FFB300)
-        "manga" -> Color(0x2800E676)
-        "image" -> Color(0x2800E5FF)
-        "audio" -> Color(0x28E040FB)
-        else -> Color(0x28F5D800)
+        "video" -> Color(0x28E7AD57)
+        "manga" -> Color(0x288AD1AA)
+        "image" -> Color(0x2882C7D7)
+        "audio" -> Color(0x28C5ACDC)
+        else -> Color(0x28F6C56D)
     }
 
     fun mediaChipBorder(type: String?): Color = when (type?.lowercase()) {
@@ -116,7 +116,7 @@ object HeColors {
     val Background = Ink
     val Surface = Panel
     val SurfaceVariant = SurfaceAlt
-    val PrimaryContainer = Color(0xFF3A3300)
+    val PrimaryContainer = Color(0xFF4A3820)
     val SecondaryContainer = Color(0xFF0F3A35)
     val TertiaryContainer = Color(0xFF463713)
     val ErrorContainer = Color(0xFF54212F)

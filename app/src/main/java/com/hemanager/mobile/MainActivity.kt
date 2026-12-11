@@ -15,22 +15,10 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import com.hemanager.mobile.ui.host.AdaptiveAppNavigation
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.MaterialTheme
@@ -61,12 +49,6 @@ import com.hemanager.mobile.ui.theme.HeColorScheme
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.sqrt
-
-private enum class AppScreen {
-    Library,
-    Creators,
-    Settings
-}
 
 class MainActivity : ComponentActivity(), HostUiController {
     private val coverImageLoader: ImageLoader by lazy {
@@ -448,42 +430,33 @@ class MainActivity : ComponentActivity(), HostUiController {
                 previousTab = tab
                 if (tab != 1) setCreatorsScreenActive(false)
             }
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    Box(if (tab == 0) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                        CompositionLocalProvider(LocalLifecycleOwner provides libraryLifecycle) {
-                            LibraryScreenV2(
-                                serverUrl = serverUrl,
-                                token = token,
-                                onOpenCreators = { tab = 1 },
-                                onOpenSettings = { tab = 3 },
-                                onLogout = logout,
-                            )
-                        }
-                    }
-                    if (tab != 0) Surface(Modifier.fillMaxSize(), color = HeColors.Ink) {
-                        when (tab) {
-                            1 -> CreatorsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout)
-                            2 -> ToolsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout, onDetailChanged = { toolDetail = it })
-                            3 -> SettingsScreen(serverUrl, serverHistory, onBack = { tab = 0 }, onSwitchServer = { nextServer ->
-                                prefs.serverUrl = nextServer
-                                prefs.clearToken()
-                                serverUrl = nextServer
-                                token = ""
-                                tab = 0
-                            }, onLogout = logout)
-                        }
+            AdaptiveAppNavigation(
+                tab = tab,
+                onSelect = { tab = it },
+                showBottomBar = tab != 2 || !toolDetail,
+            ) {
+                Box(if (tab == 0) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                    CompositionLocalProvider(LocalLifecycleOwner provides libraryLifecycle) {
+                        LibraryScreenV2(
+                            serverUrl = serverUrl,
+                            token = token,
+                            onOpenCreators = { tab = 1 },
+                            onOpenSettings = { tab = 3 },
+                            onLogout = logout,
+                        )
                     }
                 }
-                if (tab != 2 || !toolDetail) NavigationBar(containerColor = HeColors.Void) {
-                    val labels = listOf("媒体库", "创作者", "工具", "设置")
-                    val icons = listOf(Icons.Default.Home, Icons.Default.People, Icons.Default.Explore, Icons.Default.Settings)
-                    labels.forEachIndexed { index, label ->
-                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
-                            icon = { Icon(icons[index], null) }, label = { Text(label) },
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = HeColors.Yellow,
-                                selectedTextColor = HeColors.Yellow, indicatorColor = HeColors.YellowSoft,
-                                unselectedIconColor = HeColors.OpWhiteSoft, unselectedTextColor = HeColors.OpWhiteSoft))
+                if (tab != 0) Surface(Modifier.fillMaxSize(), color = HeColors.Ink) {
+                    when (tab) {
+                        1 -> CreatorsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout)
+                        2 -> ToolsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout, onDetailChanged = { toolDetail = it })
+                        3 -> SettingsScreen(serverUrl, serverHistory, onBack = { tab = 0 }, onSwitchServer = { nextServer ->
+                            prefs.serverUrl = nextServer
+                            prefs.clearToken()
+                            serverUrl = nextServer
+                            token = ""
+                            tab = 0
+                        }, onLogout = logout)
                     }
                 }
             }

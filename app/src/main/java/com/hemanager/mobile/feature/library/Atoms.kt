@@ -159,10 +159,6 @@ internal fun MediaDetailRowV2(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        com.hemanager.mobile.ui.op.CodeChip(
-                            text = fakeCode(item),
-                            color = accent,
-                        )
                         if (item.favorite) {
                             Icon(
                                 Icons.Default.Star,
@@ -172,7 +168,7 @@ internal fun MediaDetailRowV2(
                             )
                         }
                         if (item.missing) {
-                            TinyBadgeV2("MISSING", com.hemanager.mobile.ui.theme.HeColors.OpDanger)
+                            TinyBadgeV2("文件缺失", com.hemanager.mobile.ui.theme.HeColors.OpDanger)
                         }
                     }
                     Text(

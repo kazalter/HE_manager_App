@@ -1,81 +1,28 @@
 package com.hemanager.mobile.feature.login
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ApiClient
-import com.hemanager.mobile.ui.op.CodeChip
-import com.hemanager.mobile.ui.op.Diamond
-import com.hemanager.mobile.ui.op.CtaSize
-import com.hemanager.mobile.ui.op.OpTitle
-import com.hemanager.mobile.ui.op.Slash
-import com.hemanager.mobile.ui.op.YellowCTA
-import com.hemanager.mobile.ui.theme.CutCornerShape
-import com.hemanager.mobile.ui.theme.GeistMono
 import com.hemanager.mobile.ui.theme.HeColors
-import com.hemanager.mobile.ui.theme.NotoSansSC
-import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,38 +45,26 @@ fun LoginScreen(
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val configuration = LocalConfiguration.current
-    val compact = configuration.screenHeightDp < 700
-    val pageVerticalPadding = if (compact) 22.dp else 34.dp
-    val logoGap = if (compact) 34.dp else 56.dp
-    val preFormGap = if (compact) 26.dp else 40.dp
-    val fieldGap = if (compact) 12.dp else 18.dp
-    val ctaGap = if (compact) 16.dp else 22.dp
-    val bottomGap = if (compact) 18.dp else 28.dp
-    val serverFocus = remember { FocusRequester() }
-    val userFocus = remember { FocusRequester() }
-    val passFocus = remember { FocusRequester() }
-
-    var server by remember { mutableStateOf(initialServer) }
-    var username by remember { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf(initialServer) }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
     fun submit(bootstrap: Boolean) {
+        if (busy) return
         val targetServer = normalizeServerUrl(server)
         if (targetServer.isBlank()) {
-            message = "// ERR · 请填写服务器地址"
+            message = "请填写服务器地址"
             return
         }
         if (username.isBlank() || password.isBlank()) {
-            message = "// ERR · 请填写用户名和密码"
+            message = "请填写用户名和密码"
             return
         }
         focusManager.clearFocus()
         busy = true
-        message = "// LINK · 正在连接终端..."
+        message = "正在连接…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -144,197 +79,64 @@ fun LoginScreen(
             }
             busy = false
             result.onSuccess { onLoggedIn(targetServer, it) }
-            result.onFailure { message = "// ERR · " + (it.message ?: "登录失败") }
+            result.onFailure { message = it.message ?: "登录失败" }
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(HeColors.Void),
-    ) {
-        // ---- 装饰层 ----
-        BackgroundGrid()
-        DecorativeHeadline()
-        TopYellowStrip()
-
-        // ---- 主内容 ----
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = pageVerticalPadding)
-                .widthIn(max = 560.dp),
-        ) {
-            // Logo row
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Diamond(10.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "HE INDUSTRIES",
-                    color = HeColors.OpWhite,
-                    fontFamily = Oxanium,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 3.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                CodeChip("v0.4.2 · ARCHIVE")
+    var showHistory by rememberSaveable { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(HeColors.Ink).safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.Center) {
+        val wide = maxWidth >= 760.dp
+        Row(Modifier.widthIn(max = 940.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(if (wide) 32.dp else 24.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 48.dp else 0.dp)) {
+            if (wide) Column(Modifier.weight(0.8f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(Icons.Outlined.VideoLibrary, null, tint = HeColors.Yellow, modifier = Modifier.size(48.dp))
+                Text("HE Manager", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(logoGap))
-
-            // 标题
-            Slash(cn = "连接终端", en = "Connect")
-            Spacer(Modifier.height(14.dp))
-            OpTitle(cn = "HE MANAGER", en = "OPERATOR ARCHIVE TERMINAL", sizeSp = 38.sp)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = "将电脑里的视频、漫画与影像，\n以更舒服的方式抵达手机。",
-                color = HeColors.OpWhiteSoft,
-                fontFamily = NotoSansSC,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.5.sp,
-                lineHeight = 22.sp,
-            )
-
-            Spacer(Modifier.height(preFormGap))
-
-            // 表单
-            TerminalField(
-                label = "SERVER",
-                labelCN = "服务器",
-                code = "ENDPOINT-01",
-                value = server,
-                onValueChange = { server = it },
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Next,
-                onImeAction = {
-                    userFocus.requestFocus()
-                    keyboardController?.show()
-                },
-                focusRequester = serverFocus,
-            )
-            Spacer(Modifier.height(fieldGap))
-            ServerHistoryPanel(
-                history = serverHistory,
-                selectedServer = normalizeServerUrl(server),
-                onSelect = { server = it },
-                onRemove = onRemoveServer,
-            )
-            Spacer(Modifier.height(fieldGap))
-            TerminalField(
-                label = "OPERATOR",
-                labelCN = "账号",
-                code = "USER-01",
-                value = username,
-                onValueChange = { username = it },
-                imeAction = ImeAction.Next,
-                onImeAction = {
-                    passFocus.requestFocus()
-                    keyboardController?.show()
-                },
-                focusRequester = userFocus,
-            )
-            Spacer(Modifier.height(fieldGap))
-            TerminalField(
-                label = "PASS-KEY",
-                labelCN = "密码",
-                code = "AUTH-01",
-                value = password,
-                onValueChange = { password = it },
-                password = true,
-                imeAction = ImeAction.Done,
-                onImeAction = { submit(false) },
-                focusRequester = passFocus,
-            )
-
-            Spacer(Modifier.height(ctaGap))
-
-            // 主 CTA
-            Box(Modifier.fillMaxWidth()) {
-                if (busy) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(HeColors.YellowDim),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = HeColors.OnYellow,
-                                strokeWidth = 2.dp,
-                            )
-                            Text(
-                                text = "CONNECTING",
-                                color = HeColors.OnYellow,
-                                fontFamily = Oxanium,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                letterSpacing = 1.5.sp,
-                            )
-                        }
-                    }
-                } else {
-                    YellowCTA(
-                        text = "CONNECT · 登录",
-                        onClick = { submit(false) },
-                        icon = Icons.AutoMirrored.Filled.ArrowForward,
-                        size = CtaSize.Large,
-                        fullWidth = true,
-                    )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!wide) Text("HE Manager", color = HeColors.Yellow, style = MaterialTheme.typography.titleMedium)
+                Text("连接媒体库", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("服务器地址") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                    trailingIcon = if (serverHistory.isEmpty()) null else {
+                        { IconButton(onClick = { showHistory = true }) { Icon(Icons.Default.History, "历史服务器") } }
+                    })
+                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("账号") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit(false) }))
+                if (message.isNotBlank()) Text(message, color = if (busy) HeColors.OpWhiteSoft else HeColors.OpDanger)
+                Button(onClick = { submit(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                    Text(if (busy) "连接中…" else "登录")
+                }
+                TextButton(onClick = { submit(true) }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("创建首个管理员账号")
                 }
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            // 次级 link
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !busy) { submit(true) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "// INIT FIRST ADMIN  →",
-                    color = HeColors.OpWhiteSoft,
-                    fontFamily = Oxanium,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    letterSpacing = 1.6.sp,
-                )
-            }
-
-            // 状态信息
-            AnimatedVisibility(
-                visible = message.isNotBlank(),
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(160)),
-            ) {
-                Text(
-                    text = message,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                    color = if (message.startsWith("// ERR")) HeColors.OpDanger else HeColors.OpWhiteMuted,
-                    fontFamily = GeistMono,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.4.sp,
-                )
-            }
-
-            Spacer(Modifier.height(bottomGap))
         }
     }
+    if (showHistory) AlertDialog(
+        onDismissRequest = { showHistory = false }, title = { Text("历史服务器") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                serverHistory.forEach { address ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { server = address; showHistory = false }, modifier = Modifier.weight(1f)) {
+                            Text(address)
+                        }
+                        IconButton(onClick = { onRemoveServer(address) }) { Icon(Icons.Default.Delete, "移除 $address") }
+                    }
+                }
+                if (serverHistory.isEmpty()) Text("暂无历史服务器")
+            }
+        },
+        confirmButton = { TextButton(onClick = { showHistory = false }) { Text("关闭") } },
+    )
 }
 
 private fun normalizeServerUrl(value: String): String {
@@ -347,287 +149,4 @@ private fun normalizeServerUrl(value: String): String {
     } else {
         "https://$text"
     }
-}
-
-@Composable
-private fun ServerHistoryPanel(
-    history: List<String>,
-    selectedServer: String,
-    onSelect: (String) -> Unit,
-    onRemove: (String) -> Unit,
-) {
-    AnimatedVisibility(
-        visible = history.isNotEmpty(),
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(160)),
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = null,
-                    tint = HeColors.Yellow,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "SERVER HISTORY",
-                    color = HeColors.Yellow,
-                    fontFamily = Oxanium,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 2.sp,
-                )
-                Text(
-                    text = "历史服务器",
-                    color = HeColors.OpWhiteMuted,
-                    fontFamily = NotoSansSC,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
-                Spacer(Modifier.weight(1f))
-                CodeChip("${history.size} SAVED", color = HeColors.OpWhiteFaint)
-            }
-            Spacer(Modifier.height(8.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                history.forEachIndexed { index, item ->
-                    ServerHistoryRow(
-                        server = item,
-                        code = "SRV-${(index + 1).toString().padStart(2, '0')}",
-                        selected = item == selectedServer,
-                        onSelect = { onSelect(item) },
-                        onRemove = { onRemove(item) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ServerHistoryRow(
-    server: String,
-    code: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) HeColors.YellowSoft else HeColors.Panel.copy(alpha = 0.72f))
-            .border(1.dp, if (selected) HeColors.YellowDim else HeColors.HairlineMid, shape)
-            .clickable(onClick = onSelect)
-            .padding(start = 12.dp, top = 10.dp, end = 8.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Diamond(
-            size = 7.dp,
-            filled = selected,
-            color = if (selected) HeColors.Yellow else HeColors.OpWhiteMuted,
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            CodeChip(code, color = if (selected) HeColors.Yellow else HeColors.OpWhiteMuted)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = displayServer(server),
-                color = if (selected) HeColors.OpWhite else HeColors.OpWhiteSoft,
-                fontFamily = GeistMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(HeColors.OpDanger.copy(alpha = 0.10f))
-                .border(1.dp, HeColors.OpDanger.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = "删除服务器记录",
-                tint = HeColors.OpDanger,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-    }
-}
-
-private fun displayServer(value: String): String {
-    return ApiClient.trimSlash(value)
-        .removePrefix("https://")
-        .removePrefix("http://")
-}
-
-@Composable
-private fun TerminalField(
-    label: String,
-    labelCN: String,
-    code: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    password: Boolean = false,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    imeAction: ImeAction = ImeAction.Next,
-    onImeAction: () -> Unit = {},
-    focusRequester: FocusRequester? = null,
-) {
-    val actualFocusRequester = focusRequester ?: remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-    var isFocused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {
-                    actualFocusRequester.requestFocus()
-                    keyboardController?.show()
-                }
-        ) {
-            Text(
-                text = "//",
-                color = HeColors.OpWhiteMuted,
-                fontFamily = GeistMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(end = 4.dp),
-            )
-            Text(
-                text = label,
-                color = if (isFocused) HeColors.Yellow else HeColors.Yellow.copy(alpha = 0.85f),
-                fontFamily = Oxanium,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                letterSpacing = 2.sp,
-            )
-            Text(
-                text = labelCN,
-                color = if (isFocused) HeColors.OpWhite else HeColors.OpWhiteMuted,
-                fontFamily = NotoSansSC,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
-                letterSpacing = 0.5.sp,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            CodeChip(code, color = if (isFocused) HeColors.Yellow else HeColors.OpWhiteFaint)
-        }
-        Spacer(Modifier.height(6.dp))
-
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .focusRequester(actualFocusRequester)
-                .onFocusChanged { isFocused = it.isFocused },
-            singleLine = true,
-            textStyle = LocalTextStyle.current.copy(
-                color = HeColors.OpWhite,
-                fontFamily = GeistMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
-                letterSpacing = if (password) 4.sp else 0.2.sp,
-            ),
-            cursorBrush = SolidColor(HeColors.Yellow),
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(
-                autoCorrectEnabled = false,
-                keyboardType = if (password) KeyboardType.Password else keyboardType,
-                imeAction = imeAction,
-            ),
-            keyboardActions = KeyboardActions(
-                onNext = { onImeAction() },
-                onDone = { onImeAction() },
-                onGo = { onImeAction() },
-            ),
-            decorationBox = { innerTextField ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(HeColors.Ink.copy(alpha = 0.92f))
-                        .border(
-                            width = 1.dp,
-                            color = if (isFocused) HeColors.Yellow else HeColors.HairlineMid,
-                            shape = shape,
-                        )
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    innerTextField()
-                }
-            },
-        )
-    }
-}
-
-/** 背景 32dp 网格——极淡 hairline。 */
-@Composable
-private fun BackgroundGrid() {
-    val gridColor = Color.White.copy(alpha = 0.022f)
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val step = 32.dp.toPx()
-        var x = 0f
-        while (x < size.width) {
-            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-            x += step
-        }
-        var y = 0f
-        while (y < size.height) {
-            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-            y += step
-        }
-    }
-}
-
-/** 左上巨型 HE/ARCH 装饰字。 */
-@Composable
-private fun DecorativeHeadline() {
-    Text(
-        text = "HE\nARCH",
-        color = Color.White.copy(alpha = 0.012f),
-        fontFamily = Oxanium,
-        fontWeight = FontWeight.Bold,
-        fontSize = 176.sp,
-        letterSpacing = 0.sp,
-        lineHeight = 142.sp,
-        modifier = Modifier.padding(start = 0.dp, top = 0.dp),
-    )
-}
-
-/** 顶部 4dp 黄色 strip，只覆盖左侧 20%。 */
-@Composable
-private fun TopYellowStrip() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(4.dp)
-            .background(
-                Brush.horizontalGradient(
-                    0f to HeColors.Yellow,
-                    0.2f to HeColors.Yellow,
-                    0.20001f to Color.Transparent,
-                    1f to Color.Transparent,
-                )
-            ),
-    )
 }

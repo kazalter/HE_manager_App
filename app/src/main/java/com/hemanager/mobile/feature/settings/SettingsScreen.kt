@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -118,6 +119,8 @@ internal fun SettingsScreen(
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 720.dp)
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
@@ -132,7 +135,7 @@ internal fun SettingsScreen(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Slash(cn = "设置", en = "Settings", fontSize = 13.sp)
+                    Text("设置", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
                     Text(
                         text = "本机偏好与连接配置",
                         color = HeColors.OpWhiteMuted,

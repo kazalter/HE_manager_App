@@ -255,54 +255,14 @@ private fun CreatorsListView(
 ) {
     val total = creators.size
     Column(modifier = Modifier.fillMaxSize()) {
-        // 顶栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBtn4(
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "返回",
-                onClick = onBack,
-            )
-            Spacer(Modifier.weight(1f))
-            StatNumber(
-                value = total,
-                total = null,
-                label = "CURATORS",
-            )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("创作者", color = HeColors.OpWhite, fontWeight = FontWeight.Bold, fontSize = 28.sp)
+                Text("${total} 位 · 按作品数排序", color = HeColors.OpWhiteSoft, fontSize = 13.sp)
+            }
+            IconBtn4(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onBack)
         }
-
-        // Title 区
-        Column(modifier = Modifier.padding(horizontal = 18.dp)) {
-            Slash(cn = "聚合视图", en = "Curators")
-            Spacer(Modifier.height(14.dp))
-            OpTitle(
-                cn = "创作者",
-                en = "CURATORS · OPERATOR DOSSIER",
-                sizeSp = 36.sp,
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "聚合所有 X 来源作者与漫画作者，\n按作品数排序。点击进入档案。",
-                color = HeColors.OpWhiteSoft,
-                fontFamily = NotoSansSC,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(14.dp))
-            // 32×3dp 黄短线
-            Box(
-                Modifier
-                    .width(32.dp)
-                    .height(3.dp)
-                    .background(HeColors.Yellow)
-            )
-        }
-
         // FilterTab row
         Spacer(Modifier.height(18.dp))
         Row(
@@ -348,7 +308,7 @@ private fun CreatorsListView(
                 )
             }
             else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(150.dp),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 0.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -769,7 +729,7 @@ private fun CreatorDetailView(
                     )
                 }
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Adaptive(112.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.weight(1f),

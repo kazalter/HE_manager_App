@@ -194,6 +194,16 @@ internal fun LibraryScreenV2(
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit
 ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LibraryContent(serverUrl, token, onOpenCreators, onOpenSettings, onLogout, maxWidth)
+    }
+}
+
+@Composable
+private fun LibraryContent(
+    serverUrl: String, token: String, onOpenCreators: () -> Unit, onOpenSettings: () -> Unit,
+    onLogout: () -> Unit, contentWidth: androidx.compose.ui.unit.Dp,
+) {
     val context = LocalContext.current
     val coverImageLoader = LocalCoverImageLoader.current
     val hostUiController = com.hemanager.mobile.ui.host.LocalHostUiController.current
@@ -240,7 +250,7 @@ internal fun LibraryScreenV2(
             FilterOption("已看完", "viewed")
         )
     }
-    var viewMode by remember { mutableStateOf(LibraryViewMode.Large) }
+    var viewMode by rememberSaveable { mutableStateOf(LibraryViewMode.Large) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var filterSheetOpen by remember { mutableStateOf(false) }
 
@@ -315,7 +325,12 @@ internal fun LibraryScreenV2(
                 matchesSource(item, sourceFilter)
         }
     }
-    val visibleGridRows = remember(visibleItems) { visibleItems.chunked(3) }
+    val columns = when (viewMode) {
+        LibraryViewMode.Large -> (contentWidth.value / 320).toInt().coerceIn(1, 4)
+        LibraryViewMode.Grid -> (contentWidth.value / 124).toInt().coerceIn(2, 9)
+        LibraryViewMode.Detail -> 1
+    }
+    val mediaRows = remember(visibleItems, columns) { visibleItems.chunked(columns) }
     val listState = rememberLazyListState()
     val imageGridState = rememberLazyGridState()
     var coverPrefetchJob by remember { mutableStateOf<Job?>(null) }
@@ -345,12 +360,9 @@ internal fun LibraryScreenV2(
     }
     val galleryPrefs = remember { HePrefs(context) }
 
-    LaunchedEffect(listState, viewMode, mediaType, pagingController, visibleItems.size) {
+    LaunchedEffect(listState, viewMode, mediaType, pagingController, mediaRows.size) {
         if (mediaType == "image") return@LaunchedEffect
-        val expectedMediaRows = when (viewMode) {
-            LibraryViewMode.Grid -> (visibleItems.size + 2) / 3
-            else -> visibleItems.size
-        }
+        val expectedMediaRows = mediaRows.size
         snapshotFlow {
             val layout = listState.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -1178,7 +1190,7 @@ internal fun LibraryScreenV2(
                 // 避免和筛选模式语义冲突
                 val viewingItems = allItems.filter { it.viewStatus == "viewing" }
                 val showHero = mediaType.isBlank() && statusFilter.isBlank() &&
-                    search.isBlank() && viewingItems.isNotEmpty()
+                    search.isBlank() && sourceFilter == "all" && viewingItems.isNotEmpty()
                 val queueItems = (viewingItems.drop(1) + allItems.filter { it.favorite && it.viewStatus != "viewing" })
                     .distinctBy { it.id }
                     .take(8)
@@ -1218,37 +1230,6 @@ internal fun LibraryScreenV2(
                             onRefresh = { load() }
                         )
                     }
-                    item(key = "hero_section", contentType = "library-hero-section") {
-                        AnimatedVisibility(
-                            visible = showHero,
-                            enter = fadeIn(tween(200)) + expandVertically(tween(220)),
-                            exit = fadeOut(tween(160)) + shrinkVertically(tween(180))
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                if (viewingItems.isNotEmpty()) {
-                                    HeroFeature(
-                                        serverUrl = serverUrl,
-                                        token = token,
-                                        item = viewingItems.first(),
-                                        onContinue = { restart ->
-                                            openItem(context, viewingItems.first(), serverUrl, token, restart, visibleItems)
-                                        },
-                                        onToggleStar = { runQuickAction(viewingItems.first(), "favorite") },
-                                    )
-                                }
-                                if (queueItems.isNotEmpty()) {
-                                    QueueRow(
-                                        serverUrl = serverUrl,
-                                        token = token,
-                                        items = queueItems,
-                                        onItemClick = { clicked ->
-                                            openItem(context, clicked, serverUrl, token, false, visibleItems)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
                     item(key = "search_and_filter", contentType = "library-search-filter") {
                         SearchAndFilterPanelV2(
                             search = search,
@@ -1262,40 +1243,27 @@ internal fun LibraryScreenV2(
                             onOpenFilters = { filterSheetOpen = true },
                             onSearchFocused = {
                                 scope.launch {
-                                    listState.animateScrollToItem(index = 2)
+                                    listState.animateScrollToItem(index = 1)
                                 }
                             }
                         )
                     }
-                    item(key = "error_panel", contentType = "library-error") {
-                        AnimatedVisibility(
-                            visible = error != null,
-                            enter = fadeIn(tween(180)) + expandVertically(),
-                            exit = fadeOut(tween(160)) + shrinkVertically()
-                        ) {
-                            ErrorPanelV2(
-                                error = error ?: "",
-                                loading = loading || pagingState.appending,
-                                onRetry = { pagingController.retry() }
-                            )
-                        }
-                    }
-                    item(key = "loading_line", contentType = "library-loading") {
-                        AnimatedVisibility(
-                            visible = loading,
-                            enter = fadeIn(tween(160)),
-                            exit = fadeOut(tween(160))
-                        ) {
-                            LoadingLineV2()
-                        }
-                    }
-                    if (loading && allItems.isEmpty()) {
-                        repeat(3) { index ->
-                            item(key = "loading-card-v2-$index", contentType = "library-skeleton") {
-                                LoadingCardSkeletonV2(index)
+                    if (showHero) item(key = "hero_section", contentType = "library-hero-section") {
+                        val current = viewingItems.first()
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            HeroFeature(serverUrl, token, current,
+                                onContinue = { restart -> openItem(context, current, serverUrl, token, restart, visibleItems) },
+                                onToggleStar = { runQuickAction(current, "favorite") })
+                            if (queueItems.isNotEmpty()) QueueRow(serverUrl, token, queueItems) { clicked ->
+                                openItem(context, clicked, serverUrl, token, false, visibleItems)
                             }
                         }
                     }
+                    if (error != null) item(key = "error_panel") {
+                        ErrorPanelV2(error = error, loading = loading || pagingState.appending,
+                            onRetry = { pagingController.retry() })
+                    }
+                    if (loading) item(key = "loading_line") { LoadingLineV2() }
                     if (!loading && error == null && visibleItems.isEmpty()) {
                         item(key = "library-empty", contentType = "library-empty") {
                             EmptyStateV2(
@@ -1309,65 +1277,45 @@ internal fun LibraryScreenV2(
                             )
                         }
                     }
-                    when (viewMode) {
-                        LibraryViewMode.Large -> {
-                            items(visibleItems, key = { "large-${it.id}" }, contentType = { "library-large-card" }) { item ->
-                                MediaCardV2(
-                                    serverUrl = serverUrl,
-                                    token = token,
-                                    item = item,
-                                    controller = swipeController,
-                                    onOpen = { restart -> openItem(context, item, serverUrl, token, restart, visibleItems) },
-                                    onQuickAction = { action -> runQuickAction(item, action) }
-                                )
-                            }
+                    if (visibleItems.isNotEmpty()) item(key = "results-heading") {
+                        val title = if (search.isNotBlank()) "搜索结果" else mediaFilters.firstOrNull { it.value == mediaType }?.label ?: "全部"
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Text(if (title == "全部") "全部作品" else title,
+                                fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.weight(1f))
+                            val count = if (sourceFilter == "all" && statusFilter.isBlank()) pagingState.totalCount else null
+                            if (count != null) androidx.compose.material3.Text("$count 部",
+                                color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft)
                         }
-                        LibraryViewMode.Grid -> {
-                            items(visibleGridRows, key = { row -> "grid-${row.firstOrNull()?.id ?: 0}" }, contentType = { "library-grid-row" }) { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    rowItems.forEach { item ->
-                                        MediaGridTileV2(
-                                            serverUrl = serverUrl,
-                                            token = token,
-                                            item = item,
-                                            controller = swipeController,
-                                            modifier = Modifier.weight(1f),
-                                            onOpen = { openItem(context, item, serverUrl, token, false, visibleItems) },
-                                            onQuickAction = { action -> runQuickAction(item, action) }
-                                        )
-                                    }
-                                    repeat(3 - rowItems.size) {
-                                        Spacer(Modifier.weight(1f))
+                    }
+                    items(mediaRows, key = { row -> "${viewMode.name.lowercase()}-${row.first().id}" },
+                        contentType = { viewMode }) { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            row.forEach { item ->
+                                androidx.compose.runtime.key(item.id) {
+                                    Box(Modifier.weight(1f)) {
+                                        val open: (Boolean) -> Unit = { restart ->
+                                            openItem(context, item, serverUrl, token, restart, visibleItems)
+                                        }
+                                        val action: (String) -> Unit = { runQuickAction(item, it) }
+                                        when (viewMode) {
+                                            LibraryViewMode.Large -> MediaCardV2(serverUrl, token, item, swipeController, open, action)
+                                            LibraryViewMode.Grid -> MediaGridTileV2(serverUrl = serverUrl, token = token,
+                                                item = item, controller = swipeController, modifier = Modifier.fillMaxWidth(),
+                                                onOpen = { open(false) }, onQuickAction = action)
+                                            LibraryViewMode.Detail -> MediaDetailRowV2(serverUrl = serverUrl, token = token,
+                                                item = item, controller = swipeController, onOpen = open, onQuickAction = action)
+                                        }
                                     }
                                 }
                             }
-                        }
-                        LibraryViewMode.Detail -> {
-                            items(visibleItems, key = { "detail-${it.id}" }, contentType = { "library-detail-row" }) { item ->
-                                MediaDetailRowV2(
-                                    serverUrl = serverUrl,
-                                    token = token,
-                                    item = item,
-                                    controller = swipeController,
-                                    onOpen = { restart -> openItem(context, item, serverUrl, token, restart, visibleItems) },
-                                    onQuickAction = { action -> runQuickAction(item, action) }
-                                )
-                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                     if (pagingState.appending) {
                         item(key = "library-append-loading", contentType = "library-append-loading") {
                             LoadingLineV2()
                         }
-                    }
-                    item(key = "status-stripe", contentType = "library-status") {
-                        Spacer(Modifier.height(12.dp))
-                        com.hemanager.mobile.ui.op.StatusStripe(
-                            server = serverHostV2(serverUrl),
-                        )
                     }
                 }
                 }
