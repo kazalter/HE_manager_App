@@ -137,6 +137,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
     onBack: (() -> Unit)? = null,
     refresh: () -> Unit,
     subtitle: String? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     content: LazyListScope.() -> Unit
 ) {
     BackHandler { if(onBack != null && !state.backLocked) onBack() }
@@ -155,6 +156,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         }
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

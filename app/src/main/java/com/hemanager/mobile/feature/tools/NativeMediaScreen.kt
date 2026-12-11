@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -249,7 +250,13 @@ internal fun NativeMediaScreen(
         return
     }
 
-    NativeScene("媒体管理", state, onBack, { state.run { load() } }, subtitle = "// MEDIA DATABASE") {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val goToPage: (Int) -> Unit = { next ->
+        page = next
+        scope.launch { listState.scrollToItem(0) }
+    }
+    NativeScene("媒体管理", state, onBack, { state.run { load() } }, listState = listState) {
         item {
             NativeSection("筛选与检索") {
                 NativeField("搜索标题", search, { search = it }, enabled = !state.busy)
@@ -341,35 +348,10 @@ internal fun NativeMediaScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(ToolPalette.inset.copy(alpha = 0.4f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(ToolPalette.accent))
-                    Text(
-                        text = "共 $total 个媒体",
-                        color = ToolPalette.text,
-                        fontFamily = GeistMono,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp
-                    )
-                }
-                Text(
-                    text = "PAGE ${page + 1} / ${maxOf(1, (total + 23) / 24)}",
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
-                    color = ToolPalette.secondaryText,
-                    fontSize = 11.5.sp
-                )
-            }
+            Text("共 $total 个媒体", color = ToolPalette.secondaryText, style = MaterialTheme.typography.labelLarge)
+        }
+        if (total > 24) item {
+            NativePagination(page, total, 24, !state.busy, goToPage)
         }
 
         if (grid) {
@@ -417,7 +399,7 @@ internal fun NativeMediaScreen(
         }
 
         item {
-            NativePagination(page, total, 24, !state.busy) { page = it }
+            NativePagination(page, total, 24, !state.busy, goToPage)
         }
     }
 }
