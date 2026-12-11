@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,12 +26,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,11 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +97,8 @@ import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -116,11 +124,15 @@ internal fun CreatorsScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var listRequest by remember { mutableStateOf(0) }
+    var listJob by remember { mutableStateOf<Job?>(null) }
     var selected by remember { mutableStateOf<Creator?>(null) }
     // 只持久化 creator key；Creator / CreatorDetail 不存 Parcelable，重建时再去 fetch。
     var selectedCreatorKey by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<CreatorDetail?>(null) }
     var detailLoading by remember { mutableStateOf(false) }
+    var detailError by remember { mutableStateOf<String?>(null) }
+    var detailRequest by remember { mutableStateOf(0) }
+    var detailJob by remember { mutableStateOf<Job?>(null) }
     var unauthorizedHandled by remember { mutableStateOf(false) }
 
     fun handleUnauthorized(error: Throwable): Boolean {
@@ -134,20 +146,46 @@ internal fun CreatorsScreen(
     }
 
     fun loadList() {
+        listJob?.cancel()
         val rid = listRequest + 1
+        val requestedType = typeFilter
         listRequest = rid
         loading = true
         error = null
-        scope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching { ApiClient(serverUrl, token).getCreators(typeFilter, "", "count") }
+        listJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    ApiClient(serverUrl, token).getCreators(requestedType, "", "count")
+                }
+                if (listRequest == rid) creators = result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (listRequest == rid && !handleUnauthorized(failure)) error = readableError(failure)
+            } finally {
+                if (listRequest == rid) loading = false
             }
-            if (listRequest != rid) return@launch
-            loading = false
-            r.onSuccess { creators = it }
-            r.onFailure {
-                if (handleUnauthorized(it)) return@onFailure
-                error = readableError(it)
+        }
+    }
+
+    fun loadDetail(c: Creator) {
+        detailJob?.cancel()
+        val rid = detailRequest + 1
+        detailRequest = rid
+        detailLoading = true
+        detailError = null
+        detailJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { ApiClient(serverUrl, token).getCreatorDetail(c.key) }
+                if (detailRequest == rid && selected?.key == c.key) detail = result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (detailRequest == rid && selected?.key == c.key && !handleUnauthorized(failure)) {
+                    detailError = readableError(failure)
+                }
+            } finally {
+                if (detailRequest == rid && selected?.key == c.key) detailLoading = false
             }
         }
     }
@@ -156,19 +194,17 @@ internal fun CreatorsScreen(
         selected = c
         selectedCreatorKey = c.key
         detail = null
-        detailLoading = true
-        scope.launch {
-            val r = withContext(Dispatchers.IO) {
-                runCatching { ApiClient(serverUrl, token).getCreatorDetail(c.key) }
-            }
-            if (selected?.key != c.key) return@launch
-            detailLoading = false
-            r.onSuccess { detail = it }
-            r.onFailure {
-                if (handleUnauthorized(it)) return@onFailure
-                Toast.makeText(context, readableError(it), Toast.LENGTH_LONG).show()
-            }
-        }
+        loadDetail(c)
+    }
+
+    fun closeCreator() {
+        detailRequest++
+        detailJob?.cancel()
+        selected = null
+        selectedCreatorKey = null
+        detail = null
+        detailError = null
+        detailLoading = false
     }
 
     // 隐藏状态栏：本屏幕独享沉浸感
@@ -187,11 +223,7 @@ internal fun CreatorsScreen(
         }
     }
     BackHandler {
-        if (selected != null) {
-            selected = null
-            selectedCreatorKey = null
-            detail = null
-        } else onBack()
+        if (selected != null) closeCreator() else onBack()
     }
 
     Box(
@@ -206,6 +238,7 @@ internal fun CreatorsScreen(
                 creators = creators,
                 loading = loading,
                 error = error,
+                onRetry = ::loadList,
                 typeFilter = typeFilter,
                 typeFilters = typeFilters,
                 onTypeFilterChange = { typeFilter = it },
@@ -222,11 +255,9 @@ internal fun CreatorsScreen(
                     creator = c,
                     detail = d,
                     detailLoading = detailLoading,
-                    onBack = {
-                        selected = null
-                        selectedCreatorKey = null
-                        detail = null
-                    },
+                    detailError = detailError,
+                    onRetry = { loadDetail(c) },
+                    onBack = ::closeCreator,
                     onMediaClick = { m ->
                         openItem(context, m, serverUrl, token, false, d?.media ?: emptyList())
                     },
@@ -247,6 +278,7 @@ private fun CreatorsListView(
     creators: List<Creator>,
     loading: Boolean,
     error: String?,
+    onRetry: () -> Unit,
     typeFilter: String,
     typeFilters: List<FilterOption>,
     onTypeFilterChange: (String) -> Unit,
@@ -254,79 +286,97 @@ private fun CreatorsListView(
     onCreatorClick: (Creator) -> Unit,
 ) {
     val total = creators.size
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("创作者", color = HeColors.OpWhite, fontWeight = FontWeight.Bold, fontSize = 28.sp)
-                Text("${total} 位 · 按作品数排序", color = HeColors.OpWhiteSoft, fontSize = 13.sp)
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val compact = maxHeight < 520.dp || LocalDensity.current.fontScale > 1.3f
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (compact) 8.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (compact) "创作者 · $total 位" else "创作者", color = HeColors.OpWhite,
+                        fontWeight = FontWeight.Bold, fontSize = if (compact) 22.sp else 28.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!compact) Text("${total} 位 · 按作品数排序", color = HeColors.OpWhiteSoft, fontSize = 13.sp)
+                }
+                IconBtn4(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onBack,
+                    diameter = 48.dp)
             }
-            IconBtn4(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onBack)
-        }
-        // FilterTab row
-        Spacer(Modifier.height(18.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            typeFilters.forEach { opt ->
-                val parts = opt.label.split(" ")
-                val cn = parts.getOrNull(0) ?: opt.label
-                val en = parts.getOrNull(1)
-                com.hemanager.mobile.ui.op.FilterTab(
-                    label = cn,
-                    en = en,
-                    active = typeFilter == opt.value,
-                    onClick = { onTypeFilterChange(opt.value) },
-                )
-            }
-        }
-
-        // 内容区
-        Spacer(Modifier.height(14.dp))
-        when {
-            loading -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
-                CircularProgressIndicator(
-                    color = HeColors.Yellow,
-                    strokeWidth = 1.5.dp,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
-            error != null -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
-                Text(error, color = HeColors.OpDanger, fontFamily = GeistMono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            }
-            creators.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
-                Text(
-                    "// 暂无可聚合的创作者",
-                    color = HeColors.OpWhiteMuted,
-                    fontFamily = GeistMono,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                )
-            }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 0.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.weight(1f),
+            // FilterTab row
+            Spacer(Modifier.height(if (compact) 4.dp else 18.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                gridItems(creators, key = { it.key }) { c ->
-                    CreatorDossier(
-                        creator = c,
-                        index = creators.indexOf(c) + 1,
-                        coverUrl = creatorThumbUrl(serverUrl, c.coverPath),
-                        token = token,
-                        onClick = { onCreatorClick(c) }
+                typeFilters.forEach { opt ->
+                    val parts = opt.label.split(" ")
+                    val cn = parts.getOrNull(0) ?: opt.label
+                    val en = parts.getOrNull(1)
+                    com.hemanager.mobile.ui.op.FilterTab(
+                        label = cn,
+                        en = en,
+                        active = typeFilter == opt.value,
+                        onClick = { onTypeFilterChange(opt.value) },
                     )
                 }
             }
-        }
 
-        StatusStripe(server = com.hemanager.mobile.feature.library.serverHostV2(serverUrl))
+            // 内容区
+            Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+            when {
+                loading -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
+                    CircularProgressIndicator(
+                        color = HeColors.Yellow,
+                        strokeWidth = 1.5.dp,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                error != null -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
+                    CreatorLoadError(error, onRetry)
+                }
+                creators.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
+                    Text(
+                        "// 暂无可聚合的创作者",
+                        color = HeColors.OpWhiteMuted,
+                        fontFamily = GeistMono,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                    )
+                }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 0.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    gridItems(creators, key = { it.key }) { c ->
+                        CreatorDossier(
+                            creator = c,
+                            index = creators.indexOf(c) + 1,
+                            coverUrl = creatorThumbUrl(serverUrl, c.coverPath),
+                            token = token,
+                            compact = compact,
+                            onClick = { onCreatorClick(c) }
+                        )
+                    }
+                }
+            }
+
+            StatusStripe(server = com.hemanager.mobile.feature.library.serverHostV2(serverUrl))
+        }
+    }
+}
+
+@Composable
+private fun CreatorLoadError(message: String, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(message, color = HeColors.OpDanger, fontFamily = GeistMono,
+            fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+        TextButton(onClick = onRetry) { Text("重试", color = HeColors.Yellow) }
     }
 }
 
@@ -337,6 +387,7 @@ private fun CreatorDossier(
     index: Int,
     coverUrl: String?,
     token: String,
+    compact: Boolean,
     onClick: () -> Unit,
 ) {
     // Rank 0..6 — 仅装饰，依 mediaCount 分档
@@ -377,7 +428,7 @@ private fun CreatorDossier(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(5f / 7f)
+                    .aspectRatio(if (compact) 1.5f else 5f / 7f)
             ) {
                 if (coverRequest != null) {
                     AsyncImage(
@@ -516,6 +567,8 @@ private fun CreatorDetailView(
     creator: Creator,
     detail: CreatorDetail?,
     detailLoading: Boolean,
+    detailError: String?,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
     onMediaClick: (MediaItem) -> Unit,
 ) {
@@ -546,209 +599,225 @@ private fun CreatorDetailView(
     val starredCount = mediaList.count { it.favorite }
     val viewedCount = mediaList.count { it.viewStatus == "viewed" }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Hero 头
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp),
-        ) {
-            // 模糊放大背景
-            if (coverRequest != null) {
-                AsyncImage(
-                    model = coverRequest,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val compactHero = maxHeight < 600.dp || LocalDensity.current.fontScale > 1.3f
+        val heroHeight = if (compactHero) minOf(168.dp, maxHeight * .34f).coerceAtLeast(64.dp)
+            else minOf(360.dp, maxHeight * .48f)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Hero 头
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(heroHeight)
+                    .clipToBounds(),
+            ) {
+                // 模糊放大背景
+                if (coverRequest != null) {
+                    AsyncImage(
+                        model = coverRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(1.25f)
+                            .blur(28.dp),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().background(HeColors.Panel))
+                }
+                // ink overlay
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f   to HeColors.Ink.copy(alpha = 0.55f),
+                                0.5f to HeColors.Ink.copy(alpha = 0.78f),
+                                1f   to HeColors.Ink,
+                            )
+                        )
+                )
+
+                // Hero 内容
+                if (compactHero) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        IconBtn4(icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回", onClick = onBack)
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(creator.label(), color = HeColors.OpWhite, fontFamily = NotoSansSC,
+                                fontWeight = FontWeight.Bold, fontSize = 20.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("$srcLabel · ${creator.mediaCount} 部作品", color = HeColors.OpWhiteSoft,
+                                fontFamily = GeistMono, fontSize = 12.sp)
+                        }
+                    }
+                } else Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .scale(1.25f)
-                        .blur(28.dp),
-                )
-            } else {
-                Box(Modifier.fillMaxSize().background(HeColors.Panel))
-            }
-            // ink overlay
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f   to HeColors.Ink.copy(alpha = 0.55f),
-                            0.5f to HeColors.Ink.copy(alpha = 0.78f),
-                            1f   to HeColors.Ink,
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                ) {
+                    // 顶栏
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconBtn4(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "返回",
+                            onClick = onBack,
                         )
-                    )
-            )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            CodeChip(
+                                text = "OP-${creator.key.hashCode().toUInt().toString().take(3).padStart(3, '0')}",
+                                color = HeColors.Yellow,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "$srcLabel OPERATOR",
+                                color = HeColors.OpWhiteMuted,
+                                fontFamily = Oxanium,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                letterSpacing = 1.8.sp,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    // OpAvatar + 标题
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OpAvatar(
+                            modelUrl = coverRequest,
+                            size = 72.dp,
+                            ring = true,
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                creator.label(),
+                                color = HeColors.OpWhite,
+                                fontFamily = NotoSansSC,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 22.sp,
+                                letterSpacing = 0.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (creator.kind == "x" && creator.screenName.isNotEmpty())
+                                    "@${creator.screenName}"
+                                else "ARTIST",
+                                color = HeColors.OpWhiteSoft,
+                                fontFamily = if (creator.kind == "x") GeistMono else Oxanium,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.5.sp,
+                                letterSpacing = if (creator.kind == "x") 0.5.sp else 1.6.sp,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    // Rank diamonds + RANK CodeChip
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        repeat(6) { i ->
+                            Diamond(
+                                size = 6.dp,
+                                filled = i < rank,
+                                color = HeColors.Yellow,
+                            )
+                            if (i < 5) Spacer(Modifier.width(4.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        CodeChip(text = "RANK $rank", color = HeColors.OpWhiteMuted)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    // 3 个 StatNumber
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StatNumber(value = creator.mediaCount, label = "WORKS")
+                        Box(
+                            Modifier
+                                .padding(horizontal = 14.dp)
+                                .width(1.dp)
+                                .height(28.dp)
+                                .background(HeColors.HairlineMid)
+                        )
+                        StatNumber(value = starredCount, label = "STARRED", accent = HeColors.Yellow)
+                        Box(
+                            Modifier
+                                .padding(horizontal = 14.dp)
+                                .width(1.dp)
+                                .height(28.dp)
+                                .background(HeColors.HairlineMid)
+                        )
+                        StatNumber(value = viewedCount, label = "VIEWED", accent = HeColors.Online)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    // CTA 行
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YellowCTA(
+                            text = "BROWSE · 浏览",
+                            onClick = { mediaList.firstOrNull()?.let(onMediaClick) },
+                            icon = Icons.Default.PlayArrow,
+                            size = CtaSize.Small,
+                        )
+                    }
+                }
+            }
 
-            // Hero 内容
+            // 作品集
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
-                // 顶栏
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn4(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        onClick = onBack,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        CodeChip(
-                            text = "OP-${creator.key.hashCode().toUInt().toString().take(3).padStart(3, '0')}",
-                            color = HeColors.Yellow,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "$srcLabel OPERATOR",
-                            color = HeColors.OpWhiteMuted,
-                            fontFamily = Oxanium,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 1.8.sp,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
-                // OpAvatar + 标题
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OpAvatar(
-                        modelUrl = coverRequest,
-                        size = 72.dp,
-                        ring = true,
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            creator.label(),
-                            color = HeColors.OpWhite,
-                            fontFamily = NotoSansSC,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 22.sp,
-                            letterSpacing = 0.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            if (creator.kind == "x" && creator.screenName.isNotEmpty())
-                                "@${creator.screenName}"
-                            else "ARTIST",
-                            color = HeColors.OpWhiteSoft,
-                            fontFamily = if (creator.kind == "x") GeistMono else Oxanium,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            letterSpacing = if (creator.kind == "x") 0.5.sp else 1.6.sp,
-                        )
-                    }
-                }
+                Slash(cn = "作品集", en = "Works", fontSize = 12.5.sp)
                 Spacer(Modifier.height(10.dp))
-                // Rank diamonds + RANK CodeChip
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    repeat(6) { i ->
-                        Diamond(
-                            size = 6.dp,
-                            filled = i < rank,
+                when {
+                    detailLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        CircularProgressIndicator(
                             color = HeColors.Yellow,
+                            strokeWidth = 1.5.dp,
+                            modifier = Modifier.size(28.dp),
                         )
-                        if (i < 5) Spacer(Modifier.width(4.dp))
                     }
-                    Spacer(Modifier.width(10.dp))
-                    CodeChip(text = "RANK $rank", color = HeColors.OpWhiteMuted)
-                }
-                Spacer(Modifier.weight(1f))
-                // 3 个 StatNumber
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatNumber(value = creator.mediaCount, label = "WORKS")
-                    Box(
-                        Modifier
-                            .padding(horizontal = 14.dp)
-                            .width(1.dp)
-                            .height(28.dp)
-                            .background(HeColors.HairlineMid)
-                    )
-                    StatNumber(value = starredCount, label = "STARRED", accent = HeColors.Yellow)
-                    Box(
-                        Modifier
-                            .padding(horizontal = 14.dp)
-                            .width(1.dp)
-                            .height(28.dp)
-                            .background(HeColors.HairlineMid)
-                    )
-                    StatNumber(value = viewedCount, label = "VIEWED", accent = HeColors.Online)
-                }
-                Spacer(Modifier.height(14.dp))
-                // CTA 行
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    YellowCTA(
-                        text = "BROWSE · 浏览",
-                        onClick = { mediaList.firstOrNull()?.let(onMediaClick) },
-                        icon = Icons.Default.PlayArrow,
-                        size = CtaSize.Small,
-                    )
-                }
-            }
-        }
-
-        // 作品集
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-        ) {
-            Slash(cn = "作品集", en = "Works", fontSize = 12.5.sp)
-            Spacer(Modifier.height(10.dp))
-            when {
-                detailLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = HeColors.Yellow,
-                        strokeWidth = 1.5.dp,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                detail == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Text(
-                        "// 加载创作者作品失败",
-                        color = HeColors.OpDanger,
-                        fontFamily = GeistMono,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                    )
-                }
-                mediaList.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                    Text(
-                        "// 没有作品",
-                        color = HeColors.OpWhiteMuted,
-                        fontFamily = GeistMono,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                    )
-                }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(112.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    gridItems(mediaList, key = { it.id }) { m ->
-                        val mediaIndex = mediaList.indexOf(m) + 1
-                        WorkTile(
-                            serverUrl = serverUrl,
-                            token = token,
-                            item = m,
-                            index = mediaIndex,
-                            onClick = { onMediaClick(m) },
+                    detail == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        CreatorLoadError(detailError ?: "加载创作者作品失败", onRetry)
+                    }
+                    mediaList.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Text(
+                            "// 没有作品",
+                            color = HeColors.OpWhiteMuted,
+                            fontFamily = GeistMono,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
                         )
+                    }
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(112.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        gridItems(mediaList, key = { it.id }) { m ->
+                            val mediaIndex = mediaList.indexOf(m) + 1
+                            WorkTile(
+                                serverUrl = serverUrl,
+                                token = token,
+                                item = m,
+                                index = mediaIndex,
+                                onClick = { onMediaClick(m) },
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        StatusStripe(server = com.hemanager.mobile.feature.library.serverHostV2(serverUrl))
+            StatusStripe(server = com.hemanager.mobile.feature.library.serverHostV2(serverUrl))
+        }
     }
 }
 

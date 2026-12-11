@@ -25,6 +25,7 @@ internal fun AdaptiveAppNavigation(
     tab: Int,
     onSelect: (Int) -> Unit,
     showBottomBar: Boolean,
+    snackbarHost: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(
@@ -49,7 +50,10 @@ internal fun AdaptiveAppNavigation(
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    content()
+                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth()) { snackbarHost() }
+                }
                 if (!wide && showBottomBar) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     destinations.forEachIndexed { index, (label, icon) ->
                         NavigationBarItem(selected = tab == index, onClick = { onSelect(index) },

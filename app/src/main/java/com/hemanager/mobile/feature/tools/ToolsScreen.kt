@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,10 @@ internal fun ToolsScreen(
 ) {
     var chosenTitle by rememberSaveable { mutableStateOf("") }
     var chosenSource by rememberSaveable { mutableIntStateOf(0) }
+    // Keep each tool's saved state outside the permission-dependent subtree. A
+    // recreated activity must fetch account permissions again before mounting it.
+    val destinationStates = rememberSaveableStateHolder()
+    val destinationStateKey = "${destination.length}:$destination${chosenTitle.length}:$chosenTitle:$chosenSource"
     val back = { onOpen("") }
     BackHandler(destination.isNotEmpty(), onBack = back)
     val admin = account?.optBoolean("is_admin") == true
@@ -64,7 +69,7 @@ internal fun ToolsScreen(
                         if (accountError.isNotEmpty()) TextButton(onClick = retry) { Text("重试") }
                         TextButton(onClick = back) { Text("返回") }
                     }
-                } else key(destination, chosenTitle, chosenSource) {
+                } else destinationStates.SaveableStateProvider(destinationStateKey) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         when (destination) {
                             "settings" -> DarkToolTheme { preferences(back) }

@@ -25,6 +25,9 @@ XSOURCE=dict(id=1,name='X QA',download_root_path='/qa/x',cookie_saved=True,auto_
 XSTATS=dict(total_posts=2,completed_posts=0,failed_posts=1,skipped_posts=0,total_media=2,downloaded_media=0)
 JOBS={};JOB_POLLS={};PAIR_STATUS='pending';PROXY='';PAW_CONNECTED=True
 CREATOR=dict(service='patreon',creator_id='qa',creator_name='QA creator')
+LIBRARY_CREATOR=dict(kind='artist',key='a:qa-native',display_name='QA Library Creator',screen_name='',media_count=8,cover_path='qa.png')
+CREATOR_WORKS=[dict(MEDIA[0],id=600+i,title='QA creator work %02d'%i) for i in range(1,9)]
+CREATOR_QA=dict(list_fail=False,detail_fail=False,list_requests=0,detail_requests=0)
 PAW_POST=dict(post_key='pawchive:patreon:qa:1',service='patreon',creator_id='qa',post_id='1',title='QA post',creator_name='QA creator',published_at='2026-10-01',reported_attachment_count=2,attachments=[dict(attachment_key='a1',filename='image1.png',media_type='image',stream_ref='qa1',preview_ref='qa1',availability='playable'),dict(attachment_key='a2',filename='image2.png',media_type='image',stream_ref='qa2',preview_ref='qa2',availability='playable')])
 
 def job(kind):
@@ -43,6 +46,23 @@ class H(BaseHTTPRequestHandler):
   p=self.urlpath();q=self.qs();offset=int(q.get('offset',[0])[0]);limit=int(q.get('limit',[24])[0])
   if p=='/qa/paw-image-failure':
    PAW_IMAGE_FAIL=q.get('enabled',['false'])[0]=='true';return self.send(dict(ok=True))
+  if p=='/qa/creators':
+   for flag in ('list_fail','detail_fail'):
+    if flag in q:CREATOR_QA[flag]=q[flag][0]=='true'
+   if q.get('reset',['false'])[0]=='true':CREATOR_QA.update(list_requests=0,detail_requests=0)
+   return self.send(CREATOR_QA)
+  if p=='/mobile/creators':
+   CREATOR_QA['list_requests']+=1
+   if CREATOR_QA['list_fail']:return self.send(dict(detail='QA creator list unavailable'),503)
+   items=[LIBRARY_CREATOR]
+   if 'kind' in q:items=[c for c in items if c['kind']==q['kind'][0]]
+   if 'search' in q:items=[c for c in items if q['search'][0].casefold() in c['display_name'].casefold()]
+   return self.send(items)
+  if p=='/mobile/creators/detail':
+   CREATOR_QA['detail_requests']+=1
+   if CREATOR_QA['detail_fail']:return self.send(dict(detail='QA creator detail unavailable'),503)
+   if q.get('key',[''])[0]!=LIBRARY_CREATOR['key']:return self.send(dict(detail='Creator not found'),404)
+   return self.send(dict(creator=LIBRARY_CREATOR,media=CREATOR_WORKS))
   if p=='/events':return self.send(EVENTS)
   if p=='/auth/me':return self.send(USERS[0])
   if p=='/auth/status':return self.send(dict(has_users=True))

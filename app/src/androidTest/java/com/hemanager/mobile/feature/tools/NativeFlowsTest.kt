@@ -18,7 +18,7 @@ class NativeFlowsTest {
     private val context=instrumentation.targetContext
     private val device=UiDevice.getInstance(instrumentation)
     @Before fun openQa() {
-        check(context.packageName in setOf("com.hemanager.mobile.qa","com.hemanager.mobile.uitest")) {"Use tests/qa-package.gradle; never run mutations on the real app"}
+        check(context.packageName == "com.hemanager.mobile.uitest") {"Use tests/qa-package.gradle with -PisolatedUiTest; never run mutations on the real app"}
         context.getSharedPreferences("he_manager",0).edit().putString("server_url","http://127.0.0.1:18010").putString("token","qa-token").commit()
         instrumentation.startActivitySync(Intent().setClassName(context.packageName,"com.hemanager.mobile.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         instrumentation.waitForIdleSync()
@@ -102,7 +102,7 @@ class NativeFlowsTest {
     }
     private fun element(label: String): UiObject2 {
         fun visible(): UiObject2? = try {
-            (device.findObject(By.text(label)) ?: device.findObject(By.desc(label)))?.takeIf { it.visibleBounds.height() > 0 }
+            (device.findObject(By.text(label)) ?: device.findObject(By.desc(label)))?.takeIf { it.visibleBounds.height() >= 24 }
         } catch (_: StaleObjectException) { null }
         visible()?.let { return it }
         // API responses may create a dialog after Compose has already become idle.
@@ -132,6 +132,7 @@ class NativeFlowsTest {
             device.waitForIdle(1000)
             visible()?.let { return it }
         }
+        device.takeScreenshot(java.io.File(context.filesDir,"qa-failure.png"))
         device.dumpWindowHierarchy(java.io.File(context.filesDir,"qa-hierarchy.xml"))
         error("UI missing: $label")
     }
@@ -139,6 +140,17 @@ class NativeFlowsTest {
         val node=element(label)
         println("QA tap $label at ${node.visibleBounds}")
         node.click();device.waitForIdle(1500)
+    }
+    private fun navigate(label: String, next: String) {
+        for (attempt in 0..1) {
+            tap(label)
+            if (device.wait(Until.hasObject(By.text(next)), 5000)) return
+            // Retry only a read-only route whose previous action is still present.
+            if (!device.hasObject(By.text(label))) break
+        }
+        device.takeScreenshot(java.io.File(context.filesDir,"qa-failure.png"))
+        device.dumpWindowHierarchy(java.io.File(context.filesDir,"qa-hierarchy.xml"))
+        error("Navigation missing $next after $label")
     }
     private fun field(label: String,value: String) {
         val labelNode=element(label)
@@ -197,7 +209,7 @@ class NativeFlowsTest {
         expect("/external/wnacg/downloads") {it.optJSONArray("item_ids")!!.length()>0&&it.optString("download_root_path")=="/qa/downloads"}
     }
     @Test fun pawchiveNativeImagesAndDownloadPreview() {
-        tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+        tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
         assertNotNull(element("1 / 2"))
         check(device.wait(Until.hasObject(By.desc("image1.png")),10000))
         check(device.wait(Until.gone(By.desc("正在加载图片")),10000))
@@ -205,10 +217,10 @@ class NativeFlowsTest {
         val imageBounds=device.findObject(By.desc("image1.png")).visibleBounds
         val x=device.displayWidth/2;val y=device.displayHeight/2
         // Real drags must page in both directions and stop at the collection bounds.
-        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,35)
+        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,80)
         check(device.wait(Until.hasObject(By.text("2 / 2")),5000))
         android.os.SystemClock.sleep(700)
-        device.swipe(device.displayWidth/5,y,device.displayWidth*4/5,y,35)
+        device.swipe(device.displayWidth/5,y,device.displayWidth*4/5,y,80)
         check(device.wait(Until.hasObject(By.text("1 / 2")),5000))
         // Wait for the page snap to finish before starting a separate zoom gesture.
         android.os.SystemClock.sleep(700)
@@ -225,7 +237,7 @@ class NativeFlowsTest {
             android.os.SystemClock.sleep(70)
         }
         assertNotNull(element("已放大 · 拖动查看细节"))
-        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,35)
+        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,80)
         assertNotNull(element("1 / 2"));tap("重置缩放")
         device.findObject(By.desc("image1.png")).pinchOpen(0.3f)
         assertNotNull(element("已放大 · 拖动查看细节"));tap("重置缩放")
@@ -234,10 +246,10 @@ class NativeFlowsTest {
         device.click(x,y)
         check(device.wait(Until.gone(By.text("1 / 2")),5000))
         assertEquals(imageBounds,device.findObject(By.desc("image1.png")).visibleBounds)
-        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,35)
+        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,80)
         android.os.SystemClock.sleep(700)
         device.click(x,y);assertNotNull(element("2 / 2"))
-        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,35)
+        device.swipe(device.displayWidth*4/5,y,device.displayWidth/5,y,80)
         assertNotNull(element("2 / 2"));tap("上一张");assertNotNull(element("1 / 2"))
         tap("间隔 5 秒");tap("2 秒");tap("自动连播")
         check(device.wait(Until.hasObject(By.text("2 / 2")),10000))
@@ -250,7 +262,7 @@ class NativeFlowsTest {
     @Test fun pawchiveReaderRetriesFailedImage() {
         URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=true").readText()
         try {
-            tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+            tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
             assertNotNull(element("图片加载失败"))
             URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText()
             tap("重试加载")
@@ -262,7 +274,7 @@ class NativeFlowsTest {
         } finally { URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText() }
     }
     @Test fun pawchiveReaderLandscapeAndLargeText() {
-        tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+        tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
         val font=device.executeShellCommand("settings get system font_scale").trim()
         val density=device.executeShellCommand("wm density").substringAfter("Override density: ", "").trim().toIntOrNull()
         try {

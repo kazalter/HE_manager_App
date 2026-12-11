@@ -13,6 +13,151 @@ import java.io.IOException
 
 class MediaPagingControllerTest {
     @Test
+    fun resumeRefreshPreservesTwoPagesAndPublishesThemTogether() = runBlocking {
+        var restoring = false
+        val secondPageStarted = CompletableDeferred<Unit>()
+        val releaseSecondPage = CompletableDeferred<Unit>()
+        val requests = mutableListOf<Pair<Int, Int>>()
+        val loader = MediaPageLoader { _, limit, offset ->
+            requests += limit to offset
+            if (restoring && offset == 3) {
+                secondPageStarted.complete(Unit)
+                releaseSecondPage.await()
+            }
+            MediaPage((offset + 1..offset + 3).map { item(it).copy(title = if (restoring) "updated-$it" else "item-$it") }, 9, offset)
+        }
+        val controller = MediaPagingController(this, loader, pageSize = 3)
+        controller.submitQuery(MediaQuery())
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        val original = controller.state.value.items
+
+        restoring = true
+        controller.refreshLoadedPages()
+        secondPageStarted.await()
+        assertTrue(controller.state.value.refreshing)
+        assertEquals(original, controller.state.value.items)
+        releaseSecondPage.complete(Unit)
+        awaitIdle(controller)
+
+        assertEquals((1..6).toList(), controller.state.value.items.map { it.id })
+        assertTrue(controller.state.value.items.all { it.title.startsWith("updated-") })
+        assertEquals(listOf(3 to 0, 3 to 3, 3 to 0, 3 to 3), requests)
+        assertFalse(controller.state.value.endReached)
+        controller.close()
+    }
+
+    @Test
+    fun resumeRefreshFailureOnSecondPageKeepsTheEntireSnapshotAndRetriesAllPages() = runBlocking {
+        var restoring = false
+        var failSecond = true
+        val loader = MediaPageLoader { _, _, offset ->
+            if (restoring && offset == 3 && failSecond) throw IOException("second page offline")
+            MediaPage((offset + 1..offset + 3).map { item(it).copy(title = if (restoring) "updated-$it" else "item-$it") }, 9, offset)
+        }
+        val controller = MediaPagingController(this, loader, pageSize = 3)
+        controller.submitQuery(MediaQuery())
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        val original = controller.state.value
+
+        restoring = true
+        controller.refreshLoadedPages()
+        awaitIdle(controller)
+        assertEquals(original.items, controller.state.value.items)
+        assertEquals(original.totalCount, controller.state.value.totalCount)
+        assertTrue(controller.state.value.error is IOException)
+
+        failSecond = false
+        controller.retry()
+        awaitIdle(controller)
+        assertEquals(6, controller.state.value.items.size)
+        assertTrue(controller.state.value.items.all { it.title.startsWith("updated-") })
+        assertNull(controller.state.value.error)
+        controller.close()
+    }
+
+    @Test
+    fun switchingQueryCancelsAnInFlightMultiPageResumeRefresh() = runBlocking {
+        var restoring = false
+        val secondPageStarted = CompletableDeferred<Unit>()
+        val secondPageCancelled = CompletableDeferred<Unit>()
+        val loader = MediaPageLoader { query, _, offset ->
+            if (query.search == "new") return@MediaPageLoader MediaPage(listOf(item(99)), 1, offset)
+            if (restoring && offset == 3) {
+                secondPageStarted.complete(Unit)
+                try { delay(5_000) } finally { secondPageCancelled.complete(Unit) }
+            }
+            MediaPage((offset + 1..offset + 3).map(::item), 9, offset)
+        }
+        val controller = MediaPagingController(this, loader, pageSize = 3)
+        controller.submitQuery(MediaQuery(search = "old"))
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        restoring = true
+        controller.refreshLoadedPages()
+        secondPageStarted.await()
+
+        controller.submitQuery(MediaQuery(search = "new"))
+        secondPageCancelled.await()
+        awaitIdle(controller)
+        assertEquals("new", controller.state.value.query.search)
+        assertEquals(listOf(99), controller.state.value.items.map { it.id })
+        assertNull(controller.state.value.error)
+        controller.close()
+    }
+
+    @Test
+    fun resumeRefreshStopsWhenTheServerLibraryHasBecomeShorter() = runBlocking {
+        var shorter = false
+        val offsets = mutableListOf<Int>()
+        val loader = MediaPageLoader { _, _, offset ->
+            offsets += offset
+            if (shorter) MediaPage(listOf(item(1), item(2)), 2, offset)
+            else MediaPage((offset + 1..offset + 3).map(::item), 9, offset)
+        }
+        val controller = MediaPagingController(this, loader, pageSize = 3)
+        controller.submitQuery(MediaQuery())
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        offsets.clear()
+        shorter = true
+        controller.refreshLoadedPages()
+        awaitIdle(controller)
+        assertEquals(listOf(0), offsets)
+        assertEquals(listOf(1, 2), controller.state.value.items.map { it.id })
+        assertEquals(2, controller.state.value.totalCount)
+        assertTrue(controller.state.value.endReached)
+        controller.close()
+    }
+
+    @Test
+    fun resumeRefreshAndAppendAdvanceRawOffsetsWhenPagesContainDuplicateIds() = runBlocking {
+        val offsets = mutableListOf<Int>()
+        val loader = MediaPageLoader { _, _, offset ->
+            offsets += offset
+            val ids = when (offset) { 0 -> listOf(1, 2); 2 -> listOf(2, 3); else -> listOf(4, 5) }
+            MediaPage(ids.map(::item), totalCount = null, offset = offset)
+        }
+        val controller = MediaPagingController(this, loader, pageSize = 2)
+        controller.submitQuery(MediaQuery())
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        controller.refreshLoadedPages()
+        awaitIdle(controller)
+        controller.append()
+        awaitIdle(controller)
+        assertEquals(listOf(0, 2, 0, 2, 4), offsets)
+        assertEquals(listOf(1, 2, 3, 4, 5), controller.state.value.items.map { it.id })
+        controller.close()
+    }
+
+    @Test
     fun firstNextAndLastPageUseLoadedItemCountAsOffset() = runBlocking {
         val offsets = mutableListOf<Int>()
         val loader = MediaPageLoader { _, _, offset ->

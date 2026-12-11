@@ -18,19 +18,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hemanager.mobile.MediaItem
 import com.hemanager.mobile.feature.tools.*
 
 @Composable
 internal fun WorkDetail(server: String, token: String, id: Int, neighbors: List<MediaItem>,
-    onBack: () -> Unit, onChanged: () -> Unit, onLogout: () -> Unit) {
+    onBack: () -> Unit, onChanged: (MediaItem) -> Unit, onLogout: () -> Unit) {
     val state = rememberNativeActions(server, token, onLogout)
     val context = LocalContext.current
     var item by remember(id) { mutableStateOf(neighbors.find { it.id == id }) }
     var editing by rememberSaveable(id) { mutableStateOf(false) }
-    fun reload() = state.run { item = MediaItem.fromJson(state.api.get("/media/$id")) }
+    fun reload() = state.run {
+        val fresh = MediaItem.fromJson(state.api.get("/media/$id"))
+        item = fresh
+        onChanged(fresh)
+    }
     LaunchedEffect(id, editing) { if (!editing) reload() }
-    val closeEditor = { editing = false; onChanged() }
+    var hasResumed by remember(id) { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        // The detail stays composed while a player/reader is in front of it. Its id
+        // does not change on return, so refresh the saved progress on each later resume.
+        if (hasResumed && !editing) {
+            reload()
+        }
+        hasResumed = true
+    }
+    val closeEditor = { editing = false }
     BackHandler { if (editing) closeEditor() else onBack() }
     if (editing) {
         NativeMediaDetail(server, token, id, closeEditor, onLogout)
@@ -69,8 +84,9 @@ internal fun WorkDetail(server: String, token: String, id: Int, neighbors: List<
                         })
                     }
                     FilledTonalButton(enabled = !state.busy, onClick = { state.run {
-                        item = MediaItem.fromJson(state.api.send("/media/$id", obj("favorite" to !work.favorite), "PATCH"))
-                        onChanged()
+                        val fresh = MediaItem.fromJson(state.api.send("/media/$id", obj("favorite" to !work.favorite), "PATCH"))
+                        item = fresh
+                        onChanged(fresh)
                     } }) {
                         Icon(if (work.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null)
                         Text(if (work.favorite) "已收藏" else "收藏")

@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -52,6 +53,8 @@ import org.json.JSONObject
 @Composable
 internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
     val state = rememberNativeActions(server, token, onLogout)
+    val navigationKey = remember(server, token) { pawchiveNavigationKey(server, token) }
+    val navigation: PawchiveNavigationViewModel = viewModel(key = navigationKey)
     var connected by remember { mutableStateOf(false) }
     var favorites by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var username by rememberSaveable { mutableStateOf("") }
@@ -67,7 +70,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
     var cursor by remember { mutableStateOf("") }
     var more by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var openedJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val openedJson = navigation.openedJson
     val opened = remember(openedJson) { openedJson?.let(::JSONObject) }
     var jobs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var tab by rememberSaveable { mutableStateOf("browse") }
@@ -151,7 +154,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
     }
 
     if (opened != null) {
-        NativePawchivePost(state, opened, type, { openedJson = null }, { p, keys -> download(listOf(selection(p, keys))) })
+        NativePawchivePost(state, navigation, opened, type, navigation::closePost, { p, keys -> download(listOf(selection(p, keys))) })
         return
     }
 
@@ -478,7 +481,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                                 Button(
                                     onClick = {
                                         state.run {
-                                            openedJson = state.api.get("/external/pawchive/posts/${encoded(post.text("service"))}/${encoded(post.text("creator_id"))}/${encoded(post.text("post_id"))}").toString()
+                                            navigation.openPost(state.api.get("/external/pawchive/posts/${encoded(post.text("service"))}/${encoded(post.text("creator_id"))}/${encoded(post.text("post_id"))}").toString())
                                         }
                                     },
                                     enabled = !state.busy,
@@ -580,6 +583,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
 @Composable
 private fun NativePawchivePost(
     state: NativeActions,
+    navigation: PawchiveNavigationViewModel,
     post: JSONObject,
     type: String,
     onBack: () -> Unit,
@@ -589,7 +593,7 @@ private fun NativePawchivePost(
         it.text("availability") == "playable" && (type == "all" || it.text("media_type") == type)
     }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var viewer by rememberSaveable { mutableIntStateOf(-1) }
+    val viewer = navigation.viewerIndex
 
     NativeScene("帖子附件", state, onBack, {}, subtitle = "// PAWCHIVE GALLERY") {
         item {
@@ -597,7 +601,7 @@ private fun NativePawchivePost(
                 Text("${post.text("creator_name")} · ${attachments.size} 个可播放附件",
                     color = ToolPalette.secondaryText, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { viewer = 0 }, enabled = attachments.isNotEmpty(),
+                    Button(onClick = { navigation.showAttachment(0) }, enabled = attachments.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent),
                         shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
@@ -622,7 +626,7 @@ private fun NativePawchivePost(
                     Column(Modifier.weight(1f).clip(shape).background(ToolPalette.surface)
                         .border(1.dp, if (checked) ToolPalette.accent else ToolPalette.border, shape)) {
                         Box(Modifier.fillMaxWidth().aspectRatio(0.78f).background(ToolPalette.inset)
-                            .clickable { viewer = position }, contentAlignment = Alignment.Center) {
+                            .clickable { navigation.showAttachment(position) }, contentAlignment = Alignment.Center) {
                             val ref = a.text("preview_ref", a.text("stream_ref"))
                             AsyncImage(
                                 model = ImageRequest.Builder(LocalContext.current)
@@ -662,7 +666,7 @@ private fun NativePawchivePost(
     }
 
     if (viewer >= 0 && attachments.isNotEmpty()) {
-        NativeAttachmentViewer(state.api, attachments, viewer, { viewer = it }, { viewer = -1 })
+        NativeAttachmentViewer(state.api, attachments, viewer, navigation::showAttachment, navigation::closeReader)
     }
 }
 

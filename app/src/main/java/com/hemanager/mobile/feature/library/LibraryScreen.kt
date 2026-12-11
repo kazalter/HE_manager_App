@@ -66,7 +66,6 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -76,7 +75,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -194,9 +192,10 @@ internal fun LibraryScreenV2(
     onOpenSettings: () -> Unit,
     onLogout: () -> Unit, favorites: Boolean, pagingController: MediaPagingController,
     onOpenDetail: (Int) -> Unit, onChanged: () -> Unit,
+    deletionCoordinator: LibraryDeletionCoordinator,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        LibraryContent(serverUrl, token, onOpenCreators, onOpenSettings, onLogout, maxWidth, favorites, pagingController, onOpenDetail, onChanged)
+        LibraryContent(serverUrl, token, onOpenCreators, onOpenSettings, onLogout, maxWidth, favorites, pagingController, onOpenDetail, onChanged, deletionCoordinator)
     }
 }
 
@@ -205,6 +204,7 @@ private fun LibraryContent(
     serverUrl: String, token: String, onOpenCreators: () -> Unit, onOpenSettings: () -> Unit,
     onLogout: () -> Unit, contentWidth: androidx.compose.ui.unit.Dp, favorites: Boolean,
     pagingController: MediaPagingController, onOpenDetail: (Int) -> Unit, onChanged: () -> Unit,
+    deletionCoordinator: LibraryDeletionCoordinator,
 ) {
     val context = LocalContext.current
     val coverImageLoader = LocalCoverImageLoader.current
@@ -302,13 +302,12 @@ private fun LibraryContent(
         hostUiController.setEdgeDrawerGestureEnabled(mediaType == "image")
     }
     var tagSheetItem by remember { mutableStateOf<MediaItem?>(null) }
-    // Pending optimistic-deletes — keyed by media id so concurrent deletes don't collide.
-    val pendingDeletes = remember { mutableStateMapOf<Int, Job>() }
     val snackbarHostState = remember { SnackbarHostState() }
     var unauthorizedHandled by remember { mutableStateOf(false) }
-    val visibleItems = remember(allItems, favorites, statusFilter, sourceFilter, pendingDeletes.size) {
+    val pendingDeleteIds = deletionCoordinator.pendingIds.keys.toSet()
+    val visibleItems = remember(allItems, favorites, statusFilter, sourceFilter, pendingDeleteIds) {
         allItems.filter { item ->
-            item.id !in pendingDeletes && (!favorites || item.favorite) &&
+            item.id !in pendingDeleteIds && (!favorites || item.favorite) &&
                 matchesStatusV2(item, statusFilter) &&
                 matchesSource(item, sourceFilter)
         }
@@ -792,38 +791,7 @@ private fun LibraryContent(
                 tagSheetItem = item
             }
             "remove" -> {
-                // Optimistic hide via pendingDeletes; actual DELETE is fired after the
-                // undo window closes. Cancelling the job restores the row.
-                pendingDeletes[item.id]?.cancel()
-                val deleteJob = scope.launch {
-                    val result = snackbarHostState.showSnackbar(
-                        message = "已从媒体库移除「${item.title}」",
-                        actionLabel = "撤销",
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        pendingDeletes.remove(item.id)
-                        return@launch
-                    }
-                    // Snackbar dismissed — commit the delete on the server.
-                    val outcome = withContext(Dispatchers.IO) {
-                        runCatching { ApiClient(serverUrl, token).deleteMedia(item.id) }
-                    }
-                    outcome.onSuccess {
-                        pagingController.removeItem(item.id)
-                        onChanged()
-                        pendingDeletes.remove(item.id)
-                    }
-                    outcome.onFailure {
-                        pendingDeletes.remove(item.id)
-                        if (handleUnauthorized(it)) return@onFailure
-                        snackbarHostState.showSnackbar(
-                            message = "删除失败: ${readableError(it)}",
-                            duration = SnackbarDuration.Short
-                        )
-                    }
-                }
-                pendingDeletes[item.id] = deleteJob
+                deletionCoordinator.queue(item)
             }
         }
     }
@@ -859,7 +827,7 @@ private fun LibraryContent(
     var hasSeenFirstResume by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (hasSeenFirstResume) {
-            load()
+            pagingController.refreshLoadedPages()
         } else {
             hasSeenFirstResume = true
         }

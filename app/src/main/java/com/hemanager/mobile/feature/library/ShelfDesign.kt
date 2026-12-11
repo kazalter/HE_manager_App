@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -47,7 +49,7 @@ internal fun ShelfHeader(
                     style = if (short) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
                 IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "刷新") }
-                IconButton(onClick = onMenu) { ArchiveMark(Modifier.size(34.dp).semantics { contentDescription = "媒体库菜单" }) }
+                IconButton(onClick = { focus.clearFocus(); onMenu() }) { ArchiveMark(Modifier.size(34.dp).semantics { contentDescription = "媒体库菜单" }) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
@@ -56,23 +58,25 @@ internal fun ShelfHeader(
                     BasicTextField(search, onSearch, Modifier.weight(1f).padding(horizontal = 8.dp)
                         .semantics { contentDescription = "搜索作品标题" }, singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                        cursorBrush = SolidColor(colors.primary), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        cursorBrush = SolidColor(colors.primary), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                         decorationBox = { field -> Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                            if (search.isEmpty()) Text("搜索作品标题", color = colors.onSurfaceVariant)
+                            if (search.isEmpty()) Text("搜索作品标题", color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             field()
                         } })
                     if (search.isNotEmpty()) IconButton(onClick = { onSearch("") }) { Icon(Icons.Outlined.Close, "清除搜索") }
                 }
-                ViewModeIconButtonV2(mode, onMode)
-                IconButton(onClick = onFilter) { Icon(Icons.Outlined.Tune, "筛选与排序",
+                ViewModeIconButtonV2(mode, { focus.clearFocus(); onMode(it) })
+                IconButton(onClick = { focus.clearFocus(); onFilter() }, modifier = Modifier.semantics {
+                    stateDescription = if (filterActive) "已启用筛选" else "未启用筛选"
+                }) { Icon(Icons.Outlined.Tune, "筛选与排序",
                     tint = if (filterActive) colors.primary else colors.onSurfaceVariant) }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 kinds.forEach { option ->
                     val active = selected == option.value
-                    Surface(onClick = { onKind(option.value) }, shape = CircleShape,
+                    Surface(onClick = { onKind(option.value) }, modifier = Modifier.semantics { this.selected = active }, shape = CircleShape,
                         color = if (active) colors.primaryContainer else Color.Transparent,
                         contentColor = if (active) colors.primary else colors.onSurfaceVariant) {
                         Text(option.label, Modifier.padding(horizontal = 13.dp, vertical = 7.dp),

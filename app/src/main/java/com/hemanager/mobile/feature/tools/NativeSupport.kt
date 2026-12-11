@@ -114,13 +114,14 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
     var message by mutableStateOf("")
     var confirmation by mutableStateOf<Pair<String, suspend () -> Unit>?>(null)
     fun run(lockBack: Boolean=false, block: suspend () -> Unit) {
-        if(busy) return
+        if(busy || !scope.isActive) return
+        busy=true; backLocked=lockBack; error=""; message=""
         scope.launch {
-            busy=true; backLocked=lockBack; error=""; message=""
             try { block() }
             catch(e: CancellationException) { throw e }
             catch(e: Exception) { if(e is NativeApiException && e.status==401 && e.sessionExpired) onLogout() else error=e.message ?: "操作失败，请重试" }
-            finally { busy=false; backLocked=false }
+        }.invokeOnCompletion {
+            busy=false; backLocked=false
         }
     }
     fun confirm(message: String, block: suspend () -> Unit) { confirmation=message to block }
@@ -344,7 +345,9 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                         .clip(chipShape)
                         .then(bgMod)
                         .clickable(enabled = enabled) { change(key) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

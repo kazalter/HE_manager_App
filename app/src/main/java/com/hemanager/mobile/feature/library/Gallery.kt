@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import androidx.compose.ui.platform.LocalContext
 import com.hemanager.mobile.data.image.coverCacheKey
@@ -325,7 +326,6 @@ private class NativeImageGalleryAdapterV2(
     private val viewTypeTile = 6
     private val fixedHeaderCount = if (inlineHeaders) 4 else 0
     private var items: List<MediaItem> = emptyList()
-    private var itemIds: IntArray = IntArray(0)
     var networkAllowed: Boolean = true
 
     init {
@@ -527,19 +527,34 @@ private class NativeImageGalleryAdapterV2(
     }
 
     fun submitItems(nextItems: List<MediaItem>) {
-        // 签名带上 favorite / missing：只比 id 的话，别处（长按菜单、播放器里）
-        // 改了收藏状态后网格上的角标不会更新。
-        val nextIds = IntArray(nextItems.size) { index ->
-            val item = nextItems[index]
-            var signature = item.id * 4
-            if (item.favorite) signature += 1
-            if (item.missing) signature += 2
-            signature
+        val previousItems = items
+        if (previousItems == nextItems) return
+        val previousEmpty = hasEmptyRow()
+        val nextEmpty = !loading && error == null && nextItems.isEmpty()
+        // Include empty/header rows in the diff so transitions into or out of an
+        // empty search result keep RecyclerView positions consistent.
+        fun rowId(position: Int, rows: List<MediaItem>, empty: Boolean): Long = when {
+            position < fixedHeaderCount -> -(position + 1L)
+            empty -> -5L
+            else -> rows[position - fixedHeaderCount].id.toLong()
         }
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = fixedHeaderCount + previousItems.size + if (previousEmpty) 1 else 0
+            override fun getNewListSize() = fixedHeaderCount + nextItems.size + if (nextEmpty) 1 else 0
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+                rowId(oldItemPosition, previousItems, previousEmpty) == rowId(newItemPosition, nextItems, nextEmpty)
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                if (oldItemPosition < fixedHeaderCount || previousEmpty) return true
+                val old = previousItems[oldItemPosition - fixedHeaderCount]
+                val next = nextItems[newItemPosition - fixedHeaderCount]
+                // TagItem is a Java POJO without value equality. Compare its values
+                // too, rather than rebinding every image on an otherwise identical refresh.
+                return old.copy(tags = emptyList()) == next.copy(tags = emptyList()) &&
+                    old.tags.map { it.id to it.name } == next.tags.map { it.id to it.name }
+            }
+        }, false)
         items = nextItems
-        if (nextIds.contentEquals(itemIds)) return
-        itemIds = nextIds
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
     }
 
     private fun bind(holder: RecyclerView.ViewHolder, position: Int) {
@@ -636,9 +651,16 @@ private class NativeImageGalleryAdapterV2(
         root.setBackgroundColor(placeholder.toArgbInt())
         holder.favoriteBadge.visibility = if (item.favorite) View.VISIBLE else View.GONE
         holder.missingBadge.visibility = if (item.missing) View.VISIBLE else View.GONE
-        holder.itemView.isEnabled = interactionsEnabled
+        holder.itemView.contentDescription = item.title
+        holder.itemView.isEnabled = interactionsEnabled && !item.missing
         holder.itemView.setOnClickListener {
-            if (interactionsEnabled) openItem(context, item, serverUrl, token, false, playlist)
+            val position = holder.bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION && getItemViewType(position) == viewTypeTile) {
+                val current = items.getOrNull(position - tileStartPosition())
+                if (interactionsEnabled && current != null && !current.missing) {
+                    openItem(context, current, serverUrl, token, false, playlist)
+                }
+            }
         }
 
         val url = coverUrl(serverUrl, item)

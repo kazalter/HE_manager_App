@@ -78,7 +78,7 @@ class MediaPagingController(
     private val loader: MediaPageLoader,
     private val pageSize: Int = DEFAULT_MEDIA_PAGE_SIZE,
 ) {
-    private enum class FailedOperation { Refresh, Append }
+    private enum class FailedOperation { Refresh, RefreshLoadedPages, Append }
 
     private val mutableState = MutableStateFlow(MediaPagingState())
     val state: StateFlow<MediaPagingState> = mutableState.asStateFlow()
@@ -88,6 +88,12 @@ class MediaPagingController(
     private var generation = 0L
     private var loadJob: Job? = null
     private var failedOperation: FailedOperation? = null
+    private var loadedPageCount = 0
+    private var nextOffset = 0
+
+    init {
+        require(pageSize in 1..200) { "pageSize must be in 1..200" }
+    }
 
     fun submitQuery(query: MediaQuery) {
         val normalized = query.normalized()
@@ -98,6 +104,8 @@ class MediaPagingController(
         generation += 1
         loadJob?.cancel()
         failedOperation = null
+        loadedPageCount = 0
+        nextOffset = 0
         mutableState.value = MediaPagingState(
             query = normalized,
             refreshing = true,
@@ -118,6 +126,57 @@ class MediaPagingController(
         loadPage(activeQuery, offset = 0, append = false, generationAtStart = generation)
     }
 
+    /** Refresh the already browsed pages without publishing a truncated first page. */
+    fun refreshLoadedPages() {
+        if (!querySubmitted) return
+        val targetPages = loadedPageCount.coerceAtLeast(1)
+        val query = activeQuery
+        generation += 1
+        val generationAtStart = generation
+        loadJob?.cancel()
+        failedOperation = null
+        mutableState.value = mutableState.value.copy(refreshing = true, appending = false, error = null)
+        loadJob = scope.launch {
+            try {
+                val refreshed = linkedMapOf<Int, MediaItem>()
+                var offset = 0
+                var total: Int? = null
+                var pages = 0
+                var endReached = false
+                while (pages < targetPages && !endReached) {
+                    val page = loader.load(query, pageSize, offset)
+                    currentCoroutineContext().ensureActive()
+                    if (generationAtStart != generation) return@launch
+                    page.items.forEach { if (it.id !in refreshed) refreshed[it.id] = it }
+                    // Advance by the raw response length, even when IDs overlap. The
+                    // bounded page count also prevents a bad endpoint looping forever.
+                    offset += page.items.size
+                    pages += 1
+                    total = page.totalCount ?: total
+                    endReached = page.items.size < pageSize || total?.let { offset >= it } == true
+                }
+                loadedPageCount = pages
+                nextOffset = offset
+                mutableState.value = mutableState.value.copy(
+                    query = query,
+                    items = refreshed.values.toList(),
+                    totalCount = total,
+                    refreshing = false,
+                    appending = false,
+                    endReached = endReached,
+                    error = null,
+                )
+                failedOperation = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                if (generationAtStart != generation) return@launch
+                failedOperation = FailedOperation.RefreshLoadedPages
+                mutableState.value = mutableState.value.copy(refreshing = false, appending = false, error = throwable)
+            }
+        }
+    }
+
     fun append() {
         val snapshot = mutableState.value
         if (!querySubmitted || snapshot.refreshing || snapshot.appending || snapshot.endReached) return
@@ -126,7 +185,7 @@ class MediaPagingController(
         mutableState.value = snapshot.copy(appending = true, error = null)
         loadPage(
             query = activeQuery,
-            offset = snapshot.items.size,
+            offset = nextOffset,
             append = true,
             generationAtStart = generation,
         )
@@ -135,6 +194,7 @@ class MediaPagingController(
     fun retry() {
         when (failedOperation) {
             FailedOperation.Append -> append()
+            FailedOperation.RefreshLoadedPages -> refreshLoadedPages()
             FailedOperation.Refresh, null -> refresh()
         }
     }
@@ -157,6 +217,7 @@ class MediaPagingController(
 
     fun removeItem(id: Int) {
         val snapshot = mutableState.value
+        nextOffset = (nextOffset - snapshot.items.count { it.id == id }).coerceAtLeast(0)
         mutableState.value = snapshot.copy(
             items = snapshot.items.filterNot { it.id == id },
             totalCount = snapshot.totalCount?.let { (it - 1).coerceAtLeast(0) },
@@ -177,17 +238,20 @@ class MediaPagingController(
         loadJob = scope.launch {
             try {
                 val page = loader.load(query, pageSize, offset)
+                currentCoroutineContext().ensureActive()
                 if (generationAtStart != generation) return@launch
 
                 val previous = if (append) mutableState.value.items else emptyList()
                 val merged = (previous + page.items).distinctBy(MediaItem::id)
+                nextOffset = offset + page.items.size
+                loadedPageCount = if (append) loadedPageCount + 1 else 1
                 mutableState.value = mutableState.value.copy(
                     query = query,
                     items = merged,
                     totalCount = page.totalCount,
                     refreshing = false,
                     appending = false,
-                    endReached = page.totalCount?.let { merged.size >= it } == true ||
+                    endReached = page.totalCount?.let { nextOffset >= it } == true ||
                         page.items.size < pageSize,
                     error = null,
                 )

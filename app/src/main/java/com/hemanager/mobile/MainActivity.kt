@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import com.hemanager.mobile.ui.host.AdaptiveAppNavigation
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -48,7 +49,7 @@ import com.hemanager.mobile.ui.host.LocalHostUiController
 import com.hemanager.mobile.ui.theme.ArchiveTheme
 import java.util.WeakHashMap
 import kotlin.math.abs
-import kotlin.math.sqrt
+import com.hemanager.mobile.ui.host.GalleryPinchTouchListener
 
 class MainActivity : ComponentActivity(), HostUiController {
     private val coverImageLoader: ImageLoader by lazy {
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity(), HostUiController {
     /** 图廊每个 RecyclerView 注册的 pinch OnItemTouchListener，WeakHashMap 防止
      *  RecyclerView 被销毁后我们还持有强引用造成内存泄漏。 */
     private val imageGalleryPinchTouchListeners =
-        WeakHashMap<RecyclerView, RecyclerView.OnItemTouchListener>()
+        WeakHashMap<RecyclerView, GalleryPinchTouchListener>()
 
     // -- 边缘手势触摸跟踪（仅 dispatchTouchEvent 内部使用，保持 private）
     private var edgeDrawerTracking: Boolean = false
@@ -242,10 +243,16 @@ class MainActivity : ComponentActivity(), HostUiController {
 
     override fun setEdgeDrawerOpenRequester(requester: (() -> Unit)?) {
         edgeDrawerOpenRequester = requester
+        applyDrawerEdgeExclusion()
     }
 
     override fun setEdgeDrawerGestureEnabled(enabled: Boolean) {
         edgeDrawerGestureEnabled = enabled
+        if (!enabled) {
+            edgeDrawerTracking = false
+            edgeDrawerOpened = false
+        }
+        applyDrawerEdgeExclusion()
     }
 
     /** 显示或隐藏顶部状态栏（仅本 Activity 的 window）。隐藏时支持顶部下滑短暂显示。 */
@@ -276,9 +283,10 @@ class MainActivity : ComponentActivity(), HostUiController {
         decor.post {
             val edge = (56f * resources.displayMetrics.density).toInt()
             val height = decor.height
-            if (edge > 0 && height > 0) {
-                decor.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, edge, height))
-            }
+            decor.systemGestureExclusionRects =
+                if (edgeDrawerGestureEnabled && edgeDrawerOpenRequester != null && edge > 0 && height > 0) {
+                    listOf(android.graphics.Rect(0, 0, edge, height))
+                } else emptyList()
         }
     }
 
@@ -303,93 +311,19 @@ class MainActivity : ComponentActivity(), HostUiController {
         onPinch: (Float, Offset) -> Unit,
         onPinchEnd: () -> Unit
     ) {
-        imageGalleryPinchTouchListeners.remove(recyclerView)?.let {
-            recyclerView.removeOnItemTouchListener(it)
-        }
         if (!enabled) {
-            imageGalleryNativePinching = false
+            imageGalleryPinchTouchListeners.remove(recyclerView)?.let { listener ->
+                listener.cancel()
+                recyclerView.removeOnItemTouchListener(listener)
+            }
+            imageGalleryNativePinching = imageGalleryPinchTouchListeners.values.any { it.isActive }
             return
         }
-
-        var pinching = false
-        var startDistance = 0f
-
-        fun distance(event: MotionEvent): Float {
-            if (event.pointerCount < 2) return 0f
-            val dx = event.getX(0) - event.getX(1)
-            val dy = event.getY(0) - event.getY(1)
-            return sqrt(dx * dx + dy * dy)
+        val listener = imageGalleryPinchTouchListeners.getOrPut(recyclerView) {
+            GalleryPinchTouchListener(recyclerView) { active -> imageGalleryNativePinching = active }
+                .also { recyclerView.addOnItemTouchListener(it) }
         }
-
-        fun focalPoint(event: MotionEvent): Offset {
-            if (event.pointerCount < 2) return Offset.Zero
-            return Offset(
-                (event.getX(0) + event.getX(1)) / 2f,
-                (event.getY(0) + event.getY(1)) / 2f
-            )
-        }
-
-        fun endPinch() {
-            if (!pinching) return
-            pinching = false
-            imageGalleryNativePinching = false
-            recyclerView.parent?.requestDisallowInterceptTouchEvent(false)
-            onPinchEnd()
-        }
-
-        val listener = object : RecyclerView.OnItemTouchListener {
-            override fun onInterceptTouchEvent(rv: RecyclerView, event: MotionEvent): Boolean {
-                if (
-                    event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL ||
-                    event.actionMasked == MotionEvent.ACTION_POINTER_UP
-                ) {
-                    val wasPinching = pinching
-                    endPinch()
-                    return wasPinching
-                }
-                if (event.pointerCount >= 2) {
-                    val currentDistance = distance(event)
-                    if (currentDistance > 1f && !pinching) {
-                        pinching = true
-                        imageGalleryNativePinching = true
-                        startDistance = currentDistance
-                        recyclerView.parent?.requestDisallowInterceptTouchEvent(true)
-                        onPinchStart(focalPoint(event))
-                    }
-                    return true
-                }
-                return pinching
-            }
-
-            override fun onTouchEvent(rv: RecyclerView, event: MotionEvent) {
-                if (
-                    event.actionMasked == MotionEvent.ACTION_UP ||
-                    event.actionMasked == MotionEvent.ACTION_CANCEL ||
-                    event.actionMasked == MotionEvent.ACTION_POINTER_UP
-                ) {
-                    endPinch()
-                } else if (event.pointerCount >= 2) {
-                    val currentDistance = distance(event)
-                    if (currentDistance <= 1f) return
-                    if (!pinching) {
-                        pinching = true
-                        imageGalleryNativePinching = true
-                        startDistance = currentDistance
-                        recyclerView.parent?.requestDisallowInterceptTouchEvent(true)
-                        onPinchStart(focalPoint(event))
-                    } else {
-                        val scale = (currentDistance / startDistance).coerceIn(0.45f, 2.40f)
-                        onPinch(scale, focalPoint(event))
-                    }
-                }
-            }
-
-            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
-        }
-
-        imageGalleryPinchTouchListeners[recyclerView] = listener
-        recyclerView.addOnItemTouchListener(listener)
+        listener.updateCallbacks(onPinchStart, onPinch, onPinchEnd)
     }
 
     @Composable
@@ -414,12 +348,15 @@ class MainActivity : ComponentActivity(), HostUiController {
                     serverHistory = prefs.serverHistory
                 }
             )
-        } else {
+        } else androidx.compose.runtime.key(serverUrl, token) {
+            val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            fun dismissInput() { focusManager.clearFocus(); keyboard?.hide() }
             var tab by androidx.compose.runtime.saveable.rememberSaveable(serverUrl, token) { mutableStateOf(0) }
             val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             var moreRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
             var discoverRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-            val logout = { prefs.clearToken(); token = "" }
+            val logout = { dismissInput(); prefs.clearToken(); token = "" }
             val accountState = com.hemanager.mobile.feature.tools.rememberNativeActions(serverUrl, token, logout)
             var account by remember(serverUrl, token) { mutableStateOf<org.json.JSONObject?>(null) }
             val refreshAccount = { accountState.run { account = accountState.api.get("/auth/me") } }
@@ -430,6 +367,21 @@ class MainActivity : ComponentActivity(), HostUiController {
                     com.hemanager.mobile.data.media.ServerMediaPageLoader(serverUrl, token))
             } }
             androidx.compose.runtime.DisposableEffect(pagers) { onDispose { pagers.forEach { it.close() } } }
+            val deletions = remember(serverUrl, token) {
+                com.hemanager.mobile.feature.library.LibraryDeletionCoordinator(
+                    scope = scope,
+                    delete = { id -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        ApiClient(serverUrl, token).deleteMedia(id)
+                    } },
+                    onDeleted = { id -> pagers.forEach { pager ->
+                        if (pager.state.value.items.any { it.id == id }) pager.removeItem(id)
+                    } },
+                    onUnauthorized = { error ->
+                        if (error is ApiClient.UnauthorizedException) { logout(); true } else false
+                    },
+                )
+            }
+            androidx.compose.runtime.DisposableEffect(deletions) { onDispose { deletions.close() } }
             var work by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
             val browse = tab == 0 || tab == 2
             val route = if (tab == 1) discoverRoute else moreRoute
@@ -441,26 +393,33 @@ class MainActivity : ComponentActivity(), HostUiController {
                 }
             }
             AdaptiveAppNavigation(tab = tab, onSelect = { next ->
+                dismissInput()
                 if (next != tab) work = 0
                 tab = next
-            }, showBottomBar = if (browse) work == 0 else route.isEmpty()) {
+            }, showBottomBar = if (browse) work == 0 else route.isEmpty(), snackbarHost = {
+                androidx.compose.material3.SnackbarHost(deletions.snackbarHostState, Modifier.navigationBarsPadding())
+            }) {
                 saved.SaveableStateProvider(tab) {
                     if (browse) {
                         val favorites = tab == 2
                         val pager = pagers[if (favorites) 1 else 0]
                         val shelfState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
                         if (work == 0) shelfState.SaveableStateProvider("shelf") { LibraryScreenV2(serverUrl, token,
-                            onOpenCreators = { moreRoute = "creators"; tab = 3 },
-                            onOpenSettings = { moreRoute = "settings"; tab = 3 },
-                            onLogout = logout, favorites = favorites, pagingController = pager,
-                            onOpenDetail = { work = it }, onChanged = { pagers[if (favorites) 0 else 1].refresh() }) }
+                            onOpenCreators = { dismissInput(); moreRoute = "creators"; tab = 3 },
+                            onOpenSettings = { dismissInput(); moreRoute = "settings"; tab = 3 },
+                            onLogout = logout, favorites = favorites, pagingController = pager, deletionCoordinator = deletions,
+                            onOpenDetail = { dismissInput(); work = it }, onChanged = { pagers[if (favorites) 0 else 1].refresh() }) }
                         if (work != 0) {
                             com.hemanager.mobile.feature.library.WorkDetail(serverUrl, token, work,
-                                pager.state.value.items, onBack = { work = 0 }, onChanged = { pagers.forEach { it.refresh() } }, onLogout = logout)
+                                pager.state.value.items, onBack = { work = 0 }, onChanged = { fresh ->
+                                    val previous = pagers.flatMap { it.state.value.items }.firstOrNull { it.id == fresh.id }
+                                    pagers.forEach { it.updateItem(fresh) }
+                                    if (previous != null && previous.favorite != fresh.favorite) pagers[1].refresh()
+                                }, onLogout = logout)
                         }
                     } else {
                         ToolsScreen(serverUrl, token, discover = tab == 1, destination = route,
-                            onOpen = { if (tab == 1) discoverRoute = it else moreRoute = it },
+                            onOpen = { dismissInput(); if (tab == 1) discoverRoute = it else moreRoute = it },
                             account = account, accountError = accountState.error, retry = refreshAccount,
                             onLogout = logout, preferences = { back ->
                                 SettingsScreen(serverUrl, serverHistory, onBack = back, onSwitchServer = { next ->

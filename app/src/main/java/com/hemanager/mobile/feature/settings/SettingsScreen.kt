@@ -54,8 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.ImageLoader
 import com.hemanager.mobile.data.HePrefs
 import com.hemanager.mobile.player.data.PlayerPreferences
+import com.hemanager.mobile.ui.components.LocalCoverImageLoader
 import com.hemanager.mobile.ui.op.CodeChip
 import com.hemanager.mobile.ui.op.CtaSize
 import com.hemanager.mobile.ui.op.FilterTab
@@ -84,6 +86,7 @@ internal fun SettingsScreen(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val coverImageLoader = LocalCoverImageLoader.current
     val prefs = remember { HePrefs(context) }
     val playerPrefs = remember { PlayerPreferences(context) }
     val scope = rememberCoroutineScope()
@@ -173,7 +176,7 @@ internal fun SettingsScreen(
                 SettingCaption(
                     title = "封面磁盘缓存上限",
                     value = "$coverCacheSizeMb MB",
-                    description = "新上限会在下次界面重建后应用；清理缓存会立即执行。"
+                    description = "新上限会在下次重新启动 App 后应用；清理缓存会立即执行。"
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(128, 256, 512).forEach { size ->
@@ -196,7 +199,7 @@ internal fun SettingsScreen(
                         clearingCache = true
                         scope.launch {
                             val success = withContext(Dispatchers.IO) {
-                                runCatching { clearCoverCache(context) }.getOrDefault(false)
+                                clearCoverCache(coverImageLoader)
                             }
                             clearingCache = false
                             Toast.makeText(
@@ -433,11 +436,11 @@ private fun ToggleRow(
     }
 }
 
-private fun clearCoverCache(context: Context): Boolean {
-    val dir = context.cacheDir.resolve("coil_cover_cache")
-    if (dir.exists() && !dir.deleteRecursively()) return false
-    return dir.mkdirs() || dir.exists()
-}
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+private fun clearCoverCache(imageLoader: ImageLoader): Boolean = runCatching {
+    imageLoader.memoryCache?.clear()
+    imageLoader.diskCache?.clear()
+}.isSuccess
 
 private fun formatSpeed(speed: Float): String {
     return String.format(Locale.ROOT, "%.2fx", speed)
