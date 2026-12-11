@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hemanager.mobile.ui.theme.HeColors
@@ -50,7 +51,7 @@ internal fun AdaptiveAppNavigation(
                 VerticalDivider(color = HeColors.Hairline)
             }
             Column(Modifier.weight(1f)) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { content() }
                 if (!wide && showBottomBar) NavigationBar(containerColor = HeColors.Void) {
                     destinations.forEachIndexed { index, (label, icon) ->
                         NavigationBarItem(selected = tab == index, onClick = { onSelect(index) },
