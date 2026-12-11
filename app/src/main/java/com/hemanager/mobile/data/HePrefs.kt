@@ -50,6 +50,13 @@ class HePrefs(context: Context) {
     val serverHistory: List<String>
         get() = readServerHistory()
 
+    /** App appearance is local to this device and survives account/server changes. */
+    var themeMode: AppThemeMode
+        get() = AppThemeMode.fromStored(prefs.getString(KEY_THEME_MODE, null))
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value.storageValue).apply()
+        }
+
     /**
      * 图片库网格瓦片的稳定 dp 大小（受 pinch-to-zoom 影响）。
      * 默认 [DEFAULT_GALLERY_TILE_DP]。
@@ -157,6 +164,7 @@ class HePrefs(context: Context) {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_TOKEN = "token"
         private const val KEY_SERVER_HISTORY = "server_history"
+        private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_GALLERY_TILE_DP = "mobile_image_gallery_tile_dp"
         private const val KEY_GALLERY_COLUMNS = "mobile_image_gallery_columns"
         private const val KEY_LIBRARY_GRID_COLUMNS = "mobile_library_grid_columns"

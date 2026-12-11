@@ -3,15 +3,17 @@ package com.hemanager.mobile.feature.settings
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +22,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,14 +32,20 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -47,36 +58,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.ImageLoader
+import com.hemanager.mobile.data.AppThemeMode
 import com.hemanager.mobile.data.HePrefs
 import com.hemanager.mobile.player.data.PlayerPreferences
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
-import com.hemanager.mobile.ui.op.CodeChip
-import com.hemanager.mobile.ui.op.CtaSize
-import com.hemanager.mobile.ui.op.FilterTab
-import com.hemanager.mobile.ui.op.GhostCta
-import com.hemanager.mobile.ui.op.IconBtn4
-import com.hemanager.mobile.ui.op.Slash
-import com.hemanager.mobile.ui.op.YellowCTA
-import com.hemanager.mobile.ui.theme.AppBackgroundBrush
-import com.hemanager.mobile.ui.theme.CutCornerShape
-import com.hemanager.mobile.ui.theme.Geist
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
-import com.hemanager.mobile.ui.theme.NotoSansSC
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsScreen(
     serverUrl: String,
@@ -84,7 +86,10 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onSwitchServer: (String) -> Unit,
     onLogout: () -> Unit,
+    themeMode: AppThemeMode,
+    onThemeModeChange: (AppThemeMode) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val coverImageLoader = LocalCoverImageLoader.current
     val prefs = remember { HePrefs(context) }
@@ -118,7 +123,7 @@ internal fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AppBackgroundBrush())
+            .background(colors.background)
     ) {
         Column(
             modifier = Modifier
@@ -131,25 +136,33 @@ internal fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBtn4(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                )
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = colors.onSurface)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("设置", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
+                    Text("设置", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = colors.onSurface)
                     Text(
                         text = "本机偏好与连接配置",
-                        color = HeColors.OpWhiteMuted,
-                        fontFamily = Geist,
-                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                CodeChip("v$versionName", color = HeColors.Yellow)
+                Text("v$versionName", modifier = Modifier.widthIn(max = 100.dp), color = colors.primary,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
-            SettingsGroup(title = "显示", en = "Display", icon = Icons.Default.Storage) {
+            SettingsGroup(title = "外观", icon = Icons.Default.Palette) {
+                Text("主题模式", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(AppThemeMode.SYSTEM to "跟随系统", AppThemeMode.LIGHT to "浅色", AppThemeMode.DARK to "深色")
+                        .forEach { (mode, label) ->
+                            ThemeModeOption(label, selected = themeMode == mode, onClick = { onThemeModeChange(mode) })
+                        }
+                }
+            }
+
+            SettingsGroup(title = "显示", icon = Icons.Default.Storage) {
                 SettingCaption(
                     title = "图廊默认列数",
                     value = "$galleryColumns 列",
@@ -164,38 +177,31 @@ internal fun SettingsScreen(
                     },
                     valueRange = 3f..7f,
                     steps = 3,
-                    colors = SliderDefaults.colors(
-                        thumbColor = HeColors.Yellow,
-                        activeTrackColor = HeColors.Yellow,
-                        inactiveTrackColor = HeColors.HairlineMid,
-                    )
                 )
             }
 
-            SettingsGroup(title = "缓存", en = "Cache", icon = Icons.Default.Storage) {
+            SettingsGroup(title = "缓存", icon = Icons.Default.Storage) {
                 SettingCaption(
                     title = "封面磁盘缓存上限",
                     value = "$coverCacheSizeMb MB",
                     description = "新上限会在下次重新启动 App 后应用；清理缓存会立即执行。"
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(128, 256, 512).forEach { size ->
-                        FilterTab(
-                            label = "$size",
-                            en = "MB",
-                            active = coverCacheSizeMb == size,
+                        FilterChip(
+                            label = { Text("$size MB") },
+                            selected = coverCacheSizeMb == size,
                             onClick = {
                                 coverCacheSizeMb = size
                                 prefs.coverCacheSizeMb = size
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
                 }
-                GhostCta(
-                    text = if (clearingCache) "清理中" else "清理封面缓存",
-                    onClick = {
-                        if (clearingCache) return@GhostCta
+                OutlinedButton(
+                    onClick = clearCache@ {
+                        if (clearingCache) return@clearCache
                         clearingCache = true
                         scope.launch {
                             val success = withContext(Dispatchers.IO) {
@@ -209,13 +215,16 @@ internal fun SettingsScreen(
                             ).show()
                         }
                     },
-                    icon = Icons.Default.Delete,
-                    size = CtaSize.Small,
-                    fullWidth = true,
-                )
+                    enabled = !clearingCache,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Default.Delete, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (clearingCache) "清理中" else "清理封面缓存")
+                }
             }
 
-            SettingsGroup(title = "连接", en = "Connection", icon = Icons.Default.CheckCircle) {
+            SettingsGroup(title = "连接", icon = Icons.Default.CheckCircle) {
                 SettingCaption(
                     title = "当前服务器",
                     value = serverUrl,
@@ -224,9 +233,8 @@ internal fun SettingsScreen(
                 if (servers.isEmpty()) {
                     Text(
                         text = "暂无服务器历史",
-                        color = HeColors.OpWhiteMuted,
-                        fontFamily = Geist,
-                        fontSize = 13.sp,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,7 +251,7 @@ internal fun SettingsScreen(
                 }
             }
 
-            SettingsGroup(title = "播放", en = "Playback", icon = Icons.Default.Speed) {
+            SettingsGroup(title = "播放", icon = Icons.Default.Speed) {
                 SettingCaption(
                     title = "默认播放速度",
                     value = formatSpeed(speed),
@@ -259,11 +267,6 @@ internal fun SettingsScreen(
                     },
                     valueRange = 0.5f..2.0f,
                     steps = 5,
-                    colors = SliderDefaults.colors(
-                        thumbColor = HeColors.Yellow,
-                        activeTrackColor = HeColors.Yellow,
-                        inactiveTrackColor = HeColors.HairlineMid,
-                    )
                 )
                 ToggleRow(
                     icon = Icons.Default.Subtitles,
@@ -275,52 +278,68 @@ internal fun SettingsScreen(
                 )
             }
 
-            SettingsGroup(title = "关于", en = "About", icon = Icons.AutoMirrored.Filled.ExitToApp) {
+            SettingsGroup(title = "关于", icon = Icons.AutoMirrored.Filled.ExitToApp) {
                 SettingCaption(
                     title = "HE Manager Android",
                     value = "v$versionName",
                     description = "包名 $packageName"
                 )
-                YellowCTA(
-                    text = "退出登录",
+                FilledTonalButton(
                     onClick = onLogout,
-                    icon = Icons.AutoMirrored.Filled.ExitToApp,
-                    size = CtaSize.Medium,
-                    fullWidth = true,
-                )
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ExitToApp, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("退出登录")
+                }
             }
         }
     }
 }
 
 @Composable
+private fun ThemeModeOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.primaryContainer else colors.surface)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = "主题：$label" }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null, modifier = Modifier.size(24.dp))
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface)
+    }
+}
+
+@Composable
 private fun SettingsGroup(
     title: String,
-    en: String,
     icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, shape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = colors.surface,
+        contentColor = colors.onSurface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = HeColors.Yellow,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Slash(cn = title, en = en, fontSize = 12.5.sp)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            content()
         }
-        content()
     }
 }
 
@@ -330,32 +349,16 @@ private fun SettingCaption(
     value: String,
     description: String,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = title,
-                color = HeColors.OpWhite,
-                fontFamily = NotoSansSC,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = value,
-                color = HeColors.Yellow,
-                fontFamily = GeistMono,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(title, color = colors.onSurface, style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold)
+        Text(value, color = colors.primary, fontFamily = GeistMono,
+            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
             text = description,
-            color = HeColors.OpWhiteMuted,
-            fontFamily = Geist,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
+            color = colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }
@@ -366,30 +369,28 @@ private fun ServerOptionRow(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (active) HeColors.YellowSoft else Color.Transparent)
-            .border(1.dp, if (active) HeColors.Yellow.copy(alpha = 0.45f) else HeColors.HairlineMid, shape)
-            .clickable(enabled = !active) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = if (active) colors.primaryContainer else colors.surface,
+        border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
     ) {
-        Text(
-            text = server,
-            color = if (active) HeColors.OpWhite else HeColors.OpWhiteSoft,
-            fontFamily = GeistMono,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (active) {
-            Spacer(Modifier.width(8.dp))
-            CodeChip("CURRENT", color = HeColors.Yellow)
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .selectable(selected = active, enabled = !active, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(server, modifier = Modifier.weight(1f),
+                color = if (active) colors.onPrimaryContainer else colors.onSurface,
+                fontFamily = GeistMono, style = MaterialTheme.typography.bodySmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (active) {
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Default.CheckCircle, "当前服务器", tint = colors.primary, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -401,37 +402,32 @@ private fun ToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 48.dp)
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = HeColors.OpWhiteSoft,
+            tint = colors.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(10.dp))
         Text(
             text = title,
-            color = HeColors.OpWhite,
-            fontFamily = NotoSansSC,
+            color = colors.onSurface,
             fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
+            style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.weight(1f),
         )
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = HeColors.OnYellow,
-                checkedTrackColor = HeColors.Yellow,
-                uncheckedThumbColor = HeColors.OpWhiteSoft,
-                uncheckedTrackColor = HeColors.SurfaceAlt,
-                uncheckedBorderColor = HeColors.HairlineHi,
-            )
+            onCheckedChange = null,
         )
     }
 }

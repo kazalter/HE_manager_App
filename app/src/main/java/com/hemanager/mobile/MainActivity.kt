@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.recyclerview.widget.RecyclerView
 import androidx.compose.runtime.CompositionLocalProvider
 import com.hemanager.mobile.data.HePrefs
+import com.hemanager.mobile.data.AppThemeMode
 import com.hemanager.mobile.feature.creators.CreatorsScreen
 import com.hemanager.mobile.feature.library.LibraryScreenV2
 import com.hemanager.mobile.feature.login.LoginScreen
@@ -120,12 +124,15 @@ class MainActivity : ComponentActivity(), HostUiController {
         }
 
         setContent {
+            val appearancePrefs = remember { HePrefs(this) }
+            var themeMode by remember { mutableStateOf(appearancePrefs.themeMode) }
+            val dark = themeMode.isDark(androidx.compose.foundation.isSystemInDarkTheme())
             CompositionLocalProvider(
                 LocalCoverImageLoader provides coverImageLoader,
                 LocalHostUiController provides this,
             ) {
-                ArchiveTheme {
-                    val light = !androidx.compose.foundation.isSystemInDarkTheme()
+                ArchiveTheme(themeMode) {
+                    val light = !dark
                     androidx.compose.runtime.SideEffect {
                         WindowInsetsControllerCompat(window, window.decorView).apply {
                             isAppearanceLightStatusBars = light
@@ -135,10 +142,17 @@ class MainActivity : ComponentActivity(), HostUiController {
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
-                            .imePadding(),
+                            .imePadding()
+                            .semantics {
+                                contentDescription = "应用主题"
+                                stateDescription = if (dark) "深色主题" else "浅色主题"
+                            },
                         color = MaterialTheme.colorScheme.background
                     ) {
-                        HeManagerApp()
+                        HeManagerApp(themeMode) { next ->
+                            appearancePrefs.themeMode = next
+                            themeMode = next
+                        }
                     }
                 }
             }
@@ -327,7 +341,7 @@ class MainActivity : ComponentActivity(), HostUiController {
     }
 
     @Composable
-    private fun HeManagerApp() {
+    private fun HeManagerApp(themeMode: AppThemeMode, onThemeModeChange: (AppThemeMode) -> Unit) {
         val prefs = remember { HePrefs(this) }
         var serverUrl by remember { mutableStateOf(prefs.serverUrl) }
         var token by remember { mutableStateOf(prefs.token) }
@@ -424,7 +438,7 @@ class MainActivity : ComponentActivity(), HostUiController {
                             onLogout = logout, preferences = { back ->
                                 SettingsScreen(serverUrl, serverHistory, onBack = back, onSwitchServer = { next ->
                                     prefs.serverUrl = next; prefs.clearToken(); serverUrl = next; token = ""
-                                }, onLogout = logout)
+                                }, onLogout = logout, themeMode = themeMode, onThemeModeChange = onThemeModeChange)
                             })
                     }
                 }

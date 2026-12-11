@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.hemanager.mobile.R
+import com.hemanager.mobile.data.AppThemeMode
 
 private val day = lightColorScheme(
     primary = Color(0xFF5946B9), onPrimary = Color.White,
@@ -30,8 +31,11 @@ private val night = darkColorScheme(
     outlineVariant = Color(0xFF423D4C),
 )
 @Composable
-internal fun ArchiveTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) night else day, content = content)
+internal fun ArchiveTheme(
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    content: @Composable () -> Unit,
+) {
+    MaterialTheme(colorScheme = if (themeMode.isDark(isSystemInDarkTheme())) night else day, content = content)
 }
 
 @Composable

@@ -72,7 +72,7 @@ internal fun ToolsScreen(
                 } else destinationStates.SaveableStateProvider(destinationStateKey) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         when (destination) {
-                            "settings" -> DarkToolTheme { preferences(back) }
+                            "settings" -> preferences(back)
                             "creators" -> DarkToolTheme { CreatorsScreen(serverUrl, token, back, onLogout) }
                             "wnacg", "asmr" -> NativeSourceScreen(serverUrl, token, destination, back, onLogout, chosenTitle, chosenSource)
                             "x" -> NativeXScreen(serverUrl, token, back, onLogout)
