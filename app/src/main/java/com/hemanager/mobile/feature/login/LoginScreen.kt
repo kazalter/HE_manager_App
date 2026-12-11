@@ -22,20 +22,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hemanager.mobile.ApiClient
-import com.hemanager.mobile.ui.theme.HeColors
+import com.hemanager.mobile.ui.theme.ArchiveMark
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/**
- * 登录界面（HE OP 终端美学版）。
- *
- * 状态完全本地，登录成功通过 [onLoggedIn] 回调把 (serverUrl, token) 交还给调用者，
- * 持久化由调用者负责。
- *
- * 「创建第一个管理员」走 `/auth/bootstrap`，普通登录走 `/auth/login`。
- */
 @Composable
 fun LoginScreen(
     initialServer: String,
@@ -51,21 +45,42 @@ fun LoginScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    fun submit(bootstrap: Boolean) {
+    var verified by rememberSaveable { mutableStateOf(false) }
+    var bootstrap by rememberSaveable { mutableStateOf(false) }
+    fun changeServer() {
+        verified = false
+        password = ""
+        message = ""
+    }
+    BackHandler(verified && !busy) { changeServer() }
+
+    fun submit() {
         if (busy) return
         val targetServer = normalizeServerUrl(server)
         if (targetServer.isBlank()) {
             message = "请填写服务器地址"
             return
         }
-        if (username.isBlank() || password.isBlank()) {
+        if (verified && (username.isBlank() || password.isBlank())) {
             message = "请填写用户名和密码"
             return
         }
         focusManager.clearFocus()
         busy = true
-        message = "正在连接…"
+        message = ""
         scope.launch {
+            if (!verified) {
+                val status = withContext(Dispatchers.IO) { runCatching {
+                    ApiClient(targetServer, "").getJsonObject("/auth/status").getBoolean("has_users")
+                } }
+                busy = false
+                status.onSuccess { hasUsers ->
+                    server = targetServer
+                    bootstrap = !hasUsers
+                    verified = true
+                }.onFailure { message = it.message ?: "连接失败，请检查服务器地址" }
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val body = JSONObject()
@@ -84,38 +99,48 @@ fun LoginScreen(
     }
 
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(HeColors.Ink).safeDrawingPadding().imePadding(),
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding().imePadding(),
         contentAlignment = Alignment.Center) {
-        val wide = maxWidth >= 760.dp
-        Row(Modifier.widthIn(max = 940.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(if (wide) 32.dp else 24.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (wide) 48.dp else 0.dp)) {
-            if (wide) Column(Modifier.weight(0.8f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(Icons.Outlined.VideoLibrary, null, tint = HeColors.Yellow, modifier = Modifier.size(48.dp))
-                Text("HE Manager", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        val wide = maxWidth >= 720.dp
+        Row(Modifier.widthIn(max = if (wide) 880.dp else 460.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(if (wide) 36.dp else 20.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 36.dp else 0.dp)) {
+            if (wide) Column(Modifier.weight(.78f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ArchiveMark(Modifier.size(88.dp))
+                Text("HE Manager", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!wide) Text("HE Manager", color = HeColors.Yellow, style = MaterialTheme.typography.titleMedium)
-                Text("连接媒体库", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = server, onValueChange = { server = it }, label = { Text("服务器地址") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
-                    trailingIcon = if (serverHistory.isEmpty()) null else {
-                        { IconButton(onClick = { showHistory = true }) { Icon(Icons.Default.History, "历史服务器") } }
-                    })
-                OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("账号") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
-                OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submit(false) }))
-                if (message.isNotBlank()) Text(message, color = if (busy) HeColors.OpWhiteSoft else HeColors.OpDanger)
-                Button(onClick = { submit(false) }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                    Text(if (busy) "连接中…" else "登录")
-                }
-                TextButton(onClick = { submit(true) }, enabled = !busy, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("创建首个管理员账号")
+            Surface(Modifier.weight(1f), shape = RoundedCornerShape(28.dp), color = colors.surface) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (!wide) Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ArchiveMark(Modifier.size(44.dp))
+                        Text("HE Manager", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(if (!verified) "连接媒体库" else if (bootstrap) "创建管理员" else "登录媒体库",
+                        style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    if (!verified) OutlinedTextField(value = server, onValueChange = { server = it; message = "" },
+                        label = { Text("服务器地址") }, singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { submit() }),
+                        trailingIcon = if (serverHistory.isEmpty()) null else {
+                            { IconButton(onClick = { showHistory = true }) { Icon(Icons.Default.History, "历史服务器") } }
+                        }) else {
+                        TextButton(onClick = { changeServer() }, enabled = !busy) { Text("更换服务器 · " + server) }
+                        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("账号") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+                        OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(14.dp),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submit() }))
+                    }
+                    if (message.isNotBlank()) Text(message, color = colors.error)
+                    Button(onClick = { submit() }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                        Text(if (busy) "连接中…" else if (!verified) "连接服务器" else if (bootstrap) "创建并登录" else "登录")
+                    }
                 }
             }
         }
@@ -140,10 +165,11 @@ fun LoginScreen(
 }
 
 private fun normalizeServerUrl(value: String): String {
-    val text = ApiClient.trimSlash(value)
-    if (text.isBlank() || text.equals("http://", ignoreCase = true) || text.equals("https://", ignoreCase = true)) {
+    val address = value.trim()
+    if (address.isEmpty() || address.equals("http://", ignoreCase = true) || address.equals("https://", ignoreCase = true)) {
         return ""
     }
+    val text = ApiClient.trimSlash(address)
     return if (text.startsWith("http://", ignoreCase = true) || text.startsWith("https://", ignoreCase = true)) {
         text
     } else {

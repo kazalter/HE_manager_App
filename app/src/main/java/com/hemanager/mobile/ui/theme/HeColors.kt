@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.Color
  */
 object HeColors {
     // ===================================================================
-    // HE OP 设计语言（黑底 + 单一高饱和黄 + hairline）—— 用于新版库/登录/创作者屏
+    // HE OP 设计语言（黑底 + 单一品牌紫 + hairline）—— 用于新版库/登录/创作者屏
     // 旧的蓝紫 token 在下方保留给 player / audio 模块，不要删。
     // ===================================================================
 
@@ -46,14 +46,14 @@ object HeColors {
     val OpWhiteMuted = Color(0xFFA1A9AD)  // muted / metadata
     val OpWhiteFaint = Color(0xFF3C3D45)  // 极淡 / disabled
 
-    // ---- HE OP 签名色：高饱和黄 ----
-    val Yellow     = Color(0xFFF6C56D)
-    val YellowDim  = Color(0xFFD6A65C)
-    val YellowSoft = Color(0x1AF6C56D)  // alpha 0.10
+    // ---- HE OP 签名色：品牌紫 ----
+    val Yellow     = Color(0xFFC7B7FF)
+    val YellowDim  = Color(0xFFA593DB)
+    val YellowSoft = Color(0x1AC7B7FF)  // alpha 0.10
 
-    // ---- CTA 渐变（更丰满灵动的暖金光感） ----
+    // ---- CTA 渐变（更丰满灵动的紫色渐变） ----
     val CtaGradient = Brush.horizontalGradient(
-        listOf(Color(0xFFF9D891), Color(0xFFE7AD57))
+        listOf(Color(0xFFD9CFFF), Color(0xFFAC9AED))
     )
 
     // ---- 媒体分类视觉色彩（赋予各类别独立辨识度，彻底告别单调） ----
@@ -76,7 +76,7 @@ object HeColors {
         "manga" -> Color(0x288AD1AA)
         "image" -> Color(0x2882C7D7)
         "audio" -> Color(0x28C5ACDC)
-        else -> Color(0x28F6C56D)
+        else -> Color(0x28C7B7FF)
     }
 
     fun mediaChipBorder(type: String?): Color = when (type?.lowercase()) {

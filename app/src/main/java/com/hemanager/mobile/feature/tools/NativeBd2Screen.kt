@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.*
@@ -79,8 +78,8 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(HeColors.Void.copy(alpha = 0.5f))
-                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp))
+                        .background(ToolPalette.inset.copy(alpha = 0.5f))
+                        .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp))
                         .padding(10.dp)
                 ) {
                     Row(
@@ -95,7 +94,7 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                         )
                         Text(
                             text = "本地 Spine 渲染，支持动画、皮肤、暂停、速度、缩放和特效层控制。",
-                            color = HeColors.OpWhiteSoft,
+                            color = ToolPalette.secondaryText,
                             fontSize = 12.5.sp,
                             lineHeight = 16.sp
                         )
@@ -117,9 +116,9 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                         },
                         enabled = !state.busy
                     ) {
-                        Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(15.dp), tint = HeColors.OpWhiteSoft)
+                        Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(15.dp), tint = ToolPalette.secondaryText)
                         Spacer(Modifier.width(6.dp))
-                        Text("清除本地素材缓存", color = HeColors.OpWhiteSoft, fontSize = 12.5.sp)
+                        Text("清除本地素材缓存", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
                     }
                 }
             }
@@ -175,12 +174,12 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(HeColors.PanelGradient)
-                        .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(14.dp))
+                        .background(ToolPalette.panel)
+                        .border(1.dp, ToolPalette.outline, RoundedCornerShape(14.dp))
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("此分类暂无资源", color = HeColors.OpWhiteSoft, fontFamily = NotoSansSC)
+                    Text("此分类暂无资源", color = ToolPalette.secondaryText, fontFamily = NotoSansSC)
                 }
             }
         }
@@ -191,8 +190,8 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(HeColors.PanelGradient)
-                    .border(1.dp, HeColors.HairlineRim, shape)
+                    .background(ToolPalette.panel)
+                    .border(1.dp, ToolPalette.outline, shape)
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -209,7 +208,7 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                                 text = asset.text("title"),
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.titleMedium,
-                                color = HeColors.OpWhite,
+                                color = ToolPalette.text,
                                 fontFamily = NotoSansSC
                             )
                             Row(
@@ -275,8 +274,8 @@ internal fun NativeBd2Screen(server: String, token: String, isAdmin: Boolean, on
                             },
                             enabled = !state.busy,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HeColors.Yellow,
-                                contentColor = HeColors.OnYellow
+                                containerColor = ToolPalette.accent,
+                                contentColor = ToolPalette.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {

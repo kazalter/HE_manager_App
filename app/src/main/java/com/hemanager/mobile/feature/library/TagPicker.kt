@@ -121,10 +121,11 @@ internal fun TagPickerSheetV2(
         }
     }
 
+    val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF12172A)
+        containerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
@@ -137,7 +138,7 @@ internal fun TagPickerSheetV2(
                 "为「${item.title}」添加标签",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Black,
-                color = Color.White,
+                color = colors.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -147,7 +148,7 @@ internal fun TagPickerSheetV2(
                 Text(
                     "当前标签",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.7f)
+                    color = colors.onSurface.copy(alpha = 0.7f)
                 )
                 Spacer(Modifier.height(6.dp))
                 FlowRowCompat(
@@ -156,13 +157,13 @@ internal fun TagPickerSheetV2(
                 ) { tag ->
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = Color(0xFF7AB8FF).copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, Color(0xFF7AB8FF).copy(alpha = 0.42f))
+                        color = colors.primary.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.42f))
                     ) {
                         Text(
                             tag.name,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            color = Color(0xFFB8D4FF),
+                            color = colors.onPrimaryContainer,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -174,7 +175,7 @@ internal fun TagPickerSheetV2(
             Text(
                 "新建标签",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f)
+                color = colors.onSurface.copy(alpha = 0.7f)
             )
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +183,7 @@ internal fun TagPickerSheetV2(
                     value = newTagName,
                     onValueChange = { newTagName = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("输入标签名…", color = Color.White.copy(alpha = 0.45f)) },
+                    placeholder = { Text("输入标签名…", color = colors.onSurface.copy(alpha = 0.45f)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         autoCorrectEnabled = false,
@@ -196,11 +197,11 @@ internal fun TagPickerSheetV2(
                     ),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF7AB8FF).copy(alpha = 0.6f),
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                        cursorColor = Color(0xFF7AB8FF)
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface,
+                        focusedBorderColor = colors.primary.copy(alpha = 0.6f),
+                        unfocusedBorderColor = colors.onSurface.copy(alpha = 0.18f),
+                        cursorColor = colors.primary
                     )
                 )
                 Spacer(Modifier.width(10.dp))
@@ -209,8 +210,8 @@ internal fun TagPickerSheetV2(
                     enabled = newTagName.trim().isNotEmpty() && !submitting,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF7AB8FF),
-                        contentColor = Color(0xFF0B1020)
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
                     )
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "添加", modifier = Modifier.size(18.dp))
@@ -221,17 +222,17 @@ internal fun TagPickerSheetV2(
             Text(
                 "已有标签",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.7f)
+                color = colors.onSurface.copy(alpha = 0.7f)
             )
             Spacer(Modifier.height(8.dp))
             if (loadingTags) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF7AB8FF))
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
                     Spacer(Modifier.width(10.dp))
-                    Text("加载中…", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
+                    Text("加载中…", color = colors.onSurface.copy(alpha = 0.6f), style = MaterialTheme.typography.bodySmall)
                 }
             } else if (allTags.isEmpty()) {
-                Text("暂无标签，新建一个吧", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.bodySmall)
+                Text("暂无标签，新建一个吧", color = colors.onSurface.copy(alpha = 0.5f), style = MaterialTheme.typography.bodySmall)
             } else {
                 val attachedNames = remember(item.tags) { item.tags.map { it.name }.toSet() }
                 FlowRowCompat(items = allTags, spacing = 8.dp) { tag ->
@@ -241,13 +242,13 @@ internal fun TagPickerSheetV2(
                             submitTag(tag.name)
                         },
                         shape = RoundedCornerShape(999.dp),
-                        color = if (attached) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f),
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = if (attached) 0.10f else 0.20f))
+                        color = if (attached) colors.onSurface.copy(alpha = 0.06f) else colors.onSurface.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, colors.onSurface.copy(alpha = if (attached) 0.10f else 0.20f))
                     ) {
                         Text(
                             tag.name,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            color = if (attached) Color.White.copy(alpha = 0.45f) else Color.White,
+                            color = if (attached) colors.onSurface.copy(alpha = 0.45f) else colors.onSurface,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )

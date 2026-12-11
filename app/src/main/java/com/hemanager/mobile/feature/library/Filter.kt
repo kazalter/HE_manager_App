@@ -5,6 +5,7 @@ package com.hemanager.mobile.feature.library
 // 视图切换及筛选选项。
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,8 +121,8 @@ internal fun ViewModeIconButtonV2(
                         Icon(
                             viewModeIconV2(mode),
                             contentDescription = null,
-                            tint = if (mode == viewMode) com.hemanager.mobile.ui.theme.HeColors.Yellow
-                                   else com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft
+                            tint = if (mode == viewMode) MaterialTheme.colorScheme.primary
+                                   else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     onClick = {
@@ -239,193 +240,34 @@ internal fun FilterBottomSheetV2(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = com.hemanager.mobile.ui.theme.HeColors.Ink,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        scrimColor = Color.Black.copy(alpha = 0.7f),
-        dragHandle = null,
-        tonalElevation = 0.dp,
-    ) {
-        Box {
-            // 顶部 3dp 黄色装饰条 (25%~70% 横向)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(
-                        brush = Brush.horizontalGradient(
-                            0f    to Color.Transparent,
-                            0.25f to Color.Transparent,
-                            0.25f to com.hemanager.mobile.ui.theme.HeColors.Yellow,
-                            0.70f to com.hemanager.mobile.ui.theme.HeColors.Yellow,
-                            0.70f to Color.Transparent,
-                            1f    to Color.Transparent,
-                        )
-                    )
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 28.dp),
-            ) {
-                // 居中 handle
-                Box(
-                    Modifier
-                        .padding(top = 10.dp, bottom = 18.dp)
-                        .align(Alignment.CenterHorizontally)
-                        .size(width = 44.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(com.hemanager.mobile.ui.theme.HeColors.HairlineHi)
-                )
-
-                // Header: // 筛选 + 重置
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.hemanager.mobile.ui.op.Slash(cn = "筛选与排序", en = "FILTER", fontSize = 14.sp)
-                    Text(
-                        "重置",
-                        color = com.hemanager.mobile.ui.theme.HeColors.Yellow,
-                        fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        letterSpacing = 0.5.sp,
-                        modifier = Modifier
-                            .clickable(onClick = onReset)
-                            .padding(8.dp),
-                    )
-                }
-
-                // 1. 媒体类型
-                FilterSection("媒体类型") {
-                    FILTER_MEDIA_OPTS.forEach { o ->
-                        com.hemanager.mobile.ui.op.FilterTab(
-                            label = o.label,
-                            en = null,
-                            active = mediaFilter == o.value,
-                            onClick = { onMediaSelected(o.value) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-
-                // 2. 观看状态
-                FilterSection("观看状态") {
-                    FILTER_STATUS_OPTS.forEach { o ->
-                        com.hemanager.mobile.ui.op.FilterTab(
-                            label = o.label,
-                            en = null,
-                            active = statusFilter == o.value,
-                            onClick = { onStatusSelected(o.value) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-
-                // 3. 来源
-                FilterSection("来源") {
-                    FILTER_SOURCE_OPTS.forEach { o ->
-                        com.hemanager.mobile.ui.op.FilterTab(
-                            label = o.label,
-                            en = null,
-                            active = sourceFilter == o.value,
-                            onClick = { onSourceSelected(o.value) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-
-                // 4. 排序（带 icon）
-                FilterSection("排序") {
-                    FILTER_SORT_OPTS.forEach { o ->
-                        SortChipV2(
-                            label = o.label,
-                            icon = o.icon!!,
-                            active = sortFilter == o.value,
-                            onClick = { onSortSelected(o.value) },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                // 应用 CTA
-                com.hemanager.mobile.ui.op.YellowCTA(
-                    text = "应用 · APPLY",
-                    onClick = onDismiss,
-                    icon = Icons.AutoMirrored.Filled.ArrowForward,
-                    size = com.hemanager.mobile.ui.op.CtaSize.Large,
-                    fullWidth = true,
-                )
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("筛选与排序", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                TextButton(onClick = onReset) { Text("重置") }
             }
+            FilterChoices("媒体类型", FILTER_MEDIA_OPTS, mediaFilter, onMediaSelected)
+            FilterChoices("观看状态", FILTER_STATUS_OPTS, statusFilter, onStatusSelected)
+            FilterChoices("来源", FILTER_SOURCE_OPTS, sourceFilter, onSourceSelected)
+            FilterChoices("排序", FILTER_SORT_OPTS, sortFilter, onSortSelected)
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
-/** 分区容器 — // 小标题 + 横滑 chip Row */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun FilterSection(title: String, content: @Composable RowScope.() -> Unit) {
+private fun FilterChoices(title: String, options: List<FilterChipOpt>, value: String, select: (String) -> Unit) {
     Column {
-        com.hemanager.mobile.ui.op.Slash(cn = title, en = null, fontSize = 13.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(bottom = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-}
-
-/** SortChip — FilterTab 的带 icon 变体，仅用于排序分区 */
-@Composable
-private fun SortChipV2(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-    val tint = if (active) com.hemanager.mobile.ui.theme.HeColors.OnYellow
-               else com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .then(
-                if (active) Modifier.background(com.hemanager.mobile.ui.theme.HeColors.Yellow)
-                else Modifier
-                    .background(com.hemanager.mobile.ui.theme.HeColors.Panel.copy(alpha = 0.65f))
-                    .border(1.dp, com.hemanager.mobile.ui.theme.HeColors.HairlineMid, shape)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            text = label,
-            color = if (active) com.hemanager.mobile.ui.theme.HeColors.OnYellow
-                    else com.hemanager.mobile.ui.theme.HeColors.OpWhite,
-            fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.5.sp,
-            maxLines = 1,
-        )
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { opt ->
+                FilterChip(selected = opt.value == value, onClick = { select(opt.value) }, label = { Text(opt.label) })
+            }
+        }
     }
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.op.AngularPanel
 import com.hemanager.mobile.ui.op.IconBtn4
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 
@@ -38,12 +37,12 @@ internal fun ToolPage(
     content: @Composable (PaddingValues) -> Unit
 ) {
     Scaffold(
-        containerColor = HeColors.Ink,
+        containerColor = ToolPalette.page,
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(HeColors.Void)
+                    .background(ToolPalette.surface)
                     .statusBarsPadding()
             ) {
                 Row(
@@ -54,12 +53,9 @@ internal fun ToolPage(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onBack != null) {
-                        IconBtn4(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                            onClick = onBack,
-                            modifier = Modifier.padding(end = 12.dp)
-                        )
+                        IconButton(onClick = onBack, modifier = Modifier.padding(end = 6.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
                     }
 
                     Column(
@@ -68,7 +64,7 @@ internal fun ToolPage(
                     ) {
                         Text(
                             text = title,
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontFamily = NotoSansSC,
                             fontWeight = FontWeight.Black,
                             fontSize = if (onBack != null) 19.sp else 22.sp,
@@ -76,20 +72,20 @@ internal fun ToolPage(
                             overflow = TextOverflow.Ellipsis,
                             letterSpacing = (-0.2).sp
                         )
-                        if (subtitle != null) {
+                        if (subtitle != null && !subtitle.startsWith("//")) {
                             Spacer(Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier
                                         .size(4.dp)
                                         .clip(CircleShape)
-                                        .background(HeColors.Yellow)
+                                        .background(ToolPalette.accent)
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = subtitle,
-                                    color = HeColors.YellowDim,
-                                    fontFamily = Oxanium,
+                                    color = ToolPalette.accent,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
                                     letterSpacing = 1.4.sp,
@@ -112,7 +108,7 @@ internal fun ToolPage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(HeColors.HairlineMid)
+                        .background(ToolPalette.border)
                 )
             }
         },
@@ -126,7 +122,7 @@ internal fun ToolCard(
     subtitle: String,
     icon: ImageVector,
     badge: String? = null,
-    accentColor: Color = HeColors.Yellow,
+    accentColor: Color = ToolPalette.accent,
     tag: String? = null,
     onClick: () -> Unit
 ) {
@@ -136,8 +132,8 @@ internal fun ToolCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, cardShape)
+            .background(ToolPalette.panel)
+            .border(1.dp, ToolPalette.outline, cardShape)
             .clickable(onClick = onClick)
             .padding(14.dp)
     ) {
@@ -183,14 +179,14 @@ internal fun ToolCard(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = HeColors.OpWhite,
+                        color = ToolPalette.text,
                         fontFamily = NotoSansSC,
                         fontSize = 15.5.sp
                     )
                     if (tag != null) {
                         Text(
                             text = tag,
-                            fontFamily = Oxanium,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
                             letterSpacing = 0.8.sp,
@@ -206,7 +202,7 @@ internal fun ToolCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = HeColors.OpWhiteSoft,
+                    color = ToolPalette.secondaryText,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     lineHeight = 16.sp
@@ -219,7 +215,7 @@ internal fun ToolCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = GeistMono,
                         fontWeight = FontWeight.Medium,
-                        color = HeColors.Cyan
+                        color = ToolPalette.teal
                     )
                 }
             }
@@ -229,14 +225,14 @@ internal fun ToolCard(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(HeColors.OpSurface.copy(alpha = 0.5f))
-                    .border(1.dp, HeColors.HairlineMid, CircleShape),
+                    .background(ToolPalette.inset.copy(alpha = 0.5f))
+                    .border(1.dp, ToolPalette.border, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = null,
-                    tint = HeColors.OpWhiteSoft,
+                    tint = ToolPalette.secondaryText,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -252,7 +248,7 @@ internal fun ToolError(message: String, onRetry: () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .background(Color(0xFF221114))
-            .border(1.dp, HeColors.OpDanger.copy(alpha = 0.5f), shape)
+            .border(1.dp, ToolPalette.error.copy(alpha = 0.5f), shape)
             .padding(14.dp)
     ) {
         Row(
@@ -263,7 +259,7 @@ internal fun ToolError(message: String, onRetry: () -> Unit) {
             Icon(
                 imageVector = Icons.Default.ErrorOutline,
                 contentDescription = null,
-                tint = HeColors.OpDanger,
+                tint = ToolPalette.error,
                 modifier = Modifier.size(22.dp)
             )
             Column(
@@ -282,7 +278,7 @@ internal fun ToolError(message: String, onRetry: () -> Unit) {
                 ) {
                     TextButton(
                         onClick = onRetry,
-                        colors = ButtonDefaults.textButtonColors(contentColor = HeColors.Yellow)
+                        colors = ButtonDefaults.textButtonColors(contentColor = ToolPalette.accent)
                     ) {
                         Text("重试", fontWeight = FontWeight.Bold)
                     }

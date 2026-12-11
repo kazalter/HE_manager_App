@@ -1,0 +1,58 @@
+package com.hemanager.mobile.ui.theme
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.hemanager.mobile.R
+
+private val day = lightColorScheme(
+    primary = Color(0xFF5946B9), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE9E4FF), onPrimaryContainer = Color(0xFF392778),
+    secondaryContainer = Color(0xFFECE8F7), onSecondaryContainer = Color(0xFF443C59),
+    background = Color(0xFFF5F4F8), onBackground = Color(0xFF201D29),
+    surface = Color.White, onSurface = Color(0xFF201D29),
+    surfaceVariant = Color(0xFFF0EEF5), onSurfaceVariant = Color(0xFF655F70),
+    outlineVariant = Color(0xFFDFDBE5),
+)
+private val night = darkColorScheme(
+    primary = Color(0xFFC4B6FF), onPrimary = Color(0xFF312459),
+    primaryContainer = Color(0xFF40335E), onPrimaryContainer = Color(0xFFE8DFFF),
+    background = Color(0xFF131218), onBackground = Color(0xFFF4F0FA),
+    surface = Color(0xFF211F29), onSurface = Color(0xFFF4F0FA),
+    surfaceVariant = Color(0xFF302D39), onSurfaceVariant = Color(0xFFC4BDCF),
+    outlineVariant = Color(0xFF423D4C),
+)
+@Composable
+internal fun ArchiveTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) night else day, content = content)
+}
+
+@Composable
+internal fun ArchiveMark(modifier: Modifier = Modifier) {
+    Image(painterResource(R.drawable.he_archive_mark), null, modifier.clip(RoundedCornerShape(24)))
+}
+
+@Composable
+internal fun DarkToolTheme(content: @Composable () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val window = (view.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, view) }
+        val previousStatus = controller?.isAppearanceLightStatusBars
+        val previousNavigation = controller?.isAppearanceLightNavigationBars
+        controller?.isAppearanceLightStatusBars = false
+        controller?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (previousStatus != null) controller.isAppearanceLightStatusBars = previousStatus
+            if (previousNavigation != null) controller.isAppearanceLightNavigationBars = previousNavigation
+        }
+    }
+    MaterialTheme(colorScheme = HeColorScheme, content = content)
+}

@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.CancellationException
@@ -62,7 +61,7 @@ internal fun NativeExternalScreen(server: String, token: String, onBack: () -> U
                         "选择数据源",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = HeColors.OpWhite,
+                        color = ToolPalette.text,
                         fontFamily = NotoSansSC
                     )
                 }
@@ -80,7 +79,7 @@ internal fun NativeExternalScreen(server: String, token: String, onBack: () -> U
                     title = "X",
                     subtitle = "归档导入、喜欢同步和原生任务管理",
                     icon = Icons.Default.AlternateEmail,
-                    accentColor = HeColors.OpWhite,
+                    accentColor = ToolPalette.text,
                     tag = "// SOCIAL",
                     onClick = { source = "x" }
                 )
@@ -89,7 +88,7 @@ internal fun NativeExternalScreen(server: String, token: String, onBack: () -> U
                     title = "ASMR",
                     subtitle = "作品同步、格式筛选和批量下载",
                     icon = Icons.Default.Headphones,
-                    accentColor = HeColors.AudioAccent,
+                    accentColor = ToolPalette.accent,
                     tag = "// AUDIO",
                     onClick = { source = "asmr" }
                 )
@@ -99,7 +98,8 @@ internal fun NativeExternalScreen(server: String, token: String, onBack: () -> U
 }
 
 @Composable
-private fun NativeSourceScreen(server: String, token: String, type: String, onBack: () -> Unit, onLogout: () -> Unit) {
+internal fun NativeSourceScreen(server: String, token: String, type: String, onBack: () -> Unit, onLogout: () -> Unit,
+    initialSearch: String = "", initialSource: Int = 0) {
     val state = rememberNativeActions(server, token, onLogout)
     val context = LocalContext.current
     val store = remember(server) { NativeJobStore(context, server) }
@@ -108,8 +108,8 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
     var records by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var total by remember { mutableIntStateOf(0) }
     var page by rememberSaveable { mutableIntStateOf(0) }
-    var search by rememberSaveable { mutableStateOf("") }
-    var applied by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf(initialSearch) }
+    var applied by rememberSaveable { mutableStateOf(initialSearch) }
     var url by rememberSaveable { mutableStateOf(if (type == "wnacg") "https://www.wnacg.com/users-users_fav.html" else "https://api.asmr-200.com") }
     var root by rememberSaveable { mutableStateOf("") }
     var cookie by remember { mutableStateOf("") }
@@ -177,7 +177,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
 
     suspend fun loadSources() {
         sources = state.api.list("/external/sources").filter { it.text("source_type") == type }
-        val s = sources.find { it.optInt("id") == source?.optInt("id") } ?: sources.firstOrNull()
+        val s = sources.find { it.optInt("id") == (source?.optInt("id") ?: initialSource) } ?: sources.firstOrNull()
         if (s != null) useSource(s)
     }
 
@@ -224,7 +224,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
     ) {
         item {
             NativeSection("数据源") {
-                if (sources.isEmpty()) Text("首次同步后会创建数据源", color = HeColors.OpWhiteSoft)
+                if (sources.isEmpty()) Text("首次同步后会创建数据源", color = ToolPalette.secondaryText)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -236,10 +236,10 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                             enabled = !state.busy,
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (isSelected) HeColors.Yellow else HeColors.OpWhite
+                                contentColor = if (isSelected) ToolPalette.accent else ToolPalette.text
                             ),
                             border = ButtonDefaults.outlinedButtonBorder.copy(
-                                brush = androidx.compose.ui.graphics.SolidColor(if (isSelected) HeColors.Yellow else HeColors.HairlineMid)
+                                brush = androidx.compose.ui.graphics.SolidColor(if (isSelected) ToolPalette.accent else ToolPalette.border)
                             )
                         ) {
                             Text("${if (isSelected) "✓ " else ""}${s.text("name")} · ${statusName(s.text("status"))}")
@@ -248,12 +248,12 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                 }
 
                 source?.let {
-                    Text("上次同步：${it.text("last_synced_at", "尚未同步")}", color = HeColors.OpWhiteSoft, fontSize = 12.5.sp)
+                    Text("上次同步：${it.text("last_synced_at", "尚未同步")}", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
                     if (it.text("last_error").isNotBlank()) Text(it.text("last_error"), color = MaterialTheme.colorScheme.error)
                 }
 
                 TextButton(onClick = { configuration = !configuration }) {
-                    Text(if (configuration) "收起同步设置" else "同步设置", color = HeColors.Yellow, fontWeight = FontWeight.Bold)
+                    Text(if (configuration) "收起同步设置" else "同步设置", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
                 }
 
                 if (configuration) {
@@ -318,8 +318,8 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                         },
                         enabled = !state.busy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = HeColors.Yellow,
-                            contentColor = HeColors.OnYellow
+                            containerColor = ToolPalette.accent,
+                            contentColor = ToolPalette.onAccent
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -418,7 +418,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                         Text("搜索", fontWeight = FontWeight.Bold)
                     }
 
-                    Text("已选择 ${selected.size} 个未入库作品", color = HeColors.OpWhiteSoft, fontSize = 12.5.sp)
+                    Text("已选择 ${selected.size} 个未入库作品", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
                 }
 
                 OutlinedButton(
@@ -448,8 +448,8 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                             },
                             enabled = !state.busy && !activeJob(job),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HeColors.Yellow,
-                                contentColor = HeColors.OnYellow
+                                containerColor = ToolPalette.accent,
+                                contentColor = ToolPalette.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -467,7 +467,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                         }
 
                         TextButton(onClick = { selected = emptySet() }) {
-                            Text("清空选择", color = HeColors.OpWhiteSoft)
+                            Text("清空选择", color = ToolPalette.secondaryText)
                         }
                     }
                 }
@@ -480,8 +480,8 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(HeColors.PanelGradient)
-                    .border(1.dp, HeColors.HairlineRim, cardShape)
+                    .background(ToolPalette.panel)
+                    .border(1.dp, ToolPalette.outline, cardShape)
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -489,7 +489,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                         text = item.text("title"),
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
-                        color = HeColors.OpWhite,
+                        color = ToolPalette.text,
                         fontFamily = NotoSansSC,
                         fontSize = 15.sp
                     )
@@ -499,8 +499,8 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                             .fillMaxWidth()
                             .height(180.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(HeColors.Void)
-                            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp)),
+                            .background(ToolPalette.inset)
+                            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
@@ -522,7 +522,7 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                     ) {
                         Text(
                             text = item.text("category_name"),
-                            color = HeColors.OpWhiteSoft,
+                            color = ToolPalette.secondaryText,
                             fontSize = 12.5.sp,
                             fontFamily = NotoSansSC
                         )
@@ -553,12 +553,12 @@ private fun NativeSourceScreen(server: String, token: String, type: String, onBa
                                     },
                                     enabled = !state.busy,
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = HeColors.Yellow,
-                                        checkmarkColor = HeColors.OnYellow
+                                        checkedColor = ToolPalette.accent,
+                                        checkmarkColor = ToolPalette.onAccent
                                     )
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("加入下载选择", color = HeColors.OpWhite, fontSize = 13.sp)
+                                Text("加入下载选择", color = ToolPalette.text, fontSize = 13.sp)
                             }
                         }
                     }
@@ -586,11 +586,11 @@ internal fun NativeAutoSync(state: NativeActions, type: String, source: JSONObje
                 Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(if (source.optBoolean("auto_sync_enabled")) HeColors.Online else HeColors.OpWhiteMuted)
+                    .background(if (source.optBoolean("auto_sync_enabled")) ToolPalette.green else ToolPalette.secondaryText)
             )
             Text(
                 "${if (source.optBoolean("auto_sync_enabled")) "已开启" else "已关闭"} · 下次运行 ${source.text("auto_sync_next_run_at", "未计划")}",
-                color = HeColors.OpWhite,
+                color = ToolPalette.text,
                 fontSize = 13.sp
             )
         }
@@ -617,8 +617,8 @@ internal fun NativeAutoSync(state: NativeActions, type: String, source: JSONObje
                 },
                 enabled = !state.busy,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (source.optBoolean("auto_sync_enabled")) HeColors.OpSurface else HeColors.Yellow,
-                    contentColor = if (source.optBoolean("auto_sync_enabled")) HeColors.OpWhite else HeColors.OnYellow
+                    containerColor = if (source.optBoolean("auto_sync_enabled")) ToolPalette.inset else ToolPalette.accent,
+                    contentColor = if (source.optBoolean("auto_sync_enabled")) ToolPalette.text else ToolPalette.onAccent
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -669,18 +669,18 @@ internal fun NativeAutoSync(state: NativeActions, type: String, source: JSONObje
                 },
                 enabled = !state.busy
             ) {
-                Text("查看运行记录", color = HeColors.Yellow)
+                Text("查看运行记录", color = ToolPalette.accent)
             }
         }
 
         logs.forEach {
-            Text("${it.text("started_at")} · ${statusName(it.text("status"))}\n${it.text("message")}", color = HeColors.OpWhiteSoft, fontSize = 12.sp)
+            Text("${it.text("started_at")} · ${statusName(it.text("status"))}\n${it.text("message")}", color = ToolPalette.secondaryText, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
+internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
     val state = rememberNativeActions(server, token, onLogout)
     val context = LocalContext.current
     var source by remember { mutableStateOf<JSONObject?>(null) }
@@ -732,12 +732,12 @@ private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onL
     NativeScene("X 归档与同步", state, onBack, { state.run { refresh() } }, subtitle = "// TWITTER / X ARCHIVE") {
         item {
             NativeSection("来源与下载目录") {
-                Text(source?.text("name") ?: "正在读取来源", fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
+                Text(source?.text("name") ?: "正在读取来源", fontWeight = FontWeight.Bold, color = ToolPalette.text)
                 NativeField("服务器下载目录", root, { root = it }, enabled = !state.busy)
                 NativeField("Cookie（留空沿用已保存值）", cookie, { cookie = it }, secret = true, enabled = !state.busy)
                 Text(
                     text = if (source?.optBoolean("cookie_saved") == true) "服务器已保存 Cookie" else "尚未保存 Cookie",
-                    color = HeColors.OpWhiteSoft,
+                    color = ToolPalette.secondaryText,
                     fontSize = 12.5.sp
                 )
                 Row(
@@ -793,7 +793,7 @@ private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onL
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(HeColors.Void.copy(alpha = 0.5f))
+                            .background(ToolPalette.inset.copy(alpha = 0.5f))
                             .padding(10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -801,11 +801,11 @@ private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onL
                             text = "帖子 ${s.optInt("total_posts")} · 已完成 ${s.optInt("completed_posts")} · 失败 ${s.optInt("failed_posts")} · 跳过 ${s.optInt("skipped_posts")}",
                             fontFamily = GeistMono,
                             fontSize = 12.sp,
-                            color = HeColors.OpWhite
+                            color = ToolPalette.text
                         )
                     }
 
-                    Text("媒体 ${s.optInt("downloaded_media")} / ${s.optInt("total_media")}", fontFamily = GeistMono, color = HeColors.Yellow)
+                    Text("媒体 ${s.optInt("downloaded_media")} / ${s.optInt("total_media")}", fontFamily = GeistMono, color = ToolPalette.accent)
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -896,8 +896,8 @@ private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onL
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .background(HeColors.PanelGradient)
-                    .border(1.dp, HeColors.HairlineRim, shape)
+                    .background(ToolPalette.panel)
+                    .border(1.dp, ToolPalette.outline, shape)
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -909,26 +909,26 @@ private fun NativeXScreen(server: String, token: String, onBack: () -> Unit, onL
                         Text(
                             text = p.text("author_name", p.text("author_screen_name")),
                             fontWeight = FontWeight.Bold,
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontSize = 14.sp
                         )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(HeColors.OpSurface)
+                                .background(ToolPalette.inset)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = statusName(p.text("status")),
                                 fontFamily = GeistMono,
                                 fontSize = 11.sp,
-                                color = HeColors.Yellow
+                                color = ToolPalette.accent
                             )
                         }
                     }
                     Text(
                         text = p.text("full_text", p.text("tweet_id", "帖子")),
-                        color = HeColors.OpWhiteSoft,
+                        color = ToolPalette.secondaryText,
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )

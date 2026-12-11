@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.op.AngularPanel
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.*
@@ -93,14 +92,14 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
         overview?.let { o ->
             item {
                 StatPair(
-                    "媒体总数", o.optInt("total").toString(), Icons.Default.Storage, HeColors.ImageAccent,
-                    "总容量", formatBytes(o.optLong("total_size_bytes")), Icons.Default.Dns, HeColors.VideoAccent
+                    "媒体总数", o.optInt("total").toString(), Icons.Default.Storage, ToolPalette.blue,
+                    "总容量", formatBytes(o.optLong("total_size_bytes")), Icons.Default.Dns, ToolPalette.gold
                 )
             }
             item {
                 StatPair(
-                    "收藏", o.optInt("favorites").toString(), Icons.Default.Star, HeColors.StarAccent,
-                    "平均评分", String.format(Locale.getDefault(), "%.1f / 5", o.optDouble("average_rating", 0.0)), Icons.Default.AutoAwesome, HeColors.Yellow
+                    "收藏", o.optInt("favorites").toString(), Icons.Default.Star, ToolPalette.rose,
+                    "平均评分", String.format(Locale.getDefault(), "%.1f / 5", o.optDouble("average_rating", 0.0)), Icons.Default.AutoAwesome, ToolPalette.accent
                 )
             }
             item {
@@ -108,7 +107,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                     label = "音视频总时长",
                     value = "${o.optLong("total_duration_seconds") / 3600} 小时",
                     icon = Icons.Default.Schedule,
-                    accentColor = HeColors.Cyan,
+                    accentColor = ToolPalette.teal,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -134,7 +133,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                         label = "缺失文件",
                         value = "${o.optInt("missing")} 项",
                         icon = Icons.Default.Warning,
-                        accentColor = HeColors.OpDanger,
+                        accentColor = ToolPalette.error,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -172,16 +171,16 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                 ) {
                                     Text(
                                         text = r.text("month"),
-                                        fontFamily = Oxanium,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.5.sp,
-                                        color = HeColors.OpWhite
+                                        color = ToolPalette.text
                                     )
                                     Text(
                                         text = "新增 $added · 累计 $cumulative",
                                         fontFamily = GeistMono,
                                         fontSize = 12.sp,
-                                        color = HeColors.OpWhiteSoft
+                                        color = ToolPalette.secondaryText
                                     )
                                 }
                                 LinearProgressIndicator(
@@ -190,13 +189,13 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                         .fillMaxWidth()
                                         .height(5.dp)
                                         .clip(RoundedCornerShape(2.5.dp)),
-                                    color = HeColors.Yellow,
-                                    trackColor = HeColors.OpSurface
+                                    color = ToolPalette.accent,
+                                    trackColor = ToolPalette.inset
                                 )
                             }
                         }
                     }
-                    if (rows.isEmpty()) Text("暂无增长记录", color = HeColors.OpWhiteSoft)
+                    if (rows.isEmpty()) Text("暂无增长记录", color = ToolPalette.secondaryText)
                 }
             }
         }
@@ -216,17 +215,17 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(HeColors.Void.copy(alpha = 0.4f))
+                            .background(ToolPalette.inset.copy(alpha = 0.4f))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(Modifier.size(5.dp).clip(CircleShape).background(HeColors.Yellow))
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(ToolPalette.accent))
                         Text(
                             text = "${rows.sumOf { it.optInt("count") }} 次最近打开记录 · 活跃 ${rows.size} 天",
                             fontFamily = GeistMono,
                             fontSize = 12.5.sp,
-                            color = HeColors.OpWhiteSoft
+                            color = ToolPalette.secondaryText
                         )
                     }
 
@@ -236,7 +235,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                         Text(
                             text = "近期活跃概览",
                             style = MaterialTheme.typography.labelMedium,
-                            color = HeColors.Yellow,
+                            color = ToolPalette.accent,
                             fontFamily = NotoSansSC,
                             fontWeight = FontWeight.Bold
                         )
@@ -245,8 +244,8 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(it.text("date"), fontFamily = GeistMono, color = HeColors.OpWhiteSoft, fontSize = 12.5.sp)
-                                Text("${it.optInt("count")} 次", fontFamily = Oxanium, fontWeight = FontWeight.Bold, color = HeColors.Yellow, fontSize = 12.5.sp)
+                                Text(it.text("date"), fontFamily = GeistMono, color = ToolPalette.secondaryText, fontSize = 12.5.sp)
+                                Text("${it.optInt("count")} 次", fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold, color = ToolPalette.accent, fontSize = 12.5.sp)
                             }
                         }
                     }
@@ -262,13 +261,13 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(1.5.dp)).background(HeColors.Cyan))
-                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HeColors.OpWhite, fontFamily = NotoSansSC)
+                        Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(1.5.dp)).background(ToolPalette.teal))
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ToolPalette.text, fontFamily = NotoSansSC)
                     }
                 }
                 val rows = a.optJSONArray(key).objects()
                 if (rows.isEmpty()) item {
-                    Text("暂无待整理作品", color = HeColors.OpWhiteSoft, modifier = Modifier.padding(start = 9.dp))
+                    Text("暂无待整理作品", color = ToolPalette.secondaryText, modifier = Modifier.padding(start = 9.dp))
                 }
                 items(rows) { m -> NativeMediaRow(m, state.api) { detail = m.optInt("id") } }
             }
@@ -282,8 +281,8 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(HeColors.Void.copy(alpha = 0.35f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.35f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -294,10 +293,10 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                             ) {
                                 Text(
                                     text = String.format(Locale.US, "%02d", index + 1),
-                                    fontFamily = Oxanium,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp,
-                                    color = if (index < 3) HeColors.Yellow else HeColors.OpWhiteMuted
+                                    color = if (index < 3) ToolPalette.accent else ToolPalette.secondaryText
                                 )
                                 TextButton(
                                     onClick = { state.run { creator = state.api.get(query("/mobile/creators/detail", "key" to c.text("key"))) } },
@@ -307,7 +306,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                         c.text("display_name"),
                                         fontFamily = NotoSansSC,
                                         fontWeight = FontWeight.Bold,
-                                        color = HeColors.OpWhite,
+                                        color = ToolPalette.text,
                                         fontSize = 14.sp
                                     )
                                 }
@@ -316,7 +315,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                 text = "${c.optInt("media_count")} 作品",
                                 fontFamily = GeistMono,
                                 fontSize = 12.sp,
-                                color = HeColors.Yellow
+                                color = ToolPalette.accent
                             )
                         }
                     }
@@ -332,11 +331,11 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                         h.optJSONArray("top_tags").objects().forEach { t ->
                             val ns = t.text("namespace")
                             val accent = when (ns) {
-                                "artist" -> HeColors.VideoAccent
-                                "character" -> HeColors.ImageAccent
-                                "parody" -> HeColors.AudioAccent
-                                "source" -> HeColors.MangaAccent
-                                else -> HeColors.OpWhiteSoft
+                                "artist" -> ToolPalette.gold
+                                "character" -> ToolPalette.blue
+                                "parody" -> ToolPalette.accent
+                                "source" -> ToolPalette.green
+                                else -> ToolPalette.secondaryText
                             }
                             Box(
                                 modifier = Modifier
@@ -351,13 +350,13 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                                 ) {
                                     Text(
                                         text = "${t.text("namespace")}:${t.text("name")}",
-                                        color = HeColors.OpWhite,
+                                        color = ToolPalette.text,
                                         fontSize = 12.5.sp,
                                         fontFamily = NotoSansSC
                                     )
                                     Text(
                                         text = t.optInt("count").toString(),
-                                        fontFamily = Oxanium,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp,
                                         color = accent
@@ -375,8 +374,8 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(top = 8.dp)
                 ) {
-                    Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(1.5.dp)).background(HeColors.VideoAccent))
-                    Text("长视频排行", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = HeColors.OpWhite, fontFamily = NotoSansSC)
+                    Box(Modifier.width(3.dp).height(13.dp).clip(RoundedCornerShape(1.5.dp)).background(ToolPalette.gold))
+                    Text("长视频排行", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ToolPalette.text, fontFamily = NotoSansSC)
                 }
             }
             items(h.optJSONArray("top_videos").objects()) { m ->
@@ -388,15 +387,15 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                     ) {
                         Text(
                             text = "${m.optInt("duration") / 60} 分钟",
-                            fontFamily = Oxanium,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
-                            color = HeColors.VideoAccent,
+                            color = ToolPalette.gold,
                             fontSize = 12.sp
                         )
                         Text(
                             text = "· ${formatBytes(m.optLong("file_size"))}",
                             fontFamily = GeistMono,
-                            color = HeColors.OpWhiteSoft,
+                            color = ToolPalette.secondaryText,
                             fontSize = 12.sp
                         )
                     }
@@ -416,15 +415,15 @@ private fun NativeHeatmap(toDate: String, rows: List<JSONObject>) {
     val counts = rows.associate { it.text("date") to it.optInt("count") }
     val max = counts.values.maxOrNull()?.coerceAtLeast(1) ?: 1
     var selected by remember { mutableStateOf("") }
-    val active = HeColors.Yellow
-    val inactive = HeColors.OpSurface
+    val active = ToolPalette.accent
+    val inactive = ToolPalette.inset
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(HeColors.Void.copy(alpha = 0.5f))
-            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+            .background(ToolPalette.inset.copy(alpha = 0.5f))
+            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
             .padding(10.dp)
     ) {
         Canvas(
@@ -461,7 +460,7 @@ private fun NativeHeatmap(toDate: String, rows: List<JSONObject>) {
             text = selected.ifBlank { "点击方格查看日期 · 浅色少，深色多" },
             style = MaterialTheme.typography.bodySmall,
             fontFamily = GeistMono,
-            color = if (selected.isNotBlank()) HeColors.Yellow else HeColors.OpWhiteSoft
+            color = if (selected.isNotBlank()) ToolPalette.accent else ToolPalette.secondaryText
         )
     }
 }
@@ -492,15 +491,15 @@ private fun StatTile(
     label: String,
     value: String,
     icon: ImageVector = Icons.Default.Insights,
-    accentColor: Color = HeColors.Yellow,
+    accentColor: Color = ToolPalette.accent,
     modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, shape)
+            .background(ToolPalette.panel)
+            .border(1.dp, ToolPalette.outline, shape)
             .padding(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -511,7 +510,7 @@ private fun StatTile(
             ) {
                 Text(
                     text = label,
-                    color = HeColors.OpWhiteSoft,
+                    color = ToolPalette.secondaryText,
                     style = MaterialTheme.typography.bodyMedium,
                     fontFamily = NotoSansSC,
                     fontWeight = FontWeight.Medium
@@ -534,10 +533,10 @@ private fun StatTile(
             }
             Text(
                 text = value,
-                fontFamily = Oxanium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
-                color = HeColors.OpWhite
+                color = ToolPalette.text
             )
         }
     }
@@ -555,25 +554,25 @@ private fun StatBars(
     val total = keys.sumOf { values?.optLong(it) ?: 0 }.coerceAtLeast(1)
 
     NativeSection(title) {
-        if (keys.isEmpty()) Text("暂无数据", color = HeColors.OpWhiteSoft)
+        if (keys.isEmpty()) Text("暂无数据", color = ToolPalette.secondaryText)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             keys.forEach { key ->
                 val n = values?.optLong(key) ?: 0
                 val pct = (n.toFloat() / total * 100).toInt()
                 val accent = when {
                     isMediaType -> when (key.lowercase()) {
-                        "video" -> HeColors.VideoAccent
-                        "manga" -> HeColors.MangaAccent
-                        "image" -> HeColors.ImageAccent
-                        "audio" -> HeColors.AudioAccent
-                        else -> HeColors.Yellow
+                        "video" -> ToolPalette.gold
+                        "manga" -> ToolPalette.green
+                        "image" -> ToolPalette.blue
+                        "audio" -> ToolPalette.accent
+                        else -> ToolPalette.accent
                     }
                     isViewStatus -> when (key.lowercase()) {
-                        "viewed" -> HeColors.Online
-                        "viewing" -> HeColors.Yellow
-                        else -> HeColors.OpWhiteMuted
+                        "viewed" -> ToolPalette.green
+                        "viewing" -> ToolPalette.accent
+                        else -> ToolPalette.secondaryText
                     }
-                    else -> HeColors.Yellow
+                    else -> ToolPalette.accent
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -594,7 +593,7 @@ private fun StatBars(
                             )
                             Text(
                                 text = names[key] ?: key,
-                                color = HeColors.OpWhite,
+                                color = ToolPalette.text,
                                 fontFamily = NotoSansSC,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp
@@ -604,14 +603,14 @@ private fun StatBars(
                             Text(
                                 text = n.toString(),
                                 fontFamily = GeistMono,
-                                color = HeColors.OpWhite,
+                                color = ToolPalette.text,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Text(
                                 text = "($pct%)",
-                                fontFamily = Oxanium,
-                                color = HeColors.OpWhiteSoft,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                color = ToolPalette.secondaryText,
                                 fontSize = 12.sp
                             )
                         }
@@ -623,7 +622,7 @@ private fun StatBars(
                             .height(5.dp)
                             .clip(RoundedCornerShape(2.5.dp)),
                         color = accent,
-                        trackColor = HeColors.OpSurface
+                        trackColor = ToolPalette.inset
                     )
                 }
             }

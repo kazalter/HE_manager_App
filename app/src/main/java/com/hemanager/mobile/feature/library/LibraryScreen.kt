@@ -192,17 +192,19 @@ internal fun LibraryScreenV2(
     token: String,
     onOpenCreators: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit, favorites: Boolean, pagingController: MediaPagingController,
+    onOpenDetail: (Int) -> Unit, onChanged: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        LibraryContent(serverUrl, token, onOpenCreators, onOpenSettings, onLogout, maxWidth)
+        LibraryContent(serverUrl, token, onOpenCreators, onOpenSettings, onLogout, maxWidth, favorites, pagingController, onOpenDetail, onChanged)
     }
 }
 
 @Composable
 private fun LibraryContent(
     serverUrl: String, token: String, onOpenCreators: () -> Unit, onOpenSettings: () -> Unit,
-    onLogout: () -> Unit, contentWidth: androidx.compose.ui.unit.Dp,
+    onLogout: () -> Unit, contentWidth: androidx.compose.ui.unit.Dp, favorites: Boolean,
+    pagingController: MediaPagingController, onOpenDetail: (Int) -> Unit, onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val coverImageLoader = LocalCoverImageLoader.current
@@ -211,24 +213,10 @@ private fun LibraryContent(
     val density = androidx.compose.ui.platform.LocalDensity.current
     var mediaType by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf("") }
-    // sourceFilter / sortFilter 来自 HE OP filter sheet 新增的两个分区。
-    // sourceFilter 走客户端筛（MediaItem.sourceSite 字段，来自 backend Media.source_site）：
-    //   "all" → 不筛；"local" → sourceSite==null；其它 → sourceSite 精确匹配 ("x" / "wnacg" / "asmr" / "bd2")
-    // mediaType / sortFilter / debouncedSearch 直接交给服务端分页；服务端尚未提供的
-    // status/source 筛选只作用于当前已加载页，不再为了本地筛选拉取整个媒体库。
     var sourceFilter by rememberSaveable { mutableStateOf("all") }
     var sortFilter by rememberSaveable { mutableStateOf("added") }
     var search by rememberSaveable { mutableStateOf("") }
     var debouncedSearch by rememberSaveable { mutableStateOf(search.trim()) }
-    val pagingController = remember(serverUrl, token) {
-        MediaPagingController(
-            scope = scope,
-            loader = ServerMediaPageLoader(serverUrl, token),
-        )
-    }
-    DisposableEffect(pagingController) {
-        onDispose { pagingController.close() }
-    }
     val pagingState by pagingController.state.collectAsState()
     val allItems = pagingState.items
     val loading = pagingState.refreshing
@@ -250,7 +238,7 @@ private fun LibraryContent(
             FilterOption("已看完", "viewed")
         )
     }
-    var viewMode by rememberSaveable { mutableStateOf(LibraryViewMode.Large) }
+    var viewMode by rememberSaveable { mutableStateOf(LibraryViewMode.Grid) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var filterSheetOpen by remember { mutableStateOf(false) }
 
@@ -318,16 +306,16 @@ private fun LibraryContent(
     val pendingDeletes = remember { mutableStateMapOf<Int, Job>() }
     val snackbarHostState = remember { SnackbarHostState() }
     var unauthorizedHandled by remember { mutableStateOf(false) }
-    val visibleItems = remember(allItems, statusFilter, sourceFilter, pendingDeletes.size) {
+    val visibleItems = remember(allItems, favorites, statusFilter, sourceFilter, pendingDeletes.size) {
         allItems.filter { item ->
-            item.id !in pendingDeletes &&
+            item.id !in pendingDeletes && (!favorites || item.favorite) &&
                 matchesStatusV2(item, statusFilter) &&
                 matchesSource(item, sourceFilter)
         }
     }
     val columns = when (viewMode) {
         LibraryViewMode.Large -> (contentWidth.value / 320).toInt().coerceIn(1, 4)
-        LibraryViewMode.Grid -> (contentWidth.value / 124).toInt().coerceIn(2, 9)
+        LibraryViewMode.Grid -> (contentWidth.value / 156).toInt().coerceIn(2, 9)
         LibraryViewMode.Detail -> 1
     }
     val mediaRows = remember(visibleItems, columns) { visibleItems.chunked(columns) }
@@ -786,6 +774,8 @@ private fun LibraryContent(
                     }
                     result.onSuccess { fresh ->
                         pagingController.updateItem(fresh)
+                        if (favorites || statusFilter == "favorite") pagingController.refresh()
+                        onChanged()
                     }
                     result.onFailure {
                         // Roll back optimistic flip and surface the error.
@@ -821,6 +811,7 @@ private fun LibraryContent(
                     }
                     outcome.onSuccess {
                         pagingController.removeItem(item.id)
+                        onChanged()
                         pendingDeletes.remove(item.id)
                     }
                     outcome.onFailure {
@@ -848,12 +839,15 @@ private fun LibraryContent(
         "opened" -> "opened"
         else -> "date"
     }
-    LaunchedEffect(serverUrl, token, mediaType, debouncedSearch, serverSort) {
+    LaunchedEffect(pagingController, mediaType, debouncedSearch, serverSort, favorites, statusFilter, sourceFilter) {
         pagingController.submitQuery(
             MediaQuery(
                 mediaType = mediaType,
                 search = debouncedSearch,
                 sort = serverSort,
+                favorites = favorites || statusFilter == "favorite",
+                status = statusFilter.takeUnless { it == "favorite" }.orEmpty(),
+                source = sourceFilter.takeUnless { it == "all" }.orEmpty(),
             )
         )
     }
@@ -919,11 +913,15 @@ private fun LibraryContent(
             )
         }
     ) {
-        Scaffold(containerColor = Color.Transparent) { padding ->
+        androidx.compose.material3.Scaffold(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            topBar = {
+                ShelfHeader(favorites, search, { search = it }, mediaType, mediaFilters, { mediaType = it },
+                    viewMode, { viewMode = it }, filterActive = sourceFilter != "all" || statusFilter.isNotBlank() || sortFilter != "added",
+                    onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = { scope.launch { drawerState.open() } })
+            }) { padding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(AppBackgroundBrushV2())
                     .padding(padding)
             ) {
                 if (mediaType == "image") {
@@ -1035,29 +1033,6 @@ private fun LibraryContent(
                         // 4 个 header 提到 Column 顶部（不参与 pinch 缩放）。瓦片网格放
                         // graphicsLayer Box，scale 跟 pinchVisualScale，origin 跟手指焦点。
                         Column(modifier = Modifier.fillMaxSize()) {
-                            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-                                LibraryHeaderV2(
-                                    loading = loading,
-                                    viewMode = viewMode,
-                                    galleryMode = true,
-                                    onViewModeSelected = { viewMode = it },
-                                    onMenu = { scope.launch { drawerState.open() } },
-                                    onRefresh = { load() }
-                                )
-                            }
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                SearchAndFilterPanelV2(
-                                    search = search,
-                                    onSearchChange = { search = it },
-                                    filters = mediaFilters,
-                                    selectedValue = mediaType,
-                                    onSelected = { mediaType = it },
-                                    statusFilters = statusFilters,
-                                    selectedStatusValue = statusFilter,
-                                    onStatusSelected = { statusFilter = it },
-                                    onOpenFilters = { filterSheetOpen = true }
-                                )
-                            }
                             if (error != null) {
                                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                                     ErrorPanelV2(
@@ -1186,15 +1161,10 @@ private fun LibraryContent(
                         }
                     }
                 } else {
-                // HE OP — hero + queue 只在「没有任何 filter + 有正在看的」时出现，
-                // 避免和筛选模式语义冲突
-                val viewingItems = allItems.filter { it.viewStatus == "viewing" }
-                val showHero = mediaType.isBlank() && statusFilter.isBlank() &&
-                    search.isBlank() && sourceFilter == "all" && viewingItems.isNotEmpty()
-                val queueItems = (viewingItems.drop(1) + allItems.filter { it.favorite && it.viewStatus != "viewing" })
-                    .distinctBy { it.id }
-                    .take(8)
-
+                val spotlight = if (!favorites && mediaType.isEmpty() && statusFilter.isEmpty() &&
+                    search.isBlank() && sourceFilter == "all") {
+                    visibleItems.firstOrNull { it.viewStatus == "viewing" } ?: visibleItems.firstOrNull()
+                } else null
                 val isDragged by listState.interactionSource.collectIsDraggedAsState()
                 val focusManager = LocalFocusManager.current
                 val keyboardController = LocalSoftwareKeyboardController.current
@@ -1220,44 +1190,8 @@ private fun LibraryContent(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    item(key = "library_header", contentType = "library-header") {
-                        LibraryHeaderV2(
-                            loading = loading,
-                            viewMode = viewMode,
-                            galleryMode = false,
-                            onViewModeSelected = { viewMode = it },
-                            onMenu = { scope.launch { drawerState.open() } },
-                            onRefresh = { load() }
-                        )
-                    }
-                    item(key = "search_and_filter", contentType = "library-search-filter") {
-                        SearchAndFilterPanelV2(
-                            search = search,
-                            onSearchChange = { search = it },
-                            filters = mediaFilters,
-                            selectedValue = mediaType,
-                            onSelected = { mediaType = it },
-                            statusFilters = statusFilters,
-                            selectedStatusValue = statusFilter,
-                            onStatusSelected = { statusFilter = it },
-                            onOpenFilters = { filterSheetOpen = true },
-                            onSearchFocused = {
-                                scope.launch {
-                                    listState.animateScrollToItem(index = 1)
-                                }
-                            }
-                        )
-                    }
-                    if (showHero) item(key = "hero_section", contentType = "library-hero-section") {
-                        val current = viewingItems.first()
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            HeroFeature(serverUrl, token, current,
-                                onContinue = { restart -> openItem(context, current, serverUrl, token, restart, visibleItems) },
-                                onToggleStar = { runQuickAction(current, "favorite") })
-                            if (queueItems.isNotEmpty()) QueueRow(serverUrl, token, queueItems) { clicked ->
-                                openItem(context, clicked, serverUrl, token, false, visibleItems)
-                            }
-                        }
+                    if (spotlight != null) item(key = "spotlight") {
+                        ShelfSpotlight(spotlight, serverUrl, token) { onOpenDetail(spotlight.id) }
                     }
                     if (error != null) item(key = "error_panel") {
                         ErrorPanelV2(error = error, loading = loading || pagingState.appending,
@@ -1266,7 +1200,7 @@ private fun LibraryContent(
                     if (loading) item(key = "loading_line") { LoadingLineV2() }
                     if (!loading && error == null && visibleItems.isEmpty()) {
                         item(key = "library-empty", contentType = "library-empty") {
-                            EmptyStateV2(
+                            ShelfEmpty(favorites = favorites, filtered = search.isNotEmpty() || mediaType.isNotEmpty() || statusFilter.isNotEmpty() || sourceFilter != "all",
                                 onResetFilters = {
                                     mediaType = ""
                                     statusFilter = ""
@@ -1283,9 +1217,9 @@ private fun LibraryContent(
                             androidx.compose.material3.Text(if (title == "全部") "全部作品" else title,
                                 fontWeight = FontWeight.Bold, style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
                             Spacer(Modifier.weight(1f))
-                            val count = if (sourceFilter == "all" && statusFilter.isBlank()) pagingState.totalCount else null
+                            val count = pagingState.totalCount
                             if (count != null) androidx.compose.material3.Text("$count 部",
-                                color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft)
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     items(mediaRows, key = { row -> "${viewMode.name.lowercase()}-${row.first().id}" },
@@ -1294,18 +1228,9 @@ private fun LibraryContent(
                             row.forEach { item ->
                                 androidx.compose.runtime.key(item.id) {
                                     Box(Modifier.weight(1f)) {
-                                        val open: (Boolean) -> Unit = { restart ->
-                                            openItem(context, item, serverUrl, token, restart, visibleItems)
-                                        }
-                                        val action: (String) -> Unit = { runQuickAction(item, it) }
-                                        when (viewMode) {
-                                            LibraryViewMode.Large -> MediaCardV2(serverUrl, token, item, swipeController, open, action)
-                                            LibraryViewMode.Grid -> MediaGridTileV2(serverUrl = serverUrl, token = token,
-                                                item = item, controller = swipeController, modifier = Modifier.fillMaxWidth(),
-                                                onOpen = { open(false) }, onQuickAction = action)
-                                            LibraryViewMode.Detail -> MediaDetailRowV2(serverUrl = serverUrl, token = token,
-                                                item = item, controller = swipeController, onOpen = open, onQuickAction = action)
-                                        }
+                                        ShelfTile(item, serverUrl, token, viewMode, swipeController,
+                                            onOpen = { onOpenDetail(item.id) },
+                                            onAction = { runQuickAction(item, it) })
                                     }
                                 }
                             }

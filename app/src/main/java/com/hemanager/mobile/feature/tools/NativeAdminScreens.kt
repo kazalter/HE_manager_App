@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.CancellationException
@@ -80,8 +79,8 @@ internal fun NativeUsersScreen(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(HeColors.PanelGradient)
-                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                        .background(ToolPalette.panel)
+                        .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 11.dp)
                 ) {
                     Row(
@@ -91,12 +90,12 @@ internal fun NativeUsersScreen(
                         Icon(
                             imageVector = Icons.Filled.Group,
                             contentDescription = null,
-                            tint = HeColors.Yellow,
+                            tint = ToolPalette.accent,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = "共 ${users.size} 个账户",
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontFamily = GeistMono,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -108,8 +107,8 @@ internal fun NativeUsersScreen(
                     onClick = { edit(null) },
                     enabled = !state.busy,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeColors.Yellow,
-                        contentColor = HeColors.OnYellow
+                        containerColor = ToolPalette.accent,
+                        contentColor = ToolPalette.onAccent
                     ),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -124,7 +123,7 @@ internal fun NativeUsersScreen(
                         Icon(
                             imageVector = Icons.Filled.PersonAdd,
                             contentDescription = null,
-                            tint = HeColors.OnYellow,
+                            tint = ToolPalette.onAccent,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
@@ -153,24 +152,24 @@ internal fun NativeUsersScreen(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(RoundedCornerShape(13.dp))
-                            .background(if (isAdmin) HeColors.Yellow.copy(alpha = 0.16f) else HeColors.OpSurface)
-                            .border(1.dp, if (isAdmin) HeColors.Yellow.copy(alpha = 0.45f) else HeColors.HairlineMid, RoundedCornerShape(13.dp)),
+                            .background(if (isAdmin) ToolPalette.accent.copy(alpha = 0.16f) else ToolPalette.inset)
+                            .border(1.dp, if (isAdmin) ToolPalette.accent.copy(alpha = 0.45f) else ToolPalette.border, RoundedCornerShape(13.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isAdmin) {
                             Icon(
                                 imageVector = Icons.Filled.AdminPanelSettings,
                                 contentDescription = null,
-                                tint = HeColors.Yellow,
+                                tint = ToolPalette.accent,
                                 modifier = Modifier.size(24.dp)
                             )
                         } else {
                             Text(
                                 text = uname.take(1).uppercase(),
-                                fontFamily = Oxanium,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
-                                color = HeColors.OpWhite
+                                color = ToolPalette.text
                             )
                         }
                     }
@@ -186,13 +185,13 @@ internal fun NativeUsersScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isAdmin) HeColors.Yellow.copy(alpha = 0.15f) else HeColors.Void.copy(alpha = 0.5f))
-                                    .border(1.dp, if (isAdmin) HeColors.Yellow.copy(alpha = 0.4f) else HeColors.HairlineMid, RoundedCornerShape(6.dp))
+                                    .background(if (isAdmin) ToolPalette.accent.copy(alpha = 0.15f) else ToolPalette.inset.copy(alpha = 0.5f))
+                                    .border(1.dp, if (isAdmin) ToolPalette.accent.copy(alpha = 0.4f) else ToolPalette.border, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = if (isAdmin) "管理员" else "普通用户",
-                                    color = if (isAdmin) HeColors.Yellow else HeColors.OpWhiteSoft,
+                                    color = if (isAdmin) ToolPalette.accent else ToolPalette.secondaryText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -202,7 +201,7 @@ internal fun NativeUsersScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (isActive) Color(0xFF10281B) else Color(0xFF281013))
-                                    .border(1.dp, if (isActive) HeColors.Online.copy(alpha = 0.4f) else HeColors.OpDanger.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                    .border(1.dp, if (isActive) ToolPalette.green.copy(alpha = 0.4f) else ToolPalette.error.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Row(
@@ -213,11 +212,11 @@ internal fun NativeUsersScreen(
                                         Modifier
                                             .size(5.dp)
                                             .clip(CircleShape)
-                                            .background(if (isActive) HeColors.Online else HeColors.OpDanger)
+                                            .background(if (isActive) ToolPalette.green else ToolPalette.error)
                                     )
                                     Text(
                                         text = if (isActive) "已启用" else "已停用",
-                                        color = if (isActive) HeColors.Online else HeColors.OpDanger,
+                                        color = if (isActive) ToolPalette.green else ToolPalette.error,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -228,13 +227,13 @@ internal fun NativeUsersScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(HeColors.Cyan.copy(alpha = 0.15f))
-                                        .border(1.dp, HeColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                                        .background(ToolPalette.teal.copy(alpha = 0.15f))
+                                        .border(1.dp, ToolPalette.teal.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "当前账号",
-                                        color = HeColors.Cyan,
+                                        color = ToolPalette.teal,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -249,12 +248,12 @@ internal fun NativeUsersScreen(
                             Icon(
                                 imageVector = Icons.Filled.Schedule,
                                 contentDescription = null,
-                                tint = HeColors.OpWhiteMuted,
+                                tint = ToolPalette.secondaryText,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = "创建时间 ${u.text("created_at")}",
-                                color = HeColors.OpWhiteSoft,
+                                color = ToolPalette.secondaryText,
                                 fontFamily = GeistMono,
                                 fontSize = 11.5.sp
                             )
@@ -270,8 +269,8 @@ internal fun NativeUsersScreen(
                         onClick = { edit(u) },
                         enabled = !state.busy,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
@@ -282,7 +281,7 @@ internal fun NativeUsersScreen(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
-                                tint = HeColors.OpWhiteSoft
+                                tint = ToolPalette.secondaryText
                             )
                             Text("编辑账号", fontWeight = FontWeight.SemiBold)
                         }
@@ -298,8 +297,8 @@ internal fun NativeUsersScreen(
                             },
                             enabled = !state.busy,
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpDanger),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.OpDanger.copy(alpha = 0.4f))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.error),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.error.copy(alpha = 0.4f))
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +308,7 @@ internal fun NativeUsersScreen(
                                     imageVector = Icons.Filled.DeleteOutline,
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp),
-                                    tint = HeColors.OpDanger
+                                    tint = ToolPalette.error
                                 )
                                 Text(
                                     text = "删除用户",
@@ -334,17 +333,17 @@ internal fun NativeUsersScreen(
                 }
             },
             shape = dialogShape,
-            containerColor = HeColors.PanelLight,
-            modifier = Modifier.border(1.dp, HeColors.HairlineRim, dialogShape),
+            containerColor = ToolPalette.inset,
+            modifier = Modifier.border(1.dp, ToolPalette.outline, dialogShape),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(HeColors.Yellow))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.accent))
                     Text(
                         text = if (editing == null) "添加用户" else "编辑账号",
-                        color = HeColors.OpWhite,
+                        color = ToolPalette.text,
                         fontFamily = NotoSansSC,
                         fontWeight = FontWeight.Bold
                     )
@@ -368,8 +367,8 @@ internal fun NativeUsersScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(HeColors.Void.copy(alpha = 0.4f))
-                            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp))
+                            .background(ToolPalette.inset.copy(alpha = 0.4f))
+                            .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -379,13 +378,13 @@ internal fun NativeUsersScreen(
                             onCheckedChange = { admin = it },
                             enabled = !state.busy && editing?.optInt("id") != me,
                             colors = CheckboxDefaults.colors(
-                                checkedColor = HeColors.Yellow,
-                                checkmarkColor = HeColors.OnYellow
+                                checkedColor = ToolPalette.accent,
+                                checkmarkColor = ToolPalette.onAccent
                             )
                         )
                         Column {
-                            Text("管理员", color = HeColors.OpWhite, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("具有系统完全管理权限", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp)
+                            Text("管理员", color = ToolPalette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("具有系统完全管理权限", color = ToolPalette.secondaryText, fontSize = 11.5.sp)
                         }
                     }
 
@@ -394,8 +393,8 @@ internal fun NativeUsersScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(HeColors.Void.copy(alpha = 0.4f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.4f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -405,13 +404,13 @@ internal fun NativeUsersScreen(
                                 onCheckedChange = { active = it },
                                 enabled = !state.busy && editing?.optInt("id") != me,
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = HeColors.Yellow,
-                                    checkmarkColor = HeColors.OnYellow
+                                    checkedColor = ToolPalette.accent,
+                                    checkmarkColor = ToolPalette.onAccent
                                 )
                             )
                             Column {
-                                Text("启用账号", color = HeColors.OpWhite, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text("允许此账号登录系统", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp)
+                                Text("启用账号", color = ToolPalette.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("允许此账号登录系统", color = ToolPalette.secondaryText, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -420,7 +419,7 @@ internal fun NativeUsersScreen(
                         Text(state.error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                     }
                     if (state.busy) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = HeColors.Yellow, trackColor = HeColors.OpSurface)
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = ToolPalette.accent, trackColor = ToolPalette.inset)
                     }
                 }
             },
@@ -439,7 +438,7 @@ internal fun NativeUsersScreen(
                         }
                     },
                     enabled = !state.busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = HeColors.Yellow, contentColor = HeColors.OnYellow),
+                    colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("保存", fontWeight = FontWeight.Bold)
@@ -453,7 +452,7 @@ internal fun NativeUsersScreen(
                     },
                     enabled = !state.busy
                 ) {
-                    Text("取消", color = HeColors.OpWhiteSoft)
+                    Text("取消", color = ToolPalette.secondaryText)
                 }
             }
         )
@@ -505,7 +504,7 @@ internal fun NativeServerScreen(
             NativeSection("媒体目录") {
                 Text(
                     text = "填写服务器上的目录路径。添加或更新配置后会开始扫描。",
-                    color = HeColors.OpWhiteSoft,
+                    color = ToolPalette.secondaryText,
                     fontSize = 13.5.sp,
                     lineHeight = 18.sp
                 )
@@ -514,8 +513,8 @@ internal fun NativeServerScreen(
                     onClick = { add = !add },
                     enabled = !state.busy,
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (add) HeColors.OpWhiteSoft else HeColors.Yellow),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (add) HeColors.HairlineMid else HeColors.Yellow.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (add) ToolPalette.secondaryText else ToolPalette.accent),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (add) ToolPalette.border else ToolPalette.accent.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -536,8 +535,8 @@ internal fun NativeServerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(HeColors.Void.copy(alpha = 0.4f))
-                            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                            .background(ToolPalette.inset.copy(alpha = 0.4f))
+                            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                             .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -553,14 +552,14 @@ internal fun NativeServerScreen(
                             },
                             enabled = !state.busy && path.isNotBlank(),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.Cyan),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.Cyan.copy(alpha = 0.4f))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.teal),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.teal.copy(alpha = 0.4f))
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(15.dp), tint = HeColors.Cyan)
+                                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(15.dp), tint = ToolPalette.teal)
                                 Text("查找服务器目录", fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -572,14 +571,14 @@ internal fun NativeServerScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(HeColors.PanelLight)
-                                            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(8.dp))
+                                            .background(ToolPalette.inset)
+                                            .border(1.dp, ToolPalette.border, RoundedCornerShape(8.dp))
                                             .clickable { path = m; matches = emptyList() }
                                             .padding(horizontal = 10.dp, vertical = 8.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Icon(Icons.Filled.Folder, contentDescription = null, tint = HeColors.Yellow, modifier = Modifier.size(14.dp))
-                                            Text(m, color = HeColors.OpWhite, fontFamily = GeistMono, fontSize = 12.sp)
+                                            Icon(Icons.Filled.Folder, contentDescription = null, tint = ToolPalette.accent, modifier = Modifier.size(14.dp))
+                                            Text(m, color = ToolPalette.text, fontFamily = GeistMono, fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -601,9 +600,9 @@ internal fun NativeServerScreen(
                                 checked = thumbs,
                                 onCheckedChange = { thumbs = it },
                                 enabled = !state.busy,
-                                colors = CheckboxDefaults.colors(checkedColor = HeColors.Yellow, checkmarkColor = HeColors.OnYellow)
+                                colors = CheckboxDefaults.colors(checkedColor = ToolPalette.accent, checkmarkColor = ToolPalette.onAccent)
                             )
-                            Text("生成缩略图", color = HeColors.OpWhite, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                            Text("生成缩略图", color = ToolPalette.text, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                         }
 
                         NativeField("缩略图间隔（1–60）", interval, { interval = it }, enabled = !state.busy)
@@ -624,13 +623,13 @@ internal fun NativeServerScreen(
                             },
                             enabled = !state.busy && path.isNotBlank(),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = HeColors.Yellow, contentColor = HeColors.OnYellow),
+                            colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = HeColors.OnYellow, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = ToolPalette.onAccent, modifier = Modifier.size(17.dp))
                                 Text("保存并扫描", fontWeight = FontWeight.Bold)
                             }
                         }
@@ -647,12 +646,12 @@ internal fun NativeServerScreen(
                     },
                     enabled = !state.busy && folders.none { it.text("status") == "scanning" } && folders.isNotEmpty(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.Yellow),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.Yellow.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.accent),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.accent.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Sync, contentDescription = null, tint = HeColors.Yellow, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Sync, contentDescription = null, tint = ToolPalette.accent, modifier = Modifier.size(16.dp))
                         Text("扫描全部目录", fontWeight = FontWeight.Bold)
                     }
                 }
@@ -669,15 +668,15 @@ internal fun NativeServerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(HeColors.Void.copy(alpha = 0.6f))
-                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(8.dp))
+                        .background(ToolPalette.inset.copy(alpha = 0.6f))
+                        .border(1.dp, ToolPalette.border, RoundedCornerShape(8.dp))
                         .padding(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Folder, contentDescription = null, tint = HeColors.Yellow, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Folder, contentDescription = null, tint = ToolPalette.accent, modifier = Modifier.size(18.dp))
                         Text(
                             text = f.text("path"),
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontFamily = GeistMono,
                             fontSize = 13.sp,
                             maxLines = 2,
@@ -695,20 +694,20 @@ internal fun NativeServerScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(HeColors.Cyan.copy(alpha = 0.12f))
-                                .border(1.dp, HeColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                .background(ToolPalette.teal.copy(alpha = 0.12f))
+                                .border(1.dp, ToolPalette.teal.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 7.dp, vertical = 2.5.dp)
                         ) {
                             Text(
                                 text = scanMode,
-                                color = HeColors.Cyan,
+                                color = ToolPalette.teal,
                                 fontFamily = GeistMono,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
-                        val statusColor = if (isScanning) HeColors.Yellow else HeColors.Online
+                        val statusColor = if (isScanning) ToolPalette.accent else ToolPalette.green
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -730,7 +729,7 @@ internal fun NativeServerScreen(
 
                     Text(
                         text = "上次扫描 ${f.text("last_scanned_at", "尚未扫描")}",
-                        color = HeColors.OpWhiteSoft,
+                        color = ToolPalette.secondaryText,
                         fontFamily = GeistMono,
                         fontSize = 11.5.sp
                     )
@@ -750,8 +749,8 @@ internal fun NativeServerScreen(
                         },
                         enabled = !state.busy,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("编辑目录配置", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -767,10 +766,10 @@ internal fun NativeServerScreen(
                         },
                         enabled = !state.busy && !isScanning,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = HeColors.Yellow, contentColor = HeColors.OnYellow)
+                        colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = HeColors.OnYellow, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = ToolPalette.onAccent, modifier = Modifier.size(14.dp))
                             Text("扫描此目录", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
@@ -783,7 +782,7 @@ internal fun NativeServerScreen(
                             }
                         },
                         enabled = !state.busy && !isScanning,
-                        colors = ButtonDefaults.textButtonColors(contentColor = HeColors.OpDanger),
+                        colors = ButtonDefaults.textButtonColors(contentColor = ToolPalette.error),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text("移除目录", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -796,7 +795,7 @@ internal fun NativeServerScreen(
             NativeSection("外部源代理") {
                 Text(
                     text = "配置抓取外网源（如 ASMR、X/Twitter、WNACG 等）时经过的网络代理节点。",
-                    color = HeColors.OpWhiteSoft,
+                    color = ToolPalette.secondaryText,
                     fontSize = 13.sp,
                     lineHeight = 18.sp
                 )
@@ -810,7 +809,7 @@ internal fun NativeServerScreen(
                     },
                     enabled = !state.busy,
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = HeColors.Yellow, contentColor = HeColors.OnYellow),
+                    colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
@@ -835,8 +834,8 @@ internal fun NativeServerScreen(
                         },
                         enabled = !state.busy,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -844,7 +843,7 @@ internal fun NativeServerScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(vertical = 4.dp)
                         ) {
-                            Icon(Icons.Filled.FindInPage, contentDescription = null, tint = HeColors.Yellow, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.FindInPage, contentDescription = null, tint = ToolPalette.accent, modifier = Modifier.size(20.dp))
                             Text("重新检查缺失文件", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         }
                     }
@@ -858,8 +857,8 @@ internal fun NativeServerScreen(
                         },
                         enabled = !state.busy,
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(
@@ -867,7 +866,7 @@ internal fun NativeServerScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.padding(vertical = 4.dp)
                         ) {
-                            Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = HeColors.Cyan, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = ToolPalette.teal, modifier = Modifier.size(20.dp))
                             Text("补全 ASMR 封面", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                         }
                     }
@@ -949,14 +948,14 @@ internal fun NativeDedupScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HeColors.Void.copy(alpha = 0.5f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.5f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("待处理候选", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp, fontFamily = NotoSansSC)
-                                Text("${s.optInt("pending_pairs")}", color = HeColors.Yellow, fontSize = 22.sp, fontFamily = Oxanium, fontWeight = FontWeight.Bold)
-                                Text("待人工确认", color = HeColors.YellowDim, fontSize = 10.5.sp, fontFamily = GeistMono)
+                                Text("待处理候选", color = ToolPalette.secondaryText, fontSize = 11.5.sp, fontFamily = NotoSansSC)
+                                Text("${s.optInt("pending_pairs")}", color = ToolPalette.accent, fontSize = 22.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)
+                                Text("待人工确认", color = ToolPalette.accent, fontSize = 10.5.sp, fontFamily = GeistMono)
                             }
                         }
 
@@ -964,14 +963,14 @@ internal fun NativeDedupScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HeColors.Void.copy(alpha = 0.5f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.5f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("检查与队列", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp, fontFamily = NotoSansSC)
-                                Text("${s.optInt("checking")} / ${s.optInt("queue_size")}", color = HeColors.Cyan, fontSize = 22.sp, fontFamily = Oxanium, fontWeight = FontWeight.Bold)
-                                Text("后台运行任务", color = HeColors.Cyan.copy(alpha = 0.7f), fontSize = 10.5.sp, fontFamily = GeistMono)
+                                Text("检查与队列", color = ToolPalette.secondaryText, fontSize = 11.5.sp, fontFamily = NotoSansSC)
+                                Text("${s.optInt("checking")} / ${s.optInt("queue_size")}", color = ToolPalette.teal, fontSize = 22.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)
+                                Text("后台运行任务", color = ToolPalette.teal.copy(alpha = 0.7f), fontSize = 10.5.sp, fontFamily = GeistMono)
                             }
                         }
                     }
@@ -984,13 +983,13 @@ internal fun NativeDedupScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HeColors.Void.copy(alpha = 0.5f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.5f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("高置信重复", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp, fontFamily = NotoSansSC)
-                                Text("${s.optInt("strong_duplicate")}", color = Color(0xFFFF5252), fontSize = 22.sp, fontFamily = Oxanium, fontWeight = FontWeight.Bold)
+                                Text("高置信重复", color = ToolPalette.secondaryText, fontSize = 11.5.sp, fontFamily = NotoSansSC)
+                                Text("${s.optInt("strong_duplicate")}", color = Color(0xFFFF5252), fontSize = 22.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)
                                 Text("哈希/文件名高相似", color = Color(0xFFFF8A80), fontSize = 10.5.sp, fontFamily = GeistMono)
                             }
                         }
@@ -999,13 +998,13 @@ internal fun NativeDedupScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HeColors.Void.copy(alpha = 0.5f))
-                                .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.5f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                                 .padding(12.dp)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("中 / 低置信", color = HeColors.OpWhiteMuted, fontSize = 11.5.sp, fontFamily = NotoSansSC)
-                                Text("${s.optInt("suspected_duplicate")} / ${s.optInt("weak_suspected")}", color = Color(0xFFBA68C8), fontSize = 22.sp, fontFamily = Oxanium, fontWeight = FontWeight.Bold)
+                                Text("中 / 低置信", color = ToolPalette.secondaryText, fontSize = 11.5.sp, fontFamily = NotoSansSC)
+                                Text("${s.optInt("suspected_duplicate")} / ${s.optInt("weak_suspected")}", color = Color(0xFFBA68C8), fontSize = 22.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)
                                 Text("潜在相似候选", color = Color(0xFFCE93D8), fontSize = 10.5.sp, fontFamily = GeistMono)
                             }
                         }
@@ -1026,12 +1025,12 @@ internal fun NativeDedupScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(HeColors.Yellow.copy(alpha = 0.12f))
-                            .border(1.dp, HeColors.Yellow.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .background(ToolPalette.accent.copy(alpha = 0.12f))
+                            .border(1.dp, ToolPalette.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("已选择 ${selected.size} 组候选", color = HeColors.Yellow, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                            Text("已选择 ${selected.size} 组候选", color = ToolPalette.accent, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1050,8 +1049,8 @@ internal fun NativeDedupScreen(
                                         },
                                         enabled = !state.busy,
                                         shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text(label, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
@@ -1072,7 +1071,7 @@ internal fun NativeDedupScreen(
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("暂无重复候选", color = HeColors.OpWhiteMuted, fontSize = 14.sp)
+                    Text("暂无重复候选", color = ToolPalette.secondaryText, fontSize = 14.sp)
                 }
             }
         }
@@ -1081,8 +1080,8 @@ internal fun NativeDedupScreen(
             val sim = pair.optInt("similarity")
             val simColor = when {
                 sim >= 90 -> Color(0xFFFF5252)
-                sim >= 70 -> HeColors.Yellow
-                else -> HeColors.Cyan
+                sim >= 70 -> ToolPalette.accent
+                else -> ToolPalette.teal
             }
 
             NativeSection("${pair.optInt("similarity")}% 相似 · ${pair.text("level")} · ${pair.text("status")}") {
@@ -1090,8 +1089,8 @@ internal fun NativeDedupScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(HeColors.Void.copy(alpha = 0.45f))
-                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp))
+                        .background(ToolPalette.inset.copy(alpha = 0.45f))
+                        .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp))
                         .padding(12.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1108,29 +1107,29 @@ internal fun NativeDedupScreen(
                                         .border(1.dp, simColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                                         .padding(horizontal = 8.dp, vertical = 2.5.dp)
                                 ) {
-                                    Text("$sim% 相似", color = simColor, fontFamily = Oxanium, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("$sim% 相似", color = simColor, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(HeColors.PanelLight)
-                                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(6.dp))
+                                        .background(ToolPalette.inset)
+                                        .border(1.dp, ToolPalette.border, RoundedCornerShape(6.dp))
                                         .padding(horizontal = 7.dp, vertical = 2.5.dp)
                                 ) {
-                                    Text(pair.text("level"), color = HeColors.OpWhiteSoft, fontFamily = GeistMono, fontSize = 11.5.sp)
+                                    Text(pair.text("level"), color = ToolPalette.secondaryText, fontFamily = GeistMono, fontSize = 11.5.sp)
                                 }
                             }
 
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (pair.text("status") == "pending") HeColors.Yellow.copy(alpha = 0.12f) else HeColors.Online.copy(alpha = 0.12f))
-                                    .border(1.dp, if (pair.text("status") == "pending") HeColors.Yellow.copy(alpha = 0.35f) else HeColors.Online.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                    .background(if (pair.text("status") == "pending") ToolPalette.accent.copy(alpha = 0.12f) else ToolPalette.green.copy(alpha = 0.12f))
+                                    .border(1.dp, if (pair.text("status") == "pending") ToolPalette.accent.copy(alpha = 0.35f) else ToolPalette.green.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 8.dp, vertical = 2.5.dp)
                             ) {
                                 Text(
                                     text = statusName(pair.text("status")),
-                                    color = if (pair.text("status") == "pending") HeColors.Yellow else HeColors.Online,
+                                    color = if (pair.text("status") == "pending") ToolPalette.accent else ToolPalette.green,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1140,14 +1139,14 @@ internal fun NativeDedupScreen(
                         if (pair.text("reason").isNotBlank()) {
                             Text(
                                 text = pair.text("reason"),
-                                color = HeColors.OpWhiteSoft,
+                                color = ToolPalette.secondaryText,
                                 fontSize = 12.5.sp,
                                 lineHeight = 17.sp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(HeColors.Panel.copy(alpha = 0.4f))
-                                    .border(1.dp, HeColors.HairlineMid.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                    .background(ToolPalette.surface.copy(alpha = 0.4f))
+                                    .border(1.dp, ToolPalette.border.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
@@ -1166,13 +1165,13 @@ internal fun NativeDedupScreen(
                             },
                             enabled = !state.busy,
                             colors = CheckboxDefaults.colors(
-                                checkedColor = HeColors.Yellow,
-                                checkmarkColor = HeColors.OnYellow
+                                checkedColor = ToolPalette.accent,
+                                checkmarkColor = ToolPalette.onAccent
                             )
                         )
                         Text(
                             text = "选择批量处理",
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1182,13 +1181,13 @@ internal fun NativeDedupScreen(
                 listOf("existing" to "原记录", "candidate" to "候选记录").forEach { (key, label) ->
                     pair.optJSONObject(key)?.let { m ->
                         val isExisting = key == "existing"
-                        val badgeColor = if (isExisting) HeColors.Cyan else HeColors.Yellow
+                        val badgeColor = if (isExisting) ToolPalette.teal else ToolPalette.accent
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(HeColors.Void.copy(alpha = 0.35f))
+                                .background(ToolPalette.inset.copy(alpha = 0.35f))
                                 .border(1.dp, badgeColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1208,7 +1207,7 @@ internal fun NativeDedupScreen(
                                 }
                                 Text(
                                     text = m.text("title"),
-                                    color = HeColors.OpWhite,
+                                    color = ToolPalette.text,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.5.sp,
                                     maxLines = 1,
@@ -1222,8 +1221,8 @@ internal fun NativeDedupScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(HeColors.PanelLight.copy(alpha = 0.6f))
-                                    .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(8.dp))
+                                    .background(ToolPalette.inset.copy(alpha = 0.6f))
+                                    .border(1.dp, ToolPalette.border, RoundedCornerShape(8.dp))
                                     .padding(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -1231,7 +1230,7 @@ internal fun NativeDedupScreen(
                                     text = m.text("display_path"),
                                     fontFamily = GeistMono,
                                     fontSize = 11.5.sp,
-                                    color = HeColors.OpWhite,
+                                    color = ToolPalette.text,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1239,7 +1238,7 @@ internal fun NativeDedupScreen(
                                     text = "${m.optLong("file_size")} 字节 · ${m.optInt("width")}×${m.optInt("height")} · ${m.optInt("duration")} 秒 · ${m.optInt("page_count")} 页",
                                     fontFamily = GeistMono,
                                     fontSize = 11.sp,
-                                    color = HeColors.OpWhiteSoft
+                                    color = ToolPalette.secondaryText
                                 )
                             }
 
@@ -1257,8 +1256,8 @@ internal fun NativeDedupScreen(
                                     },
                                     enabled = !state.busy,
                                     shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhite),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.text),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("重新检测此记录", fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -1273,7 +1272,7 @@ internal fun NativeDedupScreen(
                                     },
                                     enabled = !state.busy && !m.optBoolean("is_missing"),
                                     shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = HeColors.OpDanger)
+                                    colors = ButtonDefaults.textButtonColors(contentColor = ToolPalette.error)
                                 ) {
                                     Text("删除磁盘文件", color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 }
@@ -1300,8 +1299,8 @@ internal fun NativeDedupScreen(
                                 },
                                 enabled = !state.busy,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.Cyan),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.Cyan.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.teal),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.teal.copy(alpha = 0.5f)),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("保留原记录", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1316,8 +1315,8 @@ internal fun NativeDedupScreen(
                                 },
                                 enabled = !state.busy,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.Yellow),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.Yellow.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.accent),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.accent.copy(alpha = 0.5f)),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("采用候选路径", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1337,8 +1336,8 @@ internal fun NativeDedupScreen(
                                 },
                                 enabled = !state.busy,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.Online),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.Online.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.green),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.green.copy(alpha = 0.5f)),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("两者不是重复", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -1353,8 +1352,8 @@ internal fun NativeDedupScreen(
                                 },
                                 enabled = !state.busy,
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HeColors.OpWhiteSoft),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, HeColors.HairlineMid),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ToolPalette.secondaryText),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, ToolPalette.border),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("忽略此组", fontWeight = FontWeight.Medium, fontSize = 13.sp)

@@ -43,7 +43,6 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.*
@@ -179,11 +178,11 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                                 Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (connected) HeColors.Online else HeColors.OpWhiteMuted)
+                                    .background(if (connected) ToolPalette.green else ToolPalette.secondaryText)
                             )
                             Text(
                                 text = if (connected) "账号已连接" else "未连接 Pawchive 账号",
-                                color = HeColors.OpWhite,
+                                color = ToolPalette.text,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.5.sp
                             )
@@ -209,7 +208,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                     }
 
                     if (!connected) {
-                        Text("连接账号后可读取和管理喜欢的作者", color = HeColors.OpWhiteSoft, fontSize = 12.5.sp)
+                        Text("连接账号后可读取和管理喜欢的作者", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
                         NativeField("用户名", username, { username = it }, enabled = !state.busy)
                         NativeField("密码", password, { password = it }, secret = true, enabled = !state.busy)
                         Button(
@@ -227,8 +226,8 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             },
                             enabled = !state.busy && username.isNotBlank() && password.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HeColors.Yellow,
-                                contentColor = HeColors.OnYellow
+                                containerColor = ToolPalette.accent,
+                                contentColor = ToolPalette.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -241,10 +240,10 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
             item {
                 NativeSection("查找作者与帖子") {
                     NativeField("作者、关键词或作者网址", search, { search = it }, enabled = !state.busy)
-                    Text("关键词至少 3 个字符；为空时仅展示喜欢的作者。", color = HeColors.OpWhiteSoft, fontSize = 12.sp)
+                    Text("关键词至少 3 个字符；为空时仅展示喜欢的作者。", color = ToolPalette.secondaryText, fontSize = 12.sp)
 
                     TextButton(onClick = { advancedSearch = !advancedSearch }) {
-                        Text(if (advancedSearch) "收起作者筛选" else "按服务和作者 ID 查找", color = HeColors.Yellow, fontWeight = FontWeight.Bold)
+                        Text(if (advancedSearch) "收起作者筛选" else "按服务和作者 ID 查找", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
                     }
 
                     if (advancedSearch) {
@@ -276,8 +275,8 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             },
                             enabled = !state.busy,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HeColors.Yellow,
-                                contentColor = HeColors.OnYellow
+                                containerColor = ToolPalette.accent,
+                                contentColor = ToolPalette.onAccent
                             ),
                             shape = RoundedCornerShape(10.dp)
                         ) {
@@ -295,7 +294,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                                 selected = emptySet()
                                 more = false
                             }) {
-                                Text("返回喜欢的作者", color = HeColors.OpWhiteSoft)
+                                Text("返回喜欢的作者", color = ToolPalette.secondaryText)
                             }
                         }
                     }
@@ -318,7 +317,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             text = if (posts.isEmpty()) "喜欢的作者 · ${favorites.size}" else "搜索结果中的作者 · ${creators.size}",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontFamily = NotoSansSC
                         )
                     }
@@ -326,21 +325,21 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
 
                 items(creators, key = { it.text("service") + ":" + it.text("creator_id") }) { c ->
                     val shape = RoundedCornerShape(16.dp)
-                    Column(Modifier.fillMaxWidth().clip(shape).background(HeColors.PanelGradient)
-                        .border(1.dp, HeColors.HairlineRim, shape).padding(16.dp),
+                    Column(Modifier.fillMaxWidth().clip(shape).background(ToolPalette.panel)
+                        .border(1.dp, ToolPalette.outline, shape).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Surface(color = HeColors.CyanSoft, shape = RoundedCornerShape(14.dp)) {
+                            Surface(color = ToolPalette.teal.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
                                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                                     Text(c.text("creator_name", c.text("creator_id")).take(1).uppercase(),
-                                        color = HeColors.Cyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                        color = ToolPalette.teal, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(c.text("creator_name", c.text("creator_id")), color = HeColors.OpWhite,
+                                Text(c.text("creator_name", c.text("creator_id")), color = ToolPalette.text,
                                     fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text("${c.text("service")} · ${c.text("creator_id")}", color = HeColors.OpWhiteSoft,
+                                Text("${c.text("service")} · ${c.text("creator_id")}", color = ToolPalette.secondaryText,
                                     fontFamily = GeistMono, fontSize = 12.sp, maxLines = 1,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
@@ -397,8 +396,8 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                                 onClick = { download(posts.filter { it.text("post_key") in selected }.map { selection(it) }) },
                                 enabled = !state.busy,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = HeColors.Yellow,
-                                    contentColor = HeColors.OnYellow
+                                    containerColor = ToolPalette.accent,
+                                    contentColor = ToolPalette.onAccent
                                 ),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
@@ -415,8 +414,8 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shape)
-                        .background(HeColors.PanelGradient)
-                        .border(1.dp, HeColors.HairlineRim, shape)
+                        .background(ToolPalette.panel)
+                        .border(1.dp, ToolPalette.outline, shape)
                         .padding(14.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -424,14 +423,14 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             text = post.text("title", "帖子"),
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium,
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontFamily = NotoSansSC,
                             fontSize = 15.sp
                         )
 
                         Text(
                             text = "${post.text("creator_name", post.text("creator_id"))} · ${post.text("published_at")}",
-                            color = HeColors.OpWhiteSoft,
+                            color = ToolPalette.secondaryText,
                             fontSize = 12.sp,
                             fontFamily = GeistMono
                         )
@@ -458,12 +457,12 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                                     },
                                     enabled = !state.busy,
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = HeColors.Yellow,
-                                        checkmarkColor = HeColors.OnYellow
+                                        checkedColor = ToolPalette.accent,
+                                        checkmarkColor = ToolPalette.onAccent
                                     )
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("选择下载", color = HeColors.OpWhite, fontSize = 13.sp)
+                                Text("选择下载", color = ToolPalette.text, fontSize = 13.sp)
                             }
 
                             Row(
@@ -472,7 +471,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             ) {
                                 Text(
                                     text = "附件 ${post.optInt("reported_attachment_count")}",
-                                    color = HeColors.OpWhiteSoft,
+                                    color = ToolPalette.secondaryText,
                                     fontSize = 12.sp,
                                     fontFamily = GeistMono
                                 )
@@ -512,12 +511,12 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(HeColors.PanelGradient)
-                            .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(14.dp))
+                            .background(ToolPalette.panel)
+                            .border(1.dp, ToolPalette.outline, RoundedCornerShape(14.dp))
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("暂无下载任务", color = HeColors.OpWhiteSoft, fontFamily = NotoSansSC)
+                        Text("暂无下载任务", color = ToolPalette.secondaryText, fontFamily = NotoSansSC)
                     }
                 }
             }
@@ -534,14 +533,14 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             },
                             enabled = !state.busy
                         ) {
-                            Text("查看附件状态", color = HeColors.Yellow)
+                            Text("查看附件状态", color = ToolPalette.accent)
                         }
                         (if (expandedJob == j.text("job_id")) jobDetail else j)?.optJSONArray("attachments").objects().forEach { a ->
                             Text(
                                 "${a.text("filename")} · ${statusName(a.text("status"))}${if (a.text("error").isNotBlank()) "\n${a.text("error")}" else ""}",
                                 fontSize = 12.sp,
                                 fontFamily = GeistMono,
-                                color = HeColors.OpWhiteSoft
+                                color = ToolPalette.secondaryText
                             )
                         }
                         if (activeJob(j)) {
@@ -596,10 +595,10 @@ private fun NativePawchivePost(
         item {
             NativeSection(post.text("title", "帖子")) {
                 Text("${post.text("creator_name")} · ${attachments.size} 个可播放附件",
-                    color = HeColors.OpWhiteSoft, fontSize = 13.sp)
+                    color = ToolPalette.secondaryText, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { viewer = 0 }, enabled = attachments.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(containerColor = HeColors.Yellow, contentColor = HeColors.OnYellow),
+                        colors = ButtonDefaults.buttonColors(containerColor = ToolPalette.accent, contentColor = ToolPalette.onAccent),
                         shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
@@ -610,7 +609,7 @@ private fun NativePawchivePost(
                         Text(if (selected.isEmpty()) "下载整篇帖子" else "下载所选 ${selected.size} 项")
                     }
                 }
-                Text("轻点封面进入全屏阅读；勾选附件可批量下载。", color = HeColors.OpWhiteSoft, fontSize = 12.sp)
+                Text("轻点封面进入全屏阅读；勾选附件可批量下载。", color = ToolPalette.secondaryText, fontSize = 12.sp)
             }
         }
 
@@ -620,9 +619,9 @@ private fun NativePawchivePost(
                     val position = attachments.indexOf(a)
                     val shape = RoundedCornerShape(16.dp)
                     val checked = a.text("attachment_key") in selected
-                    Column(Modifier.weight(1f).clip(shape).background(HeColors.Panel)
-                        .border(1.dp, if (checked) HeColors.Yellow else HeColors.HairlineMid, shape)) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(0.78f).background(HeColors.Void)
+                    Column(Modifier.weight(1f).clip(shape).background(ToolPalette.surface)
+                        .border(1.dp, if (checked) ToolPalette.accent else ToolPalette.border, shape)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.78f).background(ToolPalette.inset)
                             .clickable { viewer = position }, contentAlignment = Alignment.Center) {
                             val ref = a.text("preview_ref", a.text("stream_ref"))
                             AsyncImage(
@@ -631,26 +630,26 @@ private fun NativePawchivePost(
                                     .addHeader("Authorization", "Bearer ${state.api.token}").crossfade(true).build(),
                                 contentDescription = if (a.text("media_type") == "video") "播放视频" else "全屏查看",
                                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            Surface(color = HeColors.Ink.copy(alpha = 0.9f), shape = RoundedCornerShape(8.dp),
+                            Surface(color = ToolPalette.page.copy(alpha = 0.9f), shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                                 Text("${position + 1}", Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    color = HeColors.OpWhite, fontFamily = GeistMono, fontSize = 12.sp)
+                                    color = ToolPalette.text, fontFamily = GeistMono, fontSize = 12.sp)
                             }
                             if (a.text("media_type") == "video") {
-                                Surface(color = HeColors.Ink.copy(alpha = 0.8f), shape = CircleShape) {
-                                    Icon(Icons.Default.PlayArrow, null, tint = HeColors.OpWhite, modifier = Modifier.padding(12.dp).size(24.dp))
+                                Surface(color = ToolPalette.page.copy(alpha = 0.8f), shape = CircleShape) {
+                                    Icon(Icons.Default.PlayArrow, null, tint = ToolPalette.text, modifier = Modifier.padding(12.dp).size(24.dp))
                                 }
                             }
                         }
                         Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(a.text("filename"), Modifier.weight(1f), color = HeColors.OpWhite,
+                            Text(a.text("filename"), Modifier.weight(1f), color = ToolPalette.text,
                                 fontSize = 12.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Checkbox(checked = checked,
                                 onCheckedChange = { yes ->
                                     selected = if (yes) selected + a.text("attachment_key") else selected - a.text("attachment_key")
                                 }, enabled = !state.busy,
                                 modifier = Modifier.semantics { contentDescription = "选择下载 ${a.text("filename")}" },
-                                colors = CheckboxDefaults.colors(checkedColor = HeColors.Yellow, checkmarkColor = HeColors.OnYellow))
+                                colors = CheckboxDefaults.colors(checkedColor = ToolPalette.accent, checkmarkColor = ToolPalette.onAccent))
                         }
                     }
                 }
@@ -658,7 +657,7 @@ private fun NativePawchivePost(
             }
         }
         post.optJSONArray("attachments").objects().filter { it.text("availability") != "playable" }.forEach { a ->
-            item { Text("${a.text("filename")} · 暂不支持预览", color = HeColors.OpWhiteSoft, fontSize = 12.sp) }
+            item { Text("${a.text("filename")} · 暂不支持预览", color = ToolPalette.secondaryText, fontSize = 12.sp) }
         }
     }
 

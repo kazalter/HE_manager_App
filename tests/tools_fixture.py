@@ -46,7 +46,13 @@ class H(BaseHTTPRequestHandler):
   if p=='/events':return self.send(EVENTS)
   if p=='/auth/me':return self.send(USERS[0])
   if p=='/auth/status':return self.send(dict(has_users=True))
-  if p in ['/media','/mobile/media']:return self.send(MEDIA[offset:offset+limit],total=len(MEDIA))
+  if p in ['/media','/mobile/media']:
+   items=MEDIA
+   for key in ('media_type','view_status','source_site'):
+    if key in q:items=[m for m in items if m[key]==q[key][0]]
+   if 'favorite' in q:items=[m for m in items if m['favorite']==(q['favorite'][0]=='true')]
+   if 'search' in q:items=[m for m in items if q['search'][0].casefold() in m['title'].casefold()]
+   return self.send(items[offset:offset+limit],total=len(items))
   if p.startswith('/media/') and p.count('/')==2:return self.send(next(m for m in MEDIA if m['id']==int(p.split('/')[-1])))
   if p=='/tags':return self.send(TAGS)
   if p=='/users':return self.send(USERS)

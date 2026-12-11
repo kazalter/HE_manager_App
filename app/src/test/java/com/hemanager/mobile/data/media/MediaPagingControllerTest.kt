@@ -132,6 +132,12 @@ class MediaPagingControllerTest {
     }
 
     @Test
+    fun favoritesAndFiltersRequestServerSidePagination() {
+        assertEquals("/media?limit=24&offset=48&favorite=true&view_status=viewing&source_site=local&is_missing=false&sort=date",
+            ServerMediaPageLoader.buildMediaPath(MediaQuery(favorites = true, status = "viewing", source = "local"), 24, 48))
+    }
+
+    @Test
     fun legacyBodyWithoutTotalHeaderStillAppendsUntilShortPage() = runBlocking {
         val loader = MediaPageLoader { _, _, offset ->
             val ids = if (offset == 0) listOf(1, 2) else listOf(3)

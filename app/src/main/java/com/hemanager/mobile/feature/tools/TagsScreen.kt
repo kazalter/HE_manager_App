@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ApiClient
 import com.hemanager.mobile.ui.op.IconBtn4
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.*
@@ -128,7 +127,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
         actions = {
             if (loading || busy) {
                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.5.dp, color = HeColors.Yellow)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ToolPalette.accent)
                 }
             } else {
                 IconBtn4(
@@ -157,24 +156,24 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 label = { Text("搜索标签或命名空间") },
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = HeColors.OpWhiteSoft) },
+                leadingIcon = { Icon(Icons.Default.Search, null, tint = ToolPalette.secondaryText) },
                 trailingIcon = {
                     if (search.isNotBlank()) {
                         IconButton(onClick = { search = "" }) {
-                            Icon(Icons.Default.Close, "清空搜索", tint = HeColors.OpWhiteSoft)
+                            Icon(Icons.Default.Close, "清空搜索", tint = ToolPalette.secondaryText)
                         }
                     }
                 },
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = HeColors.Yellow,
-                    unfocusedBorderColor = HeColors.HairlineHi,
-                    focusedLabelColor = HeColors.Yellow,
-                    unfocusedLabelColor = HeColors.OpWhiteSoft,
-                    cursorColor = HeColors.Yellow,
-                    focusedTextColor = HeColors.OpWhite,
-                    unfocusedTextColor = HeColors.OpWhite,
-                    focusedContainerColor = HeColors.Void.copy(alpha = 0.5f),
-                    unfocusedContainerColor = HeColors.Void.copy(alpha = 0.35f)
+                    focusedBorderColor = ToolPalette.accent,
+                    unfocusedBorderColor = ToolPalette.border,
+                    focusedLabelColor = ToolPalette.accent,
+                    unfocusedLabelColor = ToolPalette.secondaryText,
+                    cursorColor = ToolPalette.accent,
+                    focusedTextColor = ToolPalette.text,
+                    unfocusedTextColor = ToolPalette.text,
+                    focusedContainerColor = ToolPalette.inset.copy(alpha = 0.5f),
+                    unfocusedContainerColor = ToolPalette.inset.copy(alpha = 0.35f)
                 )
             )
 
@@ -188,10 +187,10 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(HeColors.AudioAccent))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(ToolPalette.accent))
                     Text(
                         text = "共 ${tags.size} 个标签 · 显示 ${visible.size} 个",
-                        color = HeColors.OpWhiteSoft,
+                        color = ToolPalette.secondaryText,
                         fontFamily = GeistMono,
                         fontSize = 12.5.sp
                     )
@@ -203,10 +202,10 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                         enabled = !busy && !loading,
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = HeColors.OpDanger
+                            contentColor = ToolPalette.error
                         ),
                         border = ButtonDefaults.outlinedButtonBorder.copy(
-                            brush = androidx.compose.ui.graphics.SolidColor(HeColors.OpDanger.copy(alpha = 0.5f))
+                            brush = androidx.compose.ui.graphics.SolidColor(ToolPalette.error.copy(alpha = 0.5f))
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(32.dp)
@@ -221,8 +220,8 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.5.dp),
-                    color = HeColors.Yellow,
-                    trackColor = HeColors.OpSurface
+                    color = ToolPalette.accent,
+                    trackColor = ToolPalette.inset
                 )
             }
 
@@ -241,8 +240,8 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(HeColors.PanelGradient)
-                                .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(16.dp))
+                                .background(ToolPalette.panel)
+                                .border(1.dp, ToolPalette.outline, RoundedCornerShape(16.dp))
                                 .padding(32.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -253,12 +252,12 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                 Icon(
                                     imageVector = Icons.Default.Label,
                                     contentDescription = null,
-                                    tint = HeColors.OpWhiteMuted,
+                                    tint = ToolPalette.secondaryText,
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
                                     text = if (search.isBlank()) "还没有标签" else "没有匹配的标签",
-                                    color = HeColors.OpWhiteSoft,
+                                    color = ToolPalette.secondaryText,
                                     fontFamily = NotoSansSC,
                                     fontSize = 14.sp
                                 )
@@ -270,19 +269,19 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                 items(visible, key = { it.id }) { tag ->
                     val shape = RoundedCornerShape(14.dp)
                     val nsAccent = when (tag.namespace) {
-                        "artist" -> HeColors.VideoAccent
-                        "character" -> HeColors.ImageAccent
-                        "parody" -> HeColors.AudioAccent
-                        "source" -> HeColors.MangaAccent
-                        else -> HeColors.OpWhiteSoft
+                        "artist" -> ToolPalette.gold
+                        "character" -> ToolPalette.blue
+                        "parody" -> ToolPalette.accent
+                        "source" -> ToolPalette.green
+                        else -> ToolPalette.secondaryText
                     }
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .background(HeColors.PanelGradient)
-                            .border(1.dp, HeColors.HairlineRim, shape)
+                            .background(ToolPalette.panel)
+                            .border(1.dp, ToolPalette.outline, shape)
                             .padding(14.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -300,7 +299,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                         text = tag.name,
                                         fontWeight = FontWeight.Bold,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = HeColors.OpWhite,
+                                        color = ToolPalette.text,
                                         fontFamily = NotoSansSC,
                                         fontSize = 15.5.sp
                                     )
@@ -326,14 +325,14 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(20.dp))
-                                        .background(HeColors.OpSurface)
+                                        .background(ToolPalette.inset)
                                         .padding(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "${tag.count} 项媒体",
                                         fontFamily = GeistMono,
                                         fontSize = 11.5.sp,
-                                        color = if (tag.count > 0) HeColors.Yellow else HeColors.OpWhiteMuted
+                                        color = if (tag.count > 0) ToolPalette.accent else ToolPalette.secondaryText
                                     )
                                 }
                             }
@@ -348,13 +347,13 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                     onClick = { editing = tag; name = tag.name; namespace = tag.namespace; dialogError = "" },
                                     enabled = !busy
                                 ) {
-                                    Text("编辑", color = HeColors.Yellow, fontWeight = FontWeight.Bold)
+                                    Text("编辑", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
                                 }
                                 TextButton(
                                     onClick = { merging = tag; mergeSearch = ""; mergeTarget = null; dialogError = "" },
                                     enabled = !busy && tags.size > 1
                                 ) {
-                                    Text("合并", color = HeColors.Cyan, fontWeight = FontWeight.Bold)
+                                    Text("合并", color = ToolPalette.teal, fontWeight = FontWeight.Bold)
                                 }
                                 IconButton(
                                     onClick = { deleting = tag; dialogError = "" },
@@ -363,7 +362,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                     Icon(
                                         Icons.Default.DeleteOutline,
                                         contentDescription = "删除标签 ${tag.name}",
-                                        tint = HeColors.OpDanger
+                                        tint = ToolPalette.error
                                     )
                                 }
                             }
@@ -379,15 +378,15 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
         AlertDialog(
             onDismissRequest = { if (!busy) editing = null },
             shape = dialogShape,
-            containerColor = HeColors.PanelLight,
-            modifier = Modifier.border(1.dp, HeColors.HairlineRim, dialogShape),
+            containerColor = ToolPalette.inset,
+            modifier = Modifier.border(1.dp, ToolPalette.outline, dialogShape),
             title = {
-                Text("编辑标签", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
+                Text("编辑标签", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = ToolPalette.text)
             },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     NativeField("标签名称", name, { name = it; dialogError = "" }, enabled = !busy)
-                    Text("命名空间", color = HeColors.OpWhiteSoft, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("命名空间", color = ToolPalette.secondaryText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         (namespaces + if (namespace !in namespaces) mapOf(namespace to namespace) else emptyMap()).forEach { (key, label) ->
                             Row(
@@ -403,20 +402,20 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                     onClick = { namespace = key },
                                     enabled = !busy,
                                     colors = RadioButtonDefaults.colors(
-                                        selectedColor = HeColors.Yellow,
-                                        unselectedColor = HeColors.OpWhiteSoft
+                                        selectedColor = ToolPalette.accent,
+                                        unselectedColor = ToolPalette.secondaryText
                                     )
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     label,
-                                    color = if (namespace == key) HeColors.OpWhite else HeColors.OpWhiteSoft,
+                                    color = if (namespace == key) ToolPalette.text else ToolPalette.secondaryText,
                                     fontWeight = if (namespace == key) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
                         }
                     }
-                    if (dialogError.isNotBlank()) Text(dialogError, color = HeColors.OpDanger, fontSize = 12.5.sp)
+                    if (dialogError.isNotBlank()) Text(dialogError, color = ToolPalette.error, fontSize = 12.5.sp)
                 }
             },
             confirmButton = {
@@ -424,8 +423,8 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                     onClick = { mutate { api.patchJson("/tags/${tag.id}", JSONObject().put("name", name.trim()).put("namespace", namespace), true) } },
                     enabled = !busy && name.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeColors.Yellow,
-                        contentColor = HeColors.OnYellow
+                        containerColor = ToolPalette.accent,
+                        contentColor = ToolPalette.onAccent
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -434,7 +433,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
             },
             dismissButton = {
                 TextButton(onClick = { editing = null }, enabled = !busy) {
-                    Text("取消", color = HeColors.OpWhiteSoft)
+                    Text("取消", color = ToolPalette.secondaryText)
                 }
             }
         )
@@ -445,21 +444,21 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
         AlertDialog(
             onDismissRequest = { if (!busy) merging = null },
             shape = dialogShape,
-            containerColor = HeColors.PanelLight,
-            modifier = Modifier.border(1.dp, HeColors.HairlineRim, dialogShape),
+            containerColor = ToolPalette.inset,
+            modifier = Modifier.border(1.dp, ToolPalette.outline, dialogShape),
             title = {
-                Text("合并「${source.name}」", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
+                Text("合并「${source.name}」", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = ToolPalette.text)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("选择保留的目标标签。原标签的媒体关联会迁移至目标标签。", color = HeColors.OpWhiteSoft, fontSize = 13.sp)
+                    Text("选择保留的目标标签。原标签的媒体关联会迁移至目标标签。", color = ToolPalette.secondaryText, fontSize = 13.sp)
                     NativeField("搜索目标标签", mergeSearch, { mergeSearch = it })
                     LazyColumn(
                         Modifier
                             .heightIn(max = 240.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(HeColors.Void.copy(alpha = 0.4f))
-                            .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(12.dp))
+                            .background(ToolPalette.inset.copy(alpha = 0.4f))
+                            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
                     ) {
                         items(tags.filter { it.id != source.id && it.name.contains(mergeSearch.trim(), true) }, key = { it.id }) { target ->
                             val isSelected = mergeTarget?.id == target.id
@@ -467,7 +466,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(enabled = !busy) { mergeTarget = target }
-                                    .background(if (isSelected) HeColors.YellowSoft else Color.Transparent)
+                                    .background(if (isSelected) ToolPalette.accentSurface else Color.Transparent)
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -477,24 +476,24 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (isSelected) {
-                                        Text("✓", color = HeColors.Yellow, fontWeight = FontWeight.Bold)
+                                        Text("✓", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
                                     }
                                     Text(
                                         target.name,
-                                        color = if (isSelected) HeColors.Yellow else HeColors.OpWhite,
+                                        color = if (isSelected) ToolPalette.accent else ToolPalette.text,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
                                 }
                                 Text(
                                     "${namespaces[target.namespace] ?: target.namespace} · (${target.count})",
-                                    color = HeColors.OpWhiteSoft,
+                                    color = ToolPalette.secondaryText,
                                     fontSize = 11.5.sp,
                                     fontFamily = GeistMono
                                 )
                             }
                         }
                     }
-                    if (dialogError.isNotBlank()) Text(dialogError, color = HeColors.OpDanger, fontSize = 12.sp)
+                    if (dialogError.isNotBlank()) Text(dialogError, color = ToolPalette.error, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -502,8 +501,8 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                     onClick = { confirmMerge = true },
                     enabled = mergeTarget != null && !busy,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeColors.Yellow,
-                        contentColor = HeColors.OnYellow
+                        containerColor = ToolPalette.accent,
+                        contentColor = ToolPalette.onAccent
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -512,7 +511,7 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
             },
             dismissButton = {
                 TextButton(onClick = { merging = null }, enabled = !busy) {
-                    Text("取消", color = HeColors.OpWhiteSoft)
+                    Text("取消", color = ToolPalette.secondaryText)
                 }
             }
         )
@@ -570,13 +569,13 @@ private fun ConfirmTagAction(title: String, message: String, busy: Boolean, erro
     AlertDialog(
         onDismissRequest = { if (!busy) cancel() },
         shape = dialogShape,
-        containerColor = HeColors.PanelLight,
-        modifier = Modifier.border(1.dp, HeColors.HairlineRim, dialogShape),
-        title = { Text(title, fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = HeColors.OpWhite) },
+        containerColor = ToolPalette.inset,
+        modifier = Modifier.border(1.dp, ToolPalette.outline, dialogShape),
+        title = { Text(title, fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = ToolPalette.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(message, color = HeColors.OpWhiteSoft, lineHeight = 20.sp)
-                if (error.isNotBlank()) Text(error, color = HeColors.OpDanger, fontSize = 12.5.sp)
+                Text(message, color = ToolPalette.secondaryText, lineHeight = 20.sp)
+                if (error.isNotBlank()) Text(error, color = ToolPalette.error, fontSize = 12.5.sp)
             }
         },
         confirmButton = {
@@ -584,8 +583,8 @@ private fun ConfirmTagAction(title: String, message: String, busy: Boolean, erro
                 onClick = confirm,
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = HeColors.Yellow,
-                    contentColor = HeColors.OnYellow
+                    containerColor = ToolPalette.accent,
+                    contentColor = ToolPalette.onAccent
                 ),
                 shape = RoundedCornerShape(10.dp)
             ) {
@@ -594,7 +593,7 @@ private fun ConfirmTagAction(title: String, message: String, busy: Boolean, erro
         },
         dismissButton = {
             TextButton(onClick = cancel, enabled = !busy) {
-                Text("取消", color = HeColors.OpWhiteSoft)
+                Text("取消", color = ToolPalette.secondaryText)
             }
         }
     )

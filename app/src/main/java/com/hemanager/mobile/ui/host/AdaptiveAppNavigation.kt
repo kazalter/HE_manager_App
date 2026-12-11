@@ -11,13 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.hemanager.mobile.ui.theme.HeColors
+import com.hemanager.mobile.ui.theme.ArchiveMark
 
 private val destinations = listOf(
     "媒体库" to Icons.Outlined.VideoLibrary,
-    "创作者" to Icons.Outlined.People,
-    "工具" to Icons.Outlined.Widgets,
-    "设置" to Icons.Outlined.Settings,
+    "发现" to Icons.Outlined.Explore,
+    "收藏" to Icons.Outlined.FavoriteBorder,
+    "更多" to Icons.Outlined.MoreHoriz,
 )
 
 @Composable
@@ -33,32 +33,30 @@ internal fun AdaptiveAppNavigation(
         val wide = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
             if (wide) {
-                NavigationRail(containerColor = HeColors.Void) {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.verticalScroll(rememberScrollState()),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
-                        Text("HE", modifier = Modifier.padding(vertical = 18.dp),
-                            color = HeColors.Yellow, fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.headlineSmall)
+                        ArchiveMark(Modifier.padding(vertical = 16.dp).size(38.dp))
                         destinations.forEachIndexed { index, (label, icon) ->
                             NavigationRailItem(selected = tab == index, onClick = { onSelect(index) },
                                 icon = { Icon(icon, null) }, label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = HeColors.OnYellow, indicatorColor = HeColors.Yellow,
-                                    unselectedIconColor = HeColors.OpWhiteSoft))
+                                    selectedIconColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant))
                         }
                     }
                 }
-                VerticalDivider(color = HeColors.Hairline)
+                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             Column(Modifier.weight(1f)) {
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { content() }
-                if (!wide && showBottomBar) NavigationBar(containerColor = HeColors.Void) {
+                if (!wide && showBottomBar) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     destinations.forEachIndexed { index, (label, icon) ->
                         NavigationBarItem(selected = tab == index, onClick = { onSelect(index) },
                             icon = { Icon(icon, null) }, label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = HeColors.OnYellow, indicatorColor = HeColors.Yellow,
-                                selectedTextColor = HeColors.OpWhite, unselectedIconColor = HeColors.OpWhiteSoft))
+                                selectedIconColor = MaterialTheme.colorScheme.primary, indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant))
                     }
                 }
             }

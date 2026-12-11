@@ -36,6 +36,9 @@ data class MediaQuery(
     val mediaType: String = "",
     val search: String = "",
     val sort: String = "date",
+    val favorites: Boolean = false,
+    val status: String = "",
+    val source: String = "",
 ) {
     fun normalized(): MediaQuery = copy(
         mediaType = mediaType.trim(),
@@ -285,9 +288,14 @@ class ServerMediaPageLoader(
                 add("offset=${encode(offset.toString())}")
                 if (query.mediaType.isNotBlank()) add("media_type=${encode(query.mediaType)}")
                 if (query.search.isNotBlank()) add("search=${encode(query.search)}")
+                if (query.favorites) add("favorite=true")
+                if (query.status.isNotBlank()) add("view_status=${encode(query.status)}")
+                if (query.source.isNotBlank()) add("source_site=${encode(query.source)}")
+                if (query.favorites || query.status.isNotBlank() || query.source.isNotBlank()) add("is_missing=false")
                 add("sort=${encode(query.sort.ifBlank { "date" })}")
             }
-            return "/mobile/media?${parameters.joinToString("&")}"
+            val endpoint = if (query.favorites || query.status.isNotBlank() || query.source.isNotBlank()) "/media" else "/mobile/media"
+            return "$endpoint?${parameters.joinToString("&")}"
         }
 
         internal fun parseTotalCount(header: String?): Int? {

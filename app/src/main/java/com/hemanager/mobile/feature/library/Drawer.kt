@@ -29,11 +29,11 @@ internal fun AppDrawerV2(
     onOpenCreators: () -> Unit,
     onLogout: () -> Unit
 ) {
-    ModalDrawerSheet(modifier = Modifier.width(320.dp), drawerContainerColor = HeColors.Ink) {
+    ModalDrawerSheet(modifier = Modifier.width(320.dp), drawerContainerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("媒体库", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
-            Text(serverHostV2(serverUrl), color = HeColors.OpWhiteSoft)
+            Text(serverHostV2(serverUrl), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             filters.forEach { filter ->
                 val active = selectedValue == filter.value
@@ -66,7 +66,7 @@ internal fun AppDrawerV2(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "正在刷新" else "刷新媒体库") }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onLogout) { Text("退出登录", color = HeColors.OpDanger) }
+                TextButton(onClick = onLogout) { Text("退出登录", color = MaterialTheme.colorScheme.error) }
             }
         }
     }

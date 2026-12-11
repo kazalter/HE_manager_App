@@ -45,7 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
 import com.hemanager.mobile.ui.host.HostUiController
 import com.hemanager.mobile.ui.host.LocalHostUiController
-import com.hemanager.mobile.ui.theme.HeColorScheme
+import com.hemanager.mobile.ui.theme.ArchiveTheme
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -70,8 +70,6 @@ class MainActivity : ComponentActivity(), HostUiController {
             .build()
     }
 
-    // 颜色统一在 ui.theme.HeColors / HeColorScheme 中维护
-    private val scheme = HeColorScheme
 
     /** 是否当前在「创作者」全屏页面上。CreatorsScreen 通过 HostUiController 控制。 */
     @Volatile
@@ -104,8 +102,8 @@ class MainActivity : ComponentActivity(), HostUiController {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = android.graphics.Color.rgb(8, 9, 12)
-        window.navigationBarColor = android.graphics.Color.rgb(8, 9, 12)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
 
         // 刘海/挖孔屏：永远不让内容延伸进 cutout 区域。各 OEM 默认值不统一（状态栏隐藏后内容
         // 可能滑到挖孔下面），显式钉死成 NEVER，挖孔区会保留一条背景色窄边而不是覆盖 UI。
@@ -125,7 +123,14 @@ class MainActivity : ComponentActivity(), HostUiController {
                 LocalCoverImageLoader provides coverImageLoader,
                 LocalHostUiController provides this,
             ) {
-                MaterialTheme(colorScheme = scheme) {
+                ArchiveTheme {
+                    val light = !androidx.compose.foundation.isSystemInDarkTheme()
+                    androidx.compose.runtime.SideEffect {
+                        WindowInsetsControllerCompat(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = light
+                            isAppearanceLightNavigationBars = light
+                        }
+                    }
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
@@ -411,52 +416,57 @@ class MainActivity : ComponentActivity(), HostUiController {
             )
         } else {
             var tab by androidx.compose.runtime.saveable.rememberSaveable(serverUrl, token) { mutableStateOf(0) }
-            var toolDetail by remember { mutableStateOf(false) }
-            var libraryEdgeEnabled by remember { mutableStateOf(false) }
-            var previousTab by remember { mutableStateOf(0) }
-            val libraryLifecycle = rememberRetainedScreenLifecycle(tab == 0)
-            val logout = {
-                prefs.clearToken()
-                token = ""
-                tab = 0
-            }
-            // The library stays mounted under secondary screens so filters, scroll and
-            // the native gallery survive trips into import and management tools.
-            LaunchedEffect(tab) {
-                if (tab != 0 && previousTab == 0) {
-                    libraryEdgeEnabled = edgeDrawerGestureEnabled
-                    edgeDrawerGestureEnabled = false
-                } else if (tab == 0 && previousTab != 0) edgeDrawerGestureEnabled = libraryEdgeEnabled
-                previousTab = tab
-                if (tab != 1) setCreatorsScreenActive(false)
-            }
-            AdaptiveAppNavigation(
-                tab = tab,
-                onSelect = { tab = it },
-                showBottomBar = tab != 2 || !toolDetail,
-            ) {
-                Box(if (tab == 0) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
-                    CompositionLocalProvider(LocalLifecycleOwner provides libraryLifecycle) {
-                        LibraryScreenV2(
-                            serverUrl = serverUrl,
-                            token = token,
-                            onOpenCreators = { tab = 1 },
-                            onOpenSettings = { tab = 3 },
-                            onLogout = logout,
-                        )
-                    }
+            val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            var moreRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            var discoverRoute by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            val logout = { prefs.clearToken(); token = "" }
+            val accountState = com.hemanager.mobile.feature.tools.rememberNativeActions(serverUrl, token, logout)
+            var account by remember(serverUrl, token) { mutableStateOf<org.json.JSONObject?>(null) }
+            val refreshAccount = { accountState.run { account = accountState.api.get("/auth/me") } }
+            LaunchedEffect(accountState) { refreshAccount() }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val pagers = remember(serverUrl, token) { List(2) {
+                com.hemanager.mobile.data.media.MediaPagingController(scope,
+                    com.hemanager.mobile.data.media.ServerMediaPageLoader(serverUrl, token))
+            } }
+            androidx.compose.runtime.DisposableEffect(pagers) { onDispose { pagers.forEach { it.close() } } }
+            var work by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+            val browse = tab == 0 || tab == 2
+            val route = if (tab == 1) discoverRoute else moreRoute
+            androidx.activity.compose.BackHandler(tab != 0 || work != 0) {
+                when {
+                    browse && work != 0 -> work = 0
+                    !browse && route.isNotEmpty() -> if (tab == 1) discoverRoute = "" else moreRoute = ""
+                    else -> tab = 0
                 }
-                if (tab != 0) Surface(Modifier.fillMaxSize(), color = HeColors.Ink) {
-                    when (tab) {
-                        1 -> CreatorsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout)
-                        2 -> ToolsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout, onDetailChanged = { toolDetail = it })
-                        3 -> SettingsScreen(serverUrl, serverHistory, onBack = { tab = 0 }, onSwitchServer = { nextServer ->
-                            prefs.serverUrl = nextServer
-                            prefs.clearToken()
-                            serverUrl = nextServer
-                            token = ""
-                            tab = 0
-                        }, onLogout = logout)
+            }
+            AdaptiveAppNavigation(tab = tab, onSelect = { next ->
+                if (next != tab) work = 0
+                tab = next
+            }, showBottomBar = if (browse) work == 0 else route.isEmpty()) {
+                saved.SaveableStateProvider(tab) {
+                    if (browse) {
+                        val favorites = tab == 2
+                        val pager = pagers[if (favorites) 1 else 0]
+                        val shelfState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                        if (work == 0) shelfState.SaveableStateProvider("shelf") { LibraryScreenV2(serverUrl, token,
+                            onOpenCreators = { moreRoute = "creators"; tab = 3 },
+                            onOpenSettings = { moreRoute = "settings"; tab = 3 },
+                            onLogout = logout, favorites = favorites, pagingController = pager,
+                            onOpenDetail = { work = it }, onChanged = { pagers[if (favorites) 0 else 1].refresh() }) }
+                        if (work != 0) {
+                            com.hemanager.mobile.feature.library.WorkDetail(serverUrl, token, work,
+                                pager.state.value.items, onBack = { work = 0 }, onChanged = { pagers.forEach { it.refresh() } }, onLogout = logout)
+                        }
+                    } else {
+                        ToolsScreen(serverUrl, token, discover = tab == 1, destination = route,
+                            onOpen = { if (tab == 1) discoverRoute = it else moreRoute = it },
+                            account = account, accountError = accountState.error, retry = refreshAccount,
+                            onLogout = logout, preferences = { back ->
+                                SettingsScreen(serverUrl, serverHistory, onBack = back, onSwitchServer = { next ->
+                                    prefs.serverUrl = next; prefs.clearToken(); serverUrl = next; token = ""
+                                }, onLogout = logout)
+                            })
                     }
                 }
             }

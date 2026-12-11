@@ -18,27 +18,119 @@ class NativeFlowsTest {
     private val context=instrumentation.targetContext
     private val device=UiDevice.getInstance(instrumentation)
     @Before fun openQa() {
-        check(context.packageName=="com.hemanager.mobile.qa") {"Use tests/qa-package.gradle; never run mutations on the real app"}
+        check(context.packageName in setOf("com.hemanager.mobile.qa","com.hemanager.mobile.uitest")) {"Use tests/qa-package.gradle; never run mutations on the real app"}
         context.getSharedPreferences("he_manager",0).edit().putString("server_url","http://127.0.0.1:18010").putString("token","qa-token").commit()
         instrumentation.startActivitySync(Intent().setClassName(context.packageName,"com.hemanager.mobile.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         instrumentation.waitForIdleSync()
         device.waitForIdle(1500)
-        check(device.wait(Until.hasObject(By.text("工具")),15000)) {"Library navigation did not load"}
-        tap("工具")
-        check(device.wait(Until.hasObject(By.text("发现与工具")),10000)) {"Tools did not open"}
+        check(device.wait(Until.hasObject(By.text("更多")),15000)) {"Library navigation did not load"}
+        tap("更多")
+        check(device.wait(Until.hasObject(By.text("我的媒体库")),10000)) {"Tools did not open"}
+    }
+    @Test fun libraryFavoriteJourney() {
+        tap("媒体库")
+        tap("QA media 02")
+        assertNotNull(element("作品详情"))
+        if (device.hasObject(By.text("已收藏"))) tap("已收藏")
+        tap("收藏")
+        assertNotNull(element("已收藏"))
+        tap("返回")
+        tap("收藏")
+        assertNotNull(element("QA media 02"))
+        tap("QA media 02")
+        tap("已收藏")
+        tap("返回")
+        assertNotNull(element("还没有收藏"))
+        tap("发现")
+        assertNotNull(element("收藏来源"))
+        device.waitForIdle()
+        device.takeScreenshot(java.io.File(context.filesDir, "discover.png"))
+        tap("更多")
+        assertNotNull(element("我的媒体库"))
+        device.waitForIdle()
+        device.takeScreenshot(java.io.File(context.filesDir, "account.png"))
+        tap("媒体库")
+        assertNotNull(element("全部作品"))
+        device.waitForIdle()
+        device.takeScreenshot(java.io.File(context.filesDir, "shelf.png"))
+    }
+    @Test fun wideDirectoryJourney() {
+        lateinit var activity: android.app.Activity
+        instrumentation.runOnMainSync {
+            activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first()
+        }
+        val previous = activity.requestedOrientation
+        try {
+            instrumentation.runOnMainSync { activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            device.waitForIdle()
+            val deadline = System.currentTimeMillis() + 6000
+            while (device.displayWidth < device.displayHeight && System.currentTimeMillis() < deadline) Thread.sleep(100)
+            assertTrue(device.displayWidth > device.displayHeight)
+            tap("统计看板")
+            val stat = element("媒体总数")
+            assertTrue("Directory should remain next to the detail pane",
+                device.findObjects(By.text("统计看板")).any { it.visibleCenter.x < stat.visibleCenter.x && it.visibleCenter.x < device.displayWidth / 2 })
+            device.waitForIdle()
+            device.takeScreenshot(java.io.File(context.filesDir, "wide-directory.png"))
+        } finally {
+            instrumentation.runOnMainSync { activity.requestedOrientation = previous }
+        }
+    }
+    @Test fun signInKeyboardJourney() {
+        context.getSharedPreferences("he_manager",0).edit().remove("token").commit()
+        val activity = instrumentation.startActivitySync(Intent().setClassName(context.packageName,"com.hemanager.mobile.MainActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        tap("连接服务器")
+        for ((label, value) in listOf("账号" to "qa-fixture", "密码" to "fake-password")) {
+            val field = element(label)
+            val editor = if (field.className == "android.widget.EditText") field else field.parent
+            editor.click()
+            var imeHeight = 0
+            val deadline = System.currentTimeMillis() + 5000
+            while (imeHeight == 0 && System.currentTimeMillis() < deadline) {
+                instrumentation.runOnMainSync {
+                    imeHeight = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+                }
+                Thread.sleep(100)
+            }
+            assertTrue("IME did not open for $label", imeHeight > 0)
+            editor.text = value
+            device.pressBack()
+        }
     }
     private fun element(label: String): UiObject2 {
-        val visible=device.findObject(By.text(label)) ?: device.findObject(By.desc(label))
-        if(visible!=null && visible.visibleBounds.height()>0) return visible
+        fun visible(): UiObject2? = try {
+            (device.findObject(By.text(label)) ?: device.findObject(By.desc(label)))?.takeIf { it.visibleBounds.height() > 0 }
+        } catch (_: StaleObjectException) { null }
+        visible()?.let { return it }
         // API responses may create a dialog after Compose has already become idle.
         device.wait(Until.hasObject(By.text(label)),2500)
-        for(direction in listOf(false,true)) repeat(14) {
-            val found=device.findObject(By.text(label)) ?: device.findObject(By.desc(label))
-            if(found!=null&&found.visibleBounds.height()>0) return found
-            val x=device.displayWidth/2;val low=device.displayHeight*4/5;val high=device.displayHeight/4
-            device.swipe(x,if(direction) high else low,x,if(direction) low else high,80)
-            android.os.SystemClock.sleep(500) // Let native list motion settle before using accessibility bounds.
-            device.waitForIdle(1500)
+        visible()?.let { return it }
+        // Scroll within the list at a controlled speed so partially visible rows can be tapped.
+        val area = device.findObjects(By.pkg(context.packageName).scrollable(true)).maxByOrNull {
+            it.visibleBounds.height() * it.visibleBounds.width()
+        }
+        if (area != null) {
+            for (direction in listOf(Direction.DOWN, Direction.UP)) {
+                for (step in 0 until 30) {
+                    visible()?.let { return it }
+                    val moved = try { area.scroll(direction, .6f, 650) } catch (_: StaleObjectException) { false }
+                    visible()?.let { return it }
+                    if (!moved) break
+                }
+            }
+        }
+        // Recycled Compose lists can replace the accessibility node while a scroll is in flight.
+        for (down in listOf(true, false)) repeat(18) {
+            visible()?.let { return it }
+            val x = device.displayWidth / 2
+            val upper = device.displayHeight / 4
+            val lower = device.displayHeight * 3 / 4
+            device.swipe(x, if (down) lower else upper, x, if (down) upper else lower, 65)
+            device.waitForIdle(1000)
+            visible()?.let { return it }
         }
         device.dumpWindowHierarchy(java.io.File(context.filesDir,"qa-hierarchy.xml"))
         error("UI missing: $label")
@@ -53,7 +145,14 @@ class NativeFlowsTest {
         val editor=if(labelNode.className=="android.widget.EditText") labelNode else labelNode.parent
         check(editor.className=="android.widget.EditText") {"Not an editor: $label"}
         editor.text=value;device.waitForIdle(500)
-        if(device.findObject(By.pkg("com.sohu.inputmethod.sogou"))!=null) device.pressBack()
+        var keyboardVisible = false
+        instrumentation.runOnMainSync {
+            val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).firstOrNull()
+            keyboardVisible = activity?.let { androidx.core.view.ViewCompat.getRootWindowInsets(it.window.decorView)
+                ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) } == true
+        }
+        if (keyboardVisible) device.pressBack()
     }
     private fun events(): JSONArray = JSONArray(URL("http://127.0.0.1:18010/events").readText())
     private fun expect(path: String,predicate: (org.json.JSONObject)->Boolean={true}) {
@@ -87,7 +186,7 @@ class NativeFlowsTest {
         expect("/external/proxy") {it.optString("proxy")=="http://qa-proxy.invalid:8080"}
     }
     @Test fun recommendationUsesNativeResult() {
-        tap("漫画推荐");field("偏好、题材、画风或剧情","QA preference");tap("生成推荐")
+        tap("发现");tap("漫画推荐");field("偏好、题材、画风或剧情","QA preference");tap("生成推荐")
         expect("/recommend/manga") {it.optString("query")=="QA preference"}
         assertNotNull(element("QA preference matched"))
     }
@@ -98,7 +197,7 @@ class NativeFlowsTest {
         expect("/external/wnacg/downloads") {it.optJSONArray("item_ids")!!.length()>0&&it.optString("download_root_path")=="/qa/downloads"}
     }
     @Test fun pawchiveNativeImagesAndDownloadPreview() {
-        tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+        tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
         assertNotNull(element("1 / 2"))
         check(device.wait(Until.hasObject(By.desc("image1.png")),10000))
         check(device.wait(Until.gone(By.desc("正在加载图片")),10000))
@@ -151,7 +250,7 @@ class NativeFlowsTest {
     @Test fun pawchiveReaderRetriesFailedImage() {
         URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=true").readText()
         try {
-            tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+            tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
             assertNotNull(element("图片加载失败"))
             URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText()
             tap("重试加载")
@@ -163,7 +262,7 @@ class NativeFlowsTest {
         } finally { URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText() }
     }
     @Test fun pawchiveReaderLandscapeAndLargeText() {
-        tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
+        tap("发现");tap("Pawchive");tap("浏览帖子");tap("打开附件");tap("开始阅读")
         val font=device.executeShellCommand("settings get system font_scale").trim()
         val density=device.executeShellCommand("wm density").substringAfter("Override density: ", "").trim().toIntOrNull()
         try {

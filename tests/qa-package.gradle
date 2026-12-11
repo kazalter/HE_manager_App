@@ -1,7 +1,7 @@
 allprojects {
   pluginManager.withPlugin('com.android.application') {
     androidComponents.finalizeDsl { extension ->
-      extension.defaultConfig.applicationId = 'com.hemanager.mobile.qa'
+      extension.defaultConfig.applicationId = project.hasProperty('isolatedUiTest') ? 'com.hemanager.mobile.uitest' : 'com.hemanager.mobile.qa'
     }
   }
 }

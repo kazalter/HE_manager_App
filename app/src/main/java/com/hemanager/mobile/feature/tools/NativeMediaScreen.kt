@@ -29,7 +29,6 @@ import coil.request.ImageRequest
 import com.hemanager.mobile.MediaItem
 import com.hemanager.mobile.feature.library.openItem
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import org.json.JSONObject
@@ -37,7 +36,7 @@ import org.json.JSONObject
 @Composable
 internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Unit) {
     val type = item.text("media_type")
-    val typeAccent = HeColors.mediaAccent(type)
+    val typeAccent = ToolPalette.mediaAccent(type)
     val shape = RoundedCornerShape(14.dp)
     val isMissing = item.optBoolean("is_missing")
     val isFav = item.optBoolean("favorite")
@@ -47,8 +46,8 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, if (isMissing) HeColors.OpDanger.copy(alpha = 0.5f) else HeColors.HairlineMid, shape)
+            .background(ToolPalette.panel)
+            .border(1.dp, if (isMissing) ToolPalette.error.copy(alpha = 0.5f) else ToolPalette.border, shape)
             .clickable(onClick = onClick)
             .padding(12.dp)
     ) {
@@ -63,8 +62,8 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                 modifier = Modifier
                     .size(74.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(HeColors.Void)
-                    .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(10.dp)),
+                    .background(ToolPalette.inset)
+                    .border(1.dp, ToolPalette.border, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (cover.isNotBlank()) {
@@ -101,7 +100,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                 Text(
                     text = item.text("title", "未命名"),
                     style = MaterialTheme.typography.titleSmall,
-                    color = HeColors.OpWhite,
+                    color = ToolPalette.text,
                     fontFamily = NotoSansSC,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.5.sp,
@@ -118,8 +117,8 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(HeColors.mediaChipBg(type))
-                            .border(1.dp, HeColors.mediaChipBorder(type), RoundedCornerShape(4.dp))
+                            .background(typeAccent.copy(alpha = .12f))
+                            .border(1.dp, typeAccent.copy(alpha = .35f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
@@ -138,13 +137,13 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(HeColors.Yellow.copy(alpha = 0.12f))
+                                .background(ToolPalette.accent.copy(alpha = 0.12f))
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = null,
-                                tint = HeColors.Yellow,
+                                tint = ToolPalette.accent,
                                 modifier = Modifier.size(11.dp)
                             )
                             Text(
@@ -152,7 +151,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                                 fontFamily = GeistMono,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp,
-                                color = HeColors.Yellow
+                                color = ToolPalette.accent
                             )
                         }
                     }
@@ -162,7 +161,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(HeColors.StarAccent.copy(alpha = 0.15f))
+                                .background(ToolPalette.rose.copy(alpha = 0.15f))
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -170,7 +169,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                                 fontFamily = NotoSansSC,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp,
-                                color = HeColors.StarAccent
+                                color = ToolPalette.rose
                             )
                         }
                     }
@@ -180,7 +179,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(HeColors.OpDanger.copy(alpha = 0.18f))
+                                .background(ToolPalette.error.copy(alpha = 0.18f))
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -188,7 +187,7 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                                 fontFamily = NotoSansSC,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.5.sp,
-                                color = HeColors.OpDanger
+                                color = ToolPalette.error
                             )
                         }
                     }
@@ -264,8 +263,8 @@ internal fun NativeMediaScreen(
                         onClick = { applied = search.trim(); tag = tagDraft.trim(); page = 0 },
                         enabled = !state.busy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = HeColors.Yellow,
-                            contentColor = HeColors.OnYellow
+                            containerColor = ToolPalette.accent,
+                            contentColor = ToolPalette.onAccent
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -275,7 +274,7 @@ internal fun NativeMediaScreen(
                     TextButton(onClick = { advanced = !advanced }) {
                         Text(
                             if (advanced) "收起高级筛选" else "展开高级筛选",
-                            color = HeColors.Yellow,
+                            color = ToolPalette.accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -331,12 +330,12 @@ internal fun NativeMediaScreen(
                         checked = grid,
                         onCheckedChange = { grid = it },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = HeColors.Yellow,
-                            checkmarkColor = HeColors.OnYellow
+                            checkedColor = ToolPalette.accent,
+                            checkmarkColor = ToolPalette.onAccent
                         )
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("双列布局", color = HeColors.OpWhite, fontSize = 13.5.sp)
+                    Text("双列布局", color = ToolPalette.text, fontSize = 13.5.sp)
                 }
             }
         }
@@ -346,7 +345,7 @@ internal fun NativeMediaScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(HeColors.Void.copy(alpha = 0.4f))
+                    .background(ToolPalette.inset.copy(alpha = 0.4f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -355,10 +354,10 @@ internal fun NativeMediaScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(HeColors.Yellow))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(ToolPalette.accent))
                     Text(
                         text = "共 $total 个媒体",
-                        color = HeColors.OpWhite,
+                        color = ToolPalette.text,
                         fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp
@@ -366,8 +365,8 @@ internal fun NativeMediaScreen(
                 }
                 Text(
                     text = "PAGE ${page + 1} / ${maxOf(1, (total + 23) / 24)}",
-                    fontFamily = Oxanium,
-                    color = HeColors.OpWhiteSoft,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                    color = ToolPalette.secondaryText,
                     fontSize = 11.5.sp
                 )
             }
@@ -396,8 +395,8 @@ internal fun NativeMediaScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(HeColors.PanelGradient)
-                        .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(16.dp))
+                        .background(ToolPalette.panel)
+                        .border(1.dp, ToolPalette.outline, RoundedCornerShape(16.dp))
                         .padding(32.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -408,10 +407,10 @@ internal fun NativeMediaScreen(
                         Icon(
                             imageVector = Icons.Default.SearchOff,
                             contentDescription = null,
-                            tint = HeColors.OpWhiteMuted,
+                            tint = ToolPalette.secondaryText,
                             modifier = Modifier.size(36.dp)
                         )
-                        Text("暂无符合条件的媒体", color = HeColors.OpWhiteSoft, fontFamily = NotoSansSC)
+                        Text("暂无符合条件的媒体", color = ToolPalette.secondaryText, fontFamily = NotoSansSC)
                     }
                 }
             }
@@ -433,8 +432,8 @@ internal fun NativePagination(page: Int, total: Int, size: Int, enabled: Boolean
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(14.dp))
+            .background(ToolPalette.panel)
+            .border(1.dp, ToolPalette.outline, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -444,11 +443,11 @@ internal fun NativePagination(page: Int, total: Int, size: Int, enabled: Boolean
             enabled = hasPrev,
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = HeColors.OpWhite,
-                disabledContentColor = HeColors.OpWhiteFaint
+                contentColor = ToolPalette.text,
+                disabledContentColor = ToolPalette.secondaryText
             ),
             border = ButtonDefaults.outlinedButtonBorder.copy(
-                brush = androidx.compose.ui.graphics.SolidColor(if (hasPrev) HeColors.HairlineHi else HeColors.Hairline)
+                brush = androidx.compose.ui.graphics.SolidColor(if (hasPrev) ToolPalette.border else ToolPalette.border)
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
         ) {
@@ -458,14 +457,14 @@ internal fun NativePagination(page: Int, total: Int, size: Int, enabled: Boolean
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .background(HeColors.OpSurface)
+                .background(ToolPalette.inset)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
             Text(
                 text = "${page + 1} / $maxPage",
-                fontFamily = Oxanium,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,
-                color = HeColors.Yellow,
+                color = ToolPalette.accent,
                 fontSize = 13.sp
             )
         }
@@ -475,11 +474,11 @@ internal fun NativePagination(page: Int, total: Int, size: Int, enabled: Boolean
             enabled = hasNext,
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = HeColors.OpWhite,
-                disabledContentColor = HeColors.OpWhiteFaint
+                contentColor = ToolPalette.text,
+                disabledContentColor = ToolPalette.secondaryText
             ),
             border = ButtonDefaults.outlinedButtonBorder.copy(
-                brush = androidx.compose.ui.graphics.SolidColor(if (hasNext) HeColors.HairlineHi else HeColors.Hairline)
+                brush = androidx.compose.ui.graphics.SolidColor(if (hasNext) ToolPalette.border else ToolPalette.border)
             ),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
         ) {
@@ -529,8 +528,8 @@ internal fun NativeMediaDetail(server: String, token: String, id: Int, onBack: (
                         onClick = { openItem(context, MediaItem.fromJson(m), server, token) },
                         enabled = !state.busy && !m.optBoolean("is_missing"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = HeColors.Yellow,
-                            contentColor = HeColors.OnYellow
+                            containerColor = ToolPalette.accent,
+                            contentColor = ToolPalette.onAccent
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -549,7 +548,7 @@ internal fun NativeMediaDetail(server: String, token: String, id: Int, onBack: (
                         Icon(
                             imageVector = if (m.optBoolean("favorite")) Icons.Default.Star else Icons.Default.StarBorder,
                             contentDescription = null,
-                            tint = if (m.optBoolean("favorite")) HeColors.StarAccent else HeColors.OpWhiteSoft
+                            tint = if (m.optBoolean("favorite")) ToolPalette.rose else ToolPalette.secondaryText
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(if (m.optBoolean("favorite")) "取消收藏" else "收藏")
@@ -603,8 +602,8 @@ internal fun NativeMediaDetail(server: String, token: String, id: Int, onBack: (
                         },
                         enabled = !state.busy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = HeColors.Yellow,
-                            contentColor = HeColors.OnYellow
+                            containerColor = ToolPalette.accent,
+                            contentColor = ToolPalette.onAccent
                         ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -625,19 +624,19 @@ internal fun NativeMediaDetail(server: String, token: String, id: Int, onBack: (
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(HeColors.OpSurface)
-                                        .border(1.dp, HeColors.HairlineMid, RoundedCornerShape(8.dp))
+                                        .background(ToolPalette.inset)
+                                        .border(1.dp, ToolPalette.border, RoundedCornerShape(8.dp))
                                         .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(t.text("name"), color = HeColors.OpWhite, fontSize = 13.sp)
+                                        Text(t.text("name"), color = ToolPalette.text, fontSize = 13.sp)
                                         Icon(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = "移除",
-                                            tint = HeColors.OpWhiteSoft,
+                                            tint = ToolPalette.secondaryText,
                                             modifier = Modifier
                                                 .size(14.dp)
                                                 .clickable(enabled = !state.busy) {
@@ -672,7 +671,7 @@ internal fun NativeMediaDetail(server: String, token: String, id: Int, onBack: (
                 NativeSection("维护") {
                     Text(
                         text = m.text("absolute_path", m.text("relative_path")),
-                        color = HeColors.OpWhiteSoft,
+                        color = ToolPalette.secondaryText,
                         fontFamily = GeistMono,
                         fontSize = 12.sp,
                         lineHeight = 16.sp

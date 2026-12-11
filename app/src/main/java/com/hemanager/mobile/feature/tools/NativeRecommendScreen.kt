@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import kotlinx.coroutines.CancellationException
@@ -106,7 +105,7 @@ internal fun NativeRecommendScreen(
         // AI Status Indicator Box
         item {
             val isAiConfigured = ai?.optBoolean("deepseek_configured") == true
-            val statusAccent = if (isAiConfigured) HeColors.MangaAccent else HeColors.Yellow
+            val statusAccent = if (isAiConfigured) ToolPalette.green else ToolPalette.accent
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -132,7 +131,7 @@ internal fun NativeRecommendScreen(
                         )
                         Text(
                             text = if (isAiConfigured) "AI 推荐已配置 (DeepSeek)" else "使用本地规则推荐",
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.5.sp
                         )
@@ -140,7 +139,7 @@ internal fun NativeRecommendScreen(
 
                     Text(
                         text = if (isAiConfigured) "ONLINE" else "LOCAL",
-                        fontFamily = Oxanium,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         letterSpacing = 1.sp,
@@ -176,8 +175,8 @@ internal fun NativeRecommendScreen(
                     },
                     enabled = !state.busy && queryText.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeColors.Yellow,
-                        contentColor = HeColors.OnYellow
+                        containerColor = ToolPalette.accent,
+                        contentColor = ToolPalette.onAccent
                     ),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -195,17 +194,17 @@ internal fun NativeRecommendScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(HeColors.Void.copy(alpha = 0.5f))
+                        .background(ToolPalette.inset.copy(alpha = 0.5f))
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(HeColors.MangaAccent))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.green))
                         Text(
                             text = "候选 ${r.optInt("candidate_count")} 个 · ${if (r.optBoolean("ai_enabled")) "AI 推荐" else "本地推荐"}",
                             fontFamily = GeistMono,
-                            color = HeColors.OpWhite,
+                            color = ToolPalette.text,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -215,7 +214,7 @@ internal fun NativeRecommendScreen(
 
             if (r.text("message").isNotBlank()) {
                 item {
-                    Text(r.text("message"), color = HeColors.OpWhiteSoft, fontSize = 13.sp, lineHeight = 18.sp)
+                    Text(r.text("message"), color = ToolPalette.secondaryText, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
 
@@ -226,8 +225,8 @@ internal fun NativeRecommendScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(HeColors.PanelGradient)
-                            .border(1.dp, HeColors.HairlineRim, RoundedCornerShape(16.dp))
+                            .background(ToolPalette.panel)
+                            .border(1.dp, ToolPalette.outline, RoundedCornerShape(16.dp))
                             .padding(12.dp)
                     ) {
                         NativeMediaRow(m, state.api) { detail = m.optInt("id") }
@@ -238,20 +237,20 @@ internal fun NativeRecommendScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(HeColors.Void.copy(alpha = 0.45f))
-                                    .border(1.dp, HeColors.MangaAccent.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                    .background(ToolPalette.inset.copy(alpha = 0.45f))
+                                    .border(1.dp, ToolPalette.green.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(
                                         Icons.Default.AutoAwesome,
                                         contentDescription = null,
-                                        tint = HeColors.MangaAccent,
+                                        tint = ToolPalette.green,
                                         modifier = Modifier.size(16.dp).padding(top = 2.dp)
                                     )
                                     Text(
                                         text = recommendation.text("reason"),
-                                        color = HeColors.OpWhite,
+                                        color = ToolPalette.text,
                                         style = MaterialTheme.typography.bodySmall,
                                         lineHeight = 18.sp
                                     )
@@ -270,12 +269,12 @@ internal fun NativeRecommendScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(HeColors.Yellow.copy(alpha = 0.12f))
+                                            .background(ToolPalette.accent.copy(alpha = 0.12f))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = tags.optString(i),
-                                            color = HeColors.Yellow,
+                                            color = ToolPalette.accent,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -297,7 +296,7 @@ internal fun NativeRecommendScreen(
                     TextButton(onClick = { settings = !settings }) {
                         Text(
                             if (settings) "收起推荐设置" else "推荐设置与分析任务",
-                            color = HeColors.Yellow,
+                            color = ToolPalette.accent,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -312,7 +311,7 @@ internal fun NativeRecommendScreen(
                         NativeField("API Key（留空保留）", apiKey, { apiKey = it }, secret = true, enabled = !state.busy)
                         Text(
                             text = if (ai?.optBoolean("key_saved") == true) "服务器已保存密钥" else if (ai?.optBoolean("env_key_present") == true) "使用服务器环境密钥" else "未配置密钥",
-                            color = HeColors.OpWhiteSoft,
+                            color = ToolPalette.secondaryText,
                             fontSize = 12.5.sp
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +342,7 @@ internal fun NativeRecommendScreen(
                                 },
                                 enabled = !state.busy
                             ) {
-                                Text("清除已保存密钥", color = HeColors.OpWhiteSoft)
+                                Text("清除已保存密钥", color = ToolPalette.secondaryText)
                             }
                         }
                     }
@@ -357,7 +356,7 @@ internal fun NativeRecommendScreen(
                             Text(
                                 "漫画 ${stats?.optInt("total_manga") ?: 0} · 已分析 ${stats?.optInt("profiled") ?: 0} · 待补 ${stats?.optInt("missing") ?: 0} · 过期 ${stats?.optInt("stale") ?: 0}",
                                 fontFamily = GeistMono,
-                                color = HeColors.OpWhiteSoft,
+                                color = ToolPalette.secondaryText,
                                 fontSize = 12.5.sp
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

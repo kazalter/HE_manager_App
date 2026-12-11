@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hemanager.mobile.ui.op.IconBtn4
 import com.hemanager.mobile.ui.theme.GeistMono
-import com.hemanager.mobile.ui.theme.HeColors
 import com.hemanager.mobile.ui.theme.NotoSansSC
 import com.hemanager.mobile.ui.theme.Oxanium
 import androidx.lifecycle.Lifecycle
@@ -148,10 +147,10 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         actions = {
             if (state.busy) {
                 Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.5.dp, color = HeColors.Yellow)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ToolPalette.accent)
                 }
             } else {
-                IconBtn4(icon = Icons.Default.Refresh, contentDescription = "刷新", onClick = refresh)
+                IconButton(onClick = refresh) { Icon(Icons.Default.Refresh, "刷新", tint = ToolPalette.accent) }
             }
         }
     ) { padding ->
@@ -163,8 +162,8 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
             if (state.busy) item {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth().height(2.5.dp),
-                    color = HeColors.Yellow,
-                    trackColor = HeColors.OpSurface
+                    color = ToolPalette.accent,
+                    trackColor = ToolPalette.inset
                 )
             }
             if (state.error.isNotBlank()) item { ToolError(state.error, refresh) }
@@ -173,18 +172,18 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(HeColors.Cyan.copy(alpha = 0.12f))
-                        .border(1.dp, HeColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .background(ToolPalette.teal.copy(alpha = 0.12f))
+                        .border(1.dp, ToolPalette.teal.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(HeColors.Cyan))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.teal))
                         Text(
                             text = state.message,
-                            color = HeColors.Cyan,
+                            color = ToolPalette.teal,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
@@ -199,14 +198,14 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         AlertDialog(
             onDismissRequest = { state.confirmation = null },
             shape = dialogShape,
-            containerColor = HeColors.PanelLight,
+            containerColor = ToolPalette.inset,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(HeColors.Yellow))
-                    Text("确认操作", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = HeColors.OpWhite)
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.accent))
+                    Text("确认操作", fontFamily = NotoSansSC, fontWeight = FontWeight.Bold, color = ToolPalette.text)
                 }
             },
-            text = { Text(message, color = HeColors.OpWhiteSoft, lineHeight = 20.sp) },
+            text = { Text(message, color = ToolPalette.secondaryText, lineHeight = 20.sp) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -214,8 +213,8 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                         state.run(lockBack = true, block = action)
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HeColors.Yellow,
-                        contentColor = HeColors.OnYellow
+                        containerColor = ToolPalette.accent,
+                        contentColor = ToolPalette.onAccent
                     ),
                     shape = RoundedCornerShape(10.dp)
                 ) {
@@ -224,10 +223,10 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
             },
             dismissButton = {
                 TextButton(onClick = { state.confirmation = null }) {
-                    Text("取消", color = HeColors.OpWhiteSoft)
+                    Text("取消", color = ToolPalette.secondaryText)
                 }
             },
-            modifier = Modifier.border(1.dp, HeColors.HairlineRim, dialogShape)
+            modifier = Modifier.border(1.dp, ToolPalette.outline, dialogShape)
         )
     }
 }
@@ -242,8 +241,8 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         modifier = modifier
             .fillMaxWidth()
             .clip(sectionShape)
-            .background(HeColors.PanelGradient)
-            .border(1.dp, HeColors.HairlineRim, sectionShape)
+            .background(ToolPalette.panel)
+            .border(1.dp, ToolPalette.outline, sectionShape)
             .padding(16.dp)
     ) {
         Column(
@@ -259,13 +258,13 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                         .width(3.5.dp)
                         .height(14.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(HeColors.Yellow)
+                        .background(ToolPalette.accent)
                 )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = HeColors.OpWhite,
+                    color = ToolPalette.text,
                     fontFamily = NotoSansSC
                 )
             }
@@ -292,19 +291,19 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         maxLines = if (multiline) 5 else 1,
         shape = RoundedCornerShape(12.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = HeColors.Yellow,
-            unfocusedBorderColor = HeColors.HairlineHi,
-            focusedLabelColor = HeColors.Yellow,
-            unfocusedLabelColor = HeColors.OpWhiteSoft,
-            cursorColor = HeColors.Yellow,
-            focusedTextColor = HeColors.OpWhite,
-            unfocusedTextColor = HeColors.OpWhite,
-            focusedContainerColor = HeColors.Void.copy(alpha = 0.5f),
-            unfocusedContainerColor = HeColors.Void.copy(alpha = 0.35f),
-            disabledContainerColor = HeColors.Void.copy(alpha = 0.15f),
-            disabledBorderColor = HeColors.Hairline,
-            disabledTextColor = HeColors.OpWhiteFaint,
-            disabledLabelColor = HeColors.OpWhiteFaint
+            focusedBorderColor = ToolPalette.accent,
+            unfocusedBorderColor = ToolPalette.border,
+            focusedLabelColor = ToolPalette.accent,
+            unfocusedLabelColor = ToolPalette.secondaryText,
+            cursorColor = ToolPalette.accent,
+            focusedTextColor = ToolPalette.text,
+            unfocusedTextColor = ToolPalette.text,
+            focusedContainerColor = ToolPalette.inset.copy(alpha = 0.5f),
+            unfocusedContainerColor = ToolPalette.inset.copy(alpha = 0.35f),
+            disabledContainerColor = ToolPalette.inset.copy(alpha = 0.15f),
+            disabledBorderColor = ToolPalette.border,
+            disabledTextColor = ToolPalette.secondaryText,
+            disabledLabelColor = ToolPalette.secondaryText
         ),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None
     )
@@ -322,7 +321,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = HeColors.OpWhiteSoft,
+            color = ToolPalette.secondaryText,
             fontFamily = NotoSansSC,
             fontWeight = FontWeight.SemiBold
         )
@@ -334,9 +333,9 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                 val selected = value == key
                 val chipShape = RoundedCornerShape(10.dp)
                 val bgMod = if (selected) {
-                    Modifier.background(HeColors.Yellow).border(1.dp, HeColors.Yellow, chipShape)
+                    Modifier.background(ToolPalette.accent).border(1.dp, ToolPalette.accent, chipShape)
                 } else {
-                    Modifier.background(HeColors.PanelLight.copy(alpha = 0.8f)).border(1.dp, HeColors.HairlineMid, chipShape)
+                    Modifier.background(ToolPalette.inset.copy(alpha = 0.8f)).border(1.dp, ToolPalette.border, chipShape)
                 }
                 Box(
                     modifier = Modifier
@@ -350,11 +349,11 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (selected) {
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(HeColors.OnYellow))
+                            Box(Modifier.size(5.dp).clip(CircleShape).background(ToolPalette.onAccent))
                         }
                         Text(
                             text = title,
-                            color = if (selected) HeColors.OnYellow else HeColors.OpWhiteSoft,
+                            color = if (selected) ToolPalette.onAccent else ToolPalette.secondaryText,
                             fontWeight = if (selected) FontWeight.Black else FontWeight.Medium,
                             fontSize = 13.sp
                         )
@@ -371,9 +370,9 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
     val isActive = activeJob(job)
     val isError = status in setOf("failed", "error", "cancelled", "canceled")
     val accent = when {
-        isActive -> HeColors.Yellow
-        isError -> HeColors.OpDanger
-        else -> HeColors.Online
+        isActive -> ToolPalette.accent
+        isError -> ToolPalette.error
+        else -> ToolPalette.green
     }
 
     NativeSection("任务状态 · ${statusName(status)}") {
@@ -390,7 +389,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
             Text(
                 text = job.text("message").ifBlank { job.text("step") },
                 style = MaterialTheme.typography.bodyMedium,
-                color = HeColors.OpWhite,
+                color = ToolPalette.text,
                 fontFamily = GeistMono
             )
         }
@@ -407,11 +406,11 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                         text = "$done / $total · 失败 ${job.optInt("failed", job.optInt("failed_posts"))}",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = GeistMono,
-                        color = HeColors.OpWhiteSoft
+                        color = ToolPalette.secondaryText
                     )
                     Text(
                         text = "${(done * 100 / total).coerceIn(0, 100)}%",
-                        fontFamily = Oxanium,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
                         fontWeight = FontWeight.Bold,
                         color = accent
                     )
@@ -420,7 +419,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                     progress = { (done.toFloat() / total).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                     color = accent,
-                    trackColor = HeColors.OpSurface
+                    trackColor = ToolPalette.inset
                 )
             }
         }
@@ -431,7 +430,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                     text = job.text(it),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = GeistMono,
-                    color = if (it == "error") HeColors.OpDanger else HeColors.OpWhiteSoft
+                    color = if (it == "error") ToolPalette.error else ToolPalette.secondaryText
                 )
             }
         }
@@ -441,7 +440,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
             for (i in 0 until minOf(errors.length(), 5)) {
                 Text(
                     text = errors.opt(i).toString(),
-                    color = HeColors.OpDanger,
+                    color = ToolPalette.error,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = GeistMono
                 )
