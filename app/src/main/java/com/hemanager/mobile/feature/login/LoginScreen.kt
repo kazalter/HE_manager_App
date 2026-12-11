@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,12 +48,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,6 +98,7 @@ fun LoginScreen(
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 700
     val pageVerticalPadding = if (compact) 22.dp else 34.dp
@@ -100,6 +107,7 @@ fun LoginScreen(
     val fieldGap = if (compact) 12.dp else 18.dp
     val ctaGap = if (compact) 16.dp else 22.dp
     val bottomGap = if (compact) 18.dp else 28.dp
+    val serverFocus = remember { FocusRequester() }
     val userFocus = remember { FocusRequester() }
     val passFocus = remember { FocusRequester() }
 
@@ -154,6 +162,8 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = pageVerticalPadding)
                 .widthIn(max = 560.dp),
@@ -200,7 +210,11 @@ fun LoginScreen(
                 onValueChange = { server = it },
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Next,
-                onImeAction = { userFocus.requestFocus() },
+                onImeAction = {
+                    userFocus.requestFocus()
+                    keyboardController?.show()
+                },
+                focusRequester = serverFocus,
             )
             Spacer(Modifier.height(fieldGap))
             ServerHistoryPanel(
@@ -217,7 +231,10 @@ fun LoginScreen(
                 value = username,
                 onValueChange = { username = it },
                 imeAction = ImeAction.Next,
-                onImeAction = { passFocus.requestFocus() },
+                onImeAction = {
+                    passFocus.requestFocus()
+                    keyboardController?.show()
+                },
                 focusRequester = userFocus,
             )
             Spacer(Modifier.height(fieldGap))
@@ -242,7 +259,7 @@ fun LoginScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
-                            .clip(CutCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(HeColors.YellowDim),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -283,7 +300,7 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(enabled = !busy) { submit(true) }
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -291,7 +308,7 @@ fun LoginScreen(
                     color = HeColors.OpWhiteSoft,
                     fontFamily = Oxanium,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.5.sp,
                     letterSpacing = 1.6.sp,
                 )
             }
@@ -358,7 +375,7 @@ private fun ServerHistoryPanel(
                     color = HeColors.Yellow,
                     fontFamily = Oxanium,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     letterSpacing = 2.sp,
                 )
                 Text(
@@ -366,7 +383,7 @@ private fun ServerHistoryPanel(
                     color = HeColors.OpWhiteMuted,
                     fontFamily = NotoSansSC,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.padding(start = 6.dp),
                 )
                 Spacer(Modifier.weight(1f))
@@ -398,7 +415,7 @@ private fun ServerHistoryRow(
     onSelect: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val shape = CutCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -423,7 +440,7 @@ private fun ServerHistoryRow(
                 color = if (selected) HeColors.OpWhite else HeColors.OpWhiteSoft,
                 fontFamily = GeistMono,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = 13.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -432,9 +449,9 @@ private fun ServerHistoryRow(
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(CutCornerShape(7.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(HeColors.OpDanger.copy(alpha = 0.10f))
-                .border(1.dp, HeColors.OpDanger.copy(alpha = 0.28f), CutCornerShape(7.dp))
+                .border(1.dp, HeColors.OpDanger.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
                 .clickable(onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
@@ -467,61 +484,73 @@ private fun TerminalField(
     onImeAction: () -> Unit = {},
     focusRequester: FocusRequester? = null,
 ) {
-    Column {
-        Row(verticalAlignment = Alignment.Bottom) {
+    val actualFocusRequester = focusRequester ?: remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var isFocused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    actualFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+        ) {
             Text(
                 text = "//",
                 color = HeColors.OpWhiteMuted,
                 fontFamily = GeistMono,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 modifier = Modifier.padding(end = 4.dp),
             )
             Text(
                 text = label,
-                color = HeColors.Yellow,
+                color = if (isFocused) HeColors.Yellow else HeColors.Yellow.copy(alpha = 0.85f),
                 fontFamily = Oxanium,
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.5.sp,
+                fontSize = 12.sp,
                 letterSpacing = 2.sp,
             )
             Text(
                 text = labelCN,
-                color = HeColors.OpWhiteMuted,
+                color = if (isFocused) HeColors.OpWhite else HeColors.OpWhiteMuted,
                 fontFamily = NotoSansSC,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 10.5.sp,
+                fontSize = 12.5.sp,
                 letterSpacing = 0.5.sp,
                 modifier = Modifier.padding(start = 6.dp),
             )
             Spacer(Modifier.weight(1f))
-            CodeChip(code, color = HeColors.OpWhiteFaint)
+            CodeChip(code, color = if (isFocused) HeColors.Yellow else HeColors.OpWhiteFaint)
         }
         Spacer(Modifier.height(6.dp))
-        val shape = CutCornerShape(8.dp)
-        val fieldModifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(HeColors.Ink.copy(alpha = 0.92f))
-            .border(1.dp, HeColors.HairlineMid, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
 
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = fieldModifier,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(actualFocusRequester)
+                .onFocusChanged { isFocused = it.isFocused },
             singleLine = true,
             textStyle = LocalTextStyle.current.copy(
                 color = HeColors.OpWhite,
                 fontFamily = GeistMono,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.5.sp,
+                fontSize = 15.sp,
                 letterSpacing = if (password) 4.sp else 0.2.sp,
             ),
             cursorBrush = SolidColor(HeColors.Yellow),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
                 keyboardType = if (password) KeyboardType.Password else keyboardType,
                 imeAction = imeAction,
             ),
@@ -530,6 +559,23 @@ private fun TerminalField(
                 onDone = { onImeAction() },
                 onGo = { onImeAction() },
             ),
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(HeColors.Ink.copy(alpha = 0.92f))
+                        .border(
+                            width = 1.dp,
+                            color = if (isFocused) HeColors.Yellow else HeColors.HairlineMid,
+                            shape = shape,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    innerTextField()
+                }
+            },
         )
     }
 }

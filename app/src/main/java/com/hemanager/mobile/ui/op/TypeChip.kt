@@ -11,12 +11,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hemanager.mobile.ui.theme.CutCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.hemanager.mobile.ui.theme.GeistMono
 import com.hemanager.mobile.ui.theme.HeColors
 
 /**
- * 媒体类型小药丸：黑底切角 + 黄色 mono code。
+ * 媒体类型小药丸：根据媒体类型独立赋予特征色（Amber/Emerald/Cyan/Purple），
+ * 搭配微透发光玻璃底色与柔和边框，解决纯黄单色造成的平淡素气。
  *
  * 映射：video → VID / manga → MNG / image → IMG / audio → AUD / 其他 → MED。
  */
@@ -26,26 +28,31 @@ fun TypeChip(
     modifier: Modifier = Modifier,
     onYellow: Boolean = false,
 ) {
-    val code = when (mediaType) {
+    val code = when (mediaType.lowercase()) {
         "video" -> "VID"
         "manga" -> "MNG"
         "image" -> "IMG"
         "audio" -> "AUD"
         else -> "MED"
     }
-    val bg = if (onYellow) HeColors.Yellow else Color.Black.copy(alpha = 0.78f)
-    val fg = if (onYellow) HeColors.OnYellow else HeColors.Yellow
+    val accent = HeColors.mediaAccent(mediaType)
+    val bg = if (onYellow) HeColors.Yellow else HeColors.mediaChipBg(mediaType)
+    val fg = if (onYellow) HeColors.OnYellow else accent
+    val border = if (onYellow) Color.Transparent else HeColors.mediaChipBorder(mediaType)
+    val shape = RoundedCornerShape(7.dp)
+
     Box(
         modifier = modifier
-            .clip(CutCornerShape(4.dp))
+            .clip(shape)
             .background(bg)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .border(1.dp, border, shape)
+            .padding(horizontal = 8.5.dp, vertical = 3.5.dp),
     ) {
         Text(
             text = code,
             color = fg,
             fontFamily = GeistMono,
-            fontSize = 10.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.8.sp,
         )

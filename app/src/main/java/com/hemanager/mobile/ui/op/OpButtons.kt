@@ -37,16 +37,13 @@ private data class CtaMetrics(
 )
 
 private fun metricsFor(size: CtaSize): CtaMetrics = when (size) {
-    CtaSize.Small  -> CtaMetrics(8.dp,  16.dp, 12.sp,   8.dp, 13.dp)
-    CtaSize.Medium -> CtaMetrics(11.dp, 20.dp, 13.5.sp, 10.dp, 14.5.dp)
-    CtaSize.Large  -> CtaMetrics(14.dp, 26.dp, 15.sp,   10.dp, 16.dp)
+    CtaSize.Small  -> CtaMetrics(9.dp,  18.dp, 13.5.sp, 12.dp, 15.dp)
+    CtaSize.Medium -> CtaMetrics(12.dp, 22.dp, 15.sp,   14.dp, 17.dp)
+    CtaSize.Large  -> CtaMetrics(15.dp, 28.dp, 16.5.sp, 16.dp, 19.dp)
 }
 
 /**
- * 主 CTA：黄底切角，OnYellow 文字，Oxanium Bold ALL-CAPS。
- *
- * 文档规则：黄色只允许出现在 1 个主 CTA + active 状态 + 切角封口等少数地方。
- * 不要拿来当普通按钮用。
+ * 主 CTA：灵动暖金渐变圆角，OnYellow 文字，高对比度清晰排版。
  */
 @Composable
 fun YellowCTA(
@@ -63,7 +60,7 @@ fun YellowCTA(
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
-            .background(HeColors.Yellow)
+            .background(HeColors.CtaGradient)
             .clickable { onClick() }
             .padding(horizontal = m.padH, vertical = m.padV),
     ) {
@@ -83,10 +80,10 @@ fun YellowCTA(
             Text(
                 text = text,
                 color = HeColors.OnYellow,
-                fontFamily = Oxanium,
+                fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
                 fontWeight = FontWeight.Bold,
                 fontSize = m.fontSize,
-                letterSpacing = 1.5.sp,
+                letterSpacing = 0.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 softWrap = false,
@@ -96,7 +93,7 @@ fun YellowCTA(
 }
 
 /**
- * 次级按钮：黑底 + 1dp HairlineMid 描边 + 白字 + 切角。
+ * 次级按钮：表面微光背景 + 高光 rim 描边 + 白字 + 平滑圆角。
  */
 @Composable
 fun GhostCta(
@@ -113,8 +110,8 @@ fun GhostCta(
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .clip(shape)
-            .background(HeColors.Ink)
-            .border(1.dp, HeColors.HairlineMid, shape)
+            .background(HeColors.PanelGradient)
+            .border(1.dp, HeColors.HairlineRim, shape)
             .clickable { onClick() }
             .padding(horizontal = m.padH, vertical = m.padV),
     ) {
@@ -134,10 +131,10 @@ fun GhostCta(
             Text(
                 text = text,
                 color = HeColors.OpWhite,
-                fontFamily = Oxanium,
+                fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
                 fontWeight = FontWeight.Bold,
                 fontSize = m.fontSize,
-                letterSpacing = 1.5.sp,
+                letterSpacing = 0.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,
                 softWrap = false,
@@ -147,9 +144,7 @@ fun GhostCta(
 }
 
 /**
- * 筛选条上的切角小药丸：active 时黄底，否则透明 + hairline 描边。
- *
- * EN 小字作为 ALL-CAPS 尾巴。active 状态左侧叠一个 6dp Diamond。
+ * 筛选条上的平滑圆角小药丸：支持分类专属 accent 激活色，未激活时带精致特征微点。
  */
 @Composable
 fun FilterTab(
@@ -158,33 +153,48 @@ fun FilterTab(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    accentColor: Color = HeColors.Yellow,
 ) {
-    val shape = CutCornerShape(7.dp)
-    val bgMod = if (active)
-        Modifier.background(HeColors.Yellow)
-    else
-        Modifier.background(Color.Transparent).border(1.dp, HeColors.HairlineMid, shape)
-    val labelColor = if (active) HeColors.OnYellow else HeColors.OpWhiteSoft
+    val shape = CutCornerShape(10.dp)
+    val bgMod = if (active) {
+        Modifier
+            .background(accentColor)
+            .border(1.dp, accentColor, shape)
+    } else {
+        Modifier
+            .background(HeColors.Panel.copy(alpha = 0.70f))
+            .border(1.dp, HeColors.HairlineMid, shape)
+    }
+    val labelColor = if (active) Color(0xFF0E0F00) else HeColors.OpWhiteSoft
 
     Box(
         modifier = modifier
             .clip(shape)
             .then(bgMod)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            if (active) Diamond(6.dp, color = HeColors.OnYellow)
+            if (active) {
+                Diamond(5.5.dp, color = Color(0xFF0E0F00))
+            } else if (accentColor != HeColors.Yellow) {
+                Box(
+                    modifier = Modifier
+                        .size(5.5.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+            }
             Text(
                 text = label,
                 color = labelColor,
-                fontFamily = Geist,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.4.sp,
+                fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
+                fontSize = 14.sp,
+                fontWeight = if (active) FontWeight.Black else FontWeight.Bold,
+                letterSpacing = 0.2.sp,
             )
             if (en != null) {
                 Text(
@@ -192,9 +202,9 @@ fun FilterTab(
                     color = labelColor,
                     fontFamily = Oxanium,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 1.2.sp,
-                    modifier = Modifier.alpha(0.6f),
+                    fontSize = 11.5.sp,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.alpha(0.7f),
                 )
             }
         }

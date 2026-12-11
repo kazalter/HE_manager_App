@@ -4,47 +4,11 @@ package com.hemanager.mobile.feature.library
 // 包括 MediaCardV2（大卡片）、MediaGridTileV2（网格瓦片）、SwipeRevealController +
 // SwipeRevealCard（左滑暴露快捷动作）、以及 QuickActions* 一族（长按弹出操作）。
 
-import com.hemanager.mobile.ApiClient
-import com.hemanager.mobile.MangaActivity
 import com.hemanager.mobile.MediaItem
-import com.hemanager.mobile.TagItem
-import android.content.Intent
-import android.os.Bundle
-import android.util.Log
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
-import coil.ImageLoader
-import coil.compose.AsyncImage
-import coil.disk.DiskCache
-import coil.load
-import coil.memory.MemoryCache
-import coil.request.CachePolicy
-import coil.request.Disposable
-import coil.request.ImageRequest
-import coil.size.Precision
-import coil.size.Scale
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -59,18 +23,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,157 +39,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.ViewModule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import com.hemanager.mobile.data.HePrefs
-import com.hemanager.mobile.data.image.coverCacheKey
-import com.hemanager.mobile.data.image.coverDecodeBucketPx
-import com.hemanager.mobile.data.image.coverImageRequest
-import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
-import com.hemanager.mobile.data.image.imageGalleryPlaceholderColor
-import com.hemanager.mobile.data.image.isCoverInMemory
-import com.hemanager.mobile.feature.login.LoginScreen
-import com.hemanager.mobile.ui.components.BrandMark
-import com.hemanager.mobile.ui.components.GlassPanel
-import com.hemanager.mobile.ui.components.LocalCoverImageLoader
-import com.hemanager.mobile.ui.components.ModernTextField
-import com.hemanager.mobile.ui.theme.AppBackgroundBrush
-import com.hemanager.mobile.ui.theme.HeColorScheme
-import com.hemanager.mobile.ui.util.toastComingSoon
-import com.hemanager.mobile.ui.util.toastError
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.util.Calendar
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 @Composable
@@ -262,7 +113,7 @@ internal fun MediaCardV2(
     SwipeRevealCard(
         itemKey = "large-${item.id}",
         controller = controller,
-        shape = com.hemanager.mobile.ui.theme.CutCornerShape(14.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
         actions = { progress ->
             QuickActionsPaneV2(
                 item = item,
@@ -271,7 +122,6 @@ internal fun MediaCardV2(
             )
         }
     ) {
-        // HE OP CardLargeOp — cut 14 + hairline + 封面 16:10
         com.hemanager.mobile.ui.op.AngularPanel(
             modifier = Modifier
                 .fillMaxWidth()
@@ -280,7 +130,7 @@ internal fun MediaCardV2(
                     scaleY = cardScale
                 }
                 .clickable(interactionSource = interactionSource, indication = null, onClick = tapWhileSomethingOpen),
-            cut = 14.dp,
+            cut = 18.dp,
             background = com.hemanager.mobile.ui.theme.HeColors.Panel,
             contentPadding = PaddingValues(0.dp),
         ) {
@@ -301,32 +151,30 @@ internal fun MediaCardV2(
                         cutDp = 0.dp,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // HUD 角标（隐藏下方两角，因为下面是信息条）
-                    com.hemanager.mobile.ui.op.HudBrackets(
-                        modifier = Modifier.fillMaxSize(),
-                        inset = 8.dp,
-                        length = 12.dp,
-                        hideCorners = setOf(
-                            com.hemanager.mobile.ui.theme.Corner.BL,
-                            com.hemanager.mobile.ui.theme.Corner.BR,
-                        ),
-                    )
                     com.hemanager.mobile.ui.op.TypeChip(
                         mediaType = item.mediaType,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(10.dp)
+                            .padding(12.dp)
                     )
                     if (item.favorite) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = "收藏",
-                            tint = com.hemanager.mobile.ui.theme.HeColors.Yellow,
+                        Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(10.dp)
-                                .size(14.dp),
-                        )
+                                .padding(12.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .border(1.dp, com.hemanager.mobile.ui.theme.HeColors.StarAccent.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape)
+                                .padding(6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Star,
+                                contentDescription = "收藏",
+                                tint = com.hemanager.mobile.ui.theme.HeColors.StarAccent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                     if (item.mediaType == "manga" && item.pageCount > 0) {
                         com.hemanager.mobile.ui.op.CodeChip(
@@ -334,7 +182,7 @@ internal fun MediaCardV2(
                             color = com.hemanager.mobile.ui.theme.HeColors.OpWhite,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(10.dp)
+                                .padding(12.dp)
                         )
                     }
                     FloatingPlayButtonV2(
@@ -342,19 +190,19 @@ internal fun MediaCardV2(
                         onClick = { playWhileSomethingOpen(false) },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(10.dp)
+                            .padding(12.dp)
                     )
                 }
 
                 // 信息条
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         com.hemanager.mobile.ui.op.CodeChip(
                             text = fakeCode(item),
-                            color = com.hemanager.mobile.ui.theme.HeColors.Yellow,
+                            color = accent,
                         )
                         Spacer(Modifier.weight(1f))
                         when (item.viewStatus) {
@@ -374,17 +222,17 @@ internal fun MediaCardV2(
                         fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
-                        lineHeight = 23.sp,
+                        lineHeight = 24.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         metaInlineV2(item),
-                        color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteMuted,
+                        color = com.hemanager.mobile.ui.theme.HeColors.OpWhiteSoft,
                         fontFamily = com.hemanager.mobile.ui.theme.GeistMono,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 0.4.sp,
+                        fontSize = 12.5.sp,
+                        letterSpacing = 0.3.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -395,7 +243,8 @@ internal fun MediaCardV2(
                     ) {
                         com.hemanager.mobile.ui.op.ProgressO(
                             value = progress ?: 0f,
-                            height = 2.dp,
+                            height = 3.dp,
+                            color = accent,
                         )
                     }
                     if (item.missing || (item.mediaType == "manga" && (item.viewStatus == "viewing" || item.viewStatus == "viewed"))) {
@@ -858,9 +707,9 @@ internal fun MediaGridTileV2(
                     },
                     onLongClick = { controller.open(tileKey) }
                 ),
-            cut = 10.dp,
+            cut = 14.dp,
             background = com.hemanager.mobile.ui.theme.HeColors.Panel,
-            contentPadding = PaddingValues(4.dp),
+            contentPadding = PaddingValues(6.dp),
         ) {
             Column {
                 Box {
@@ -871,53 +720,64 @@ internal fun MediaGridTileV2(
                         accent = accent,
                         decodeWidthPx = 220,
                         decodeHeightPx = 320,
-                        cutDp = 6.dp,
+                        cutDp = 10.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.74f)
                     )
-                    // TR 6dp 黄角封口
-                    com.hemanager.mobile.ui.op.YellowCornerSeal(
-                        size = 6.dp,
-                        modifier = Modifier.align(Alignment.TopEnd)
+                    com.hemanager.mobile.ui.op.TypeChip(
+                        mediaType = item.mediaType,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
                     )
                     if (item.favorite) {
-                        Icon(
-                            Icons.Default.Star,
-                            contentDescription = "收藏",
-                            tint = com.hemanager.mobile.ui.theme.HeColors.Yellow,
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
+                                .align(Alignment.TopEnd)
                                 .padding(6.dp)
-                                .size(11.dp)
-                        )
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .border(1.dp, com.hemanager.mobile.ui.theme.HeColors.StarAccent.copy(alpha = 0.45f), androidx.compose.foundation.shape.CircleShape)
+                                .padding(4.5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Star,
+                                contentDescription = "收藏",
+                                tint = com.hemanager.mobile.ui.theme.HeColors.StarAccent,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
                     }
                     if (progress != null) {
                         com.hemanager.mobile.ui.op.ProgressO(
                             value = progress,
-                            height = 2.dp,
+                            height = 2.5.dp,
+                            color = accent,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(),
                         )
                     }
                 }
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     item.title,
                     color = com.hemanager.mobile.ui.theme.HeColors.OpWhite,
                     fontFamily = com.hemanager.mobile.ui.theme.NotoSansSC,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 com.hemanager.mobile.ui.op.CodeChip(
                     text = fakeCode(item),
-                    fontSize = 10.sp,
+                    color = accent,
+                    fontSize = 11.5.sp,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
             }

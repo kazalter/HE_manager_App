@@ -1,239 +1,65 @@
 package com.hemanager.mobile
 
-import android.content.Intent
 import android.os.Bundle
-import android.util.Log
-import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
 import coil.ImageLoader
-import coil.compose.AsyncImage
 import coil.disk.DiskCache
-import coil.load
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
-import coil.request.Disposable
-import coil.request.ImageRequest
-import coil.size.Precision
-import coil.size.Scale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.ViewModule
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hemanager.mobile.data.HePrefs
-import com.hemanager.mobile.data.image.coverCacheKey
-import com.hemanager.mobile.data.image.coverDecodeBucketPx
-import com.hemanager.mobile.data.image.coverImageRequest
-import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
-import com.hemanager.mobile.data.image.imageGalleryPlaceholderColor
-import com.hemanager.mobile.data.image.isCoverInMemory
 import com.hemanager.mobile.feature.creators.CreatorsScreen
 import com.hemanager.mobile.feature.library.LibraryScreenV2
 import com.hemanager.mobile.feature.login.LoginScreen
 import com.hemanager.mobile.feature.settings.SettingsScreen
-import com.hemanager.mobile.ui.components.BrandMark
-import com.hemanager.mobile.ui.components.GlassPanel
+import com.hemanager.mobile.feature.tools.ToolsScreen
+import com.hemanager.mobile.ui.theme.HeColors
+import com.hemanager.mobile.ui.host.rememberRetainedScreenLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
-import com.hemanager.mobile.ui.components.ModernTextField
 import com.hemanager.mobile.ui.host.HostUiController
 import com.hemanager.mobile.ui.host.LocalHostUiController
-import com.hemanager.mobile.ui.theme.AppBackgroundBrush
 import com.hemanager.mobile.ui.theme.HeColorScheme
-import com.hemanager.mobile.ui.util.toastComingSoon
-import com.hemanager.mobile.ui.util.toastError
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.util.Calendar
-import java.util.Locale
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private enum class AppScreen {
@@ -295,12 +121,17 @@ class MainActivity : ComponentActivity(), HostUiController {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.rgb(8, 9, 12)
         window.navigationBarColor = android.graphics.Color.rgb(8, 9, 12)
 
         // 刘海/挖孔屏：永远不让内容延伸进 cutout 区域。各 OEM 默认值不统一（状态栏隐藏后内容
         // 可能滑到挖孔下面），显式钉死成 NEVER，挖孔区会保留一条背景色窄边而不是覆盖 UI。
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        // Android 15 (API 35+) 强制 edge-to-edge，使用 NEVER 会与 WindowInsetsAnimation 冲突
+        // 导致软键盘 insets 计算异常，仅在 Android 15 以下系统设置。
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+            android.os.Build.VERSION.SDK_INT < 35
+        ) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
                     android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
@@ -597,79 +428,62 @@ class MainActivity : ComponentActivity(), HostUiController {
                 }
             )
         } else {
-            // rememberSaveable：creators 屏幕标志要跨 Activity 重建保留（config 改、
-            // process death after 打开重型播放器 Activity）。普通 remember 在返回路径
-            // 上 reset 为 false，会掉到 library 根，再一次返回直接退 App。
-            var showCreators by androidx.compose.runtime.saveable.rememberSaveable {
-                mutableStateOf(false)
+            var tab by androidx.compose.runtime.saveable.rememberSaveable(serverUrl, token) { mutableStateOf(0) }
+            var toolDetail by remember { mutableStateOf(false) }
+            var libraryEdgeEnabled by remember { mutableStateOf(false) }
+            var previousTab by remember { mutableStateOf(0) }
+            val libraryLifecycle = rememberRetainedScreenLifecycle(tab == 0)
+            val logout = {
+                prefs.clearToken()
+                token = ""
+                tab = 0
             }
-            var showSettings by androidx.compose.runtime.saveable.rememberSaveable {
-                mutableStateOf(false)
+            // The library stays mounted under secondary screens so filters, scroll and
+            // the native gallery survive trips into import and management tools.
+            LaunchedEffect(tab) {
+                if (tab != 0 && previousTab == 0) {
+                    libraryEdgeEnabled = edgeDrawerGestureEnabled
+                    edgeDrawerGestureEnabled = false
+                } else if (tab == 0 && previousTab != 0) edgeDrawerGestureEnabled = libraryEdgeEnabled
+                previousTab = tab
+                if (tab != 1) setCreatorsScreenActive(false)
             }
-            val currentScreen = when {
-                showCreators -> AppScreen.Creators
-                showSettings -> AppScreen.Settings
-                else -> AppScreen.Library
-            }
-
-            AnimatedContent(
-                targetState = currentScreen,
-                transitionSpec = {
-                    if (targetState == AppScreen.Library) {
-                        // Returning to Library (exit to the right, enter from left)
-                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(200))) togetherWith
-                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180)))
-                    } else {
-                        // Pushing to sub-screen (enter from right, exit to left)
-                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))) togetherWith
-                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween(180)))
-                    } using SizeTransform(clip = false)
-                },
-                label = "appScreenTransition"
-            ) { screen ->
-                when (screen) {
-                    AppScreen.Creators -> {
-                        CreatorsScreen(
-                            serverUrl = serverUrl,
-                            token = token,
-                            onBack = { showCreators = false },
-                            onLogout = {
-                                showCreators = false
-                                prefs.clearToken()
-                                token = ""
-                            }
-                        )
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(if (tab == 0) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                        CompositionLocalProvider(LocalLifecycleOwner provides libraryLifecycle) {
+                            LibraryScreenV2(
+                                serverUrl = serverUrl,
+                                token = token,
+                                onOpenCreators = { tab = 1 },
+                                onOpenSettings = { tab = 3 },
+                                onLogout = logout,
+                            )
+                        }
                     }
-                    AppScreen.Settings -> {
-                        SettingsScreen(
-                            serverUrl = serverUrl,
-                            serverHistory = serverHistory,
-                            onBack = { showSettings = false },
-                            onSwitchServer = { nextServer ->
+                    if (tab != 0) Surface(Modifier.fillMaxSize(), color = HeColors.Ink) {
+                        when (tab) {
+                            1 -> CreatorsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout)
+                            2 -> ToolsScreen(serverUrl, token, onBack = { tab = 0 }, onLogout = logout, onDetailChanged = { toolDetail = it })
+                            3 -> SettingsScreen(serverUrl, serverHistory, onBack = { tab = 0 }, onSwitchServer = { nextServer ->
                                 prefs.serverUrl = nextServer
                                 prefs.clearToken()
                                 serverUrl = nextServer
                                 token = ""
-                                showSettings = false
-                            },
-                            onLogout = {
-                                prefs.clearToken()
-                                token = ""
-                                showSettings = false
-                            }
-                        )
+                                tab = 0
+                            }, onLogout = logout)
+                        }
                     }
-                    AppScreen.Library -> {
-                        LibraryScreenV2(
-                            serverUrl = serverUrl,
-                            token = token,
-                            onOpenCreators = { showCreators = true },
-                            onOpenSettings = { showSettings = true },
-                            onLogout = {
-                                prefs.clearToken()
-                                token = ""
-                            }
-                        )
+                }
+                if (tab != 2 || !toolDetail) NavigationBar(containerColor = HeColors.Void) {
+                    val labels = listOf("媒体库", "创作者", "工具", "设置")
+                    val icons = listOf(Icons.Default.Home, Icons.Default.People, Icons.Default.Explore, Icons.Default.Settings)
+                    labels.forEachIndexed { index, label ->
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                            icon = { Icon(icons[index], null) }, label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = HeColors.Yellow,
+                                selectedTextColor = HeColors.Yellow, indicatorColor = HeColors.YellowSoft,
+                                unselectedIconColor = HeColors.OpWhiteSoft, unselectedTextColor = HeColors.OpWhiteSoft))
                     }
                 }
             }
