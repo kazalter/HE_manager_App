@@ -1,6 +1,7 @@
 package com.hemanager.mobile.player.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -9,6 +10,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,7 +31,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerControlsOverlay(
     state: PlayerUiState,
-    isFullscreen: Boolean,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onTogglePlay: () -> Unit,
@@ -34,6 +39,7 @@ fun PlayerControlsOverlay(
     onScrubStart: () -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
+    onScrubCancel: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onCyclePlaybackMode: () -> Unit,
@@ -41,12 +47,16 @@ fun PlayerControlsOverlay(
     onAspectClick: () -> Unit,
     onTracksClick: () -> Unit,
     onLockClick: () -> Unit,
-    onToggleFullscreen: () -> Unit,
+    onRotate: () -> Unit,
     onAutoHide: () -> Unit,
     autoHideEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        3500L, containsIcons = true, containsText = true, containsControls = true
+    ) ?: 3500L
     LaunchedEffect(
+        timeout,
         state.controlsVisible,
         state.isPlaying,
         state.scrubbing,
@@ -58,16 +68,15 @@ fun PlayerControlsOverlay(
         if (!state.isPlaying) return@LaunchedEffect
         if (state.scrubbing) return@LaunchedEffect
         if (state.status is PlayerStatus.Error) return@LaunchedEffect
-        delay(3000L)
+        delay(timeout)
         onAutoHide()
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        if (state.status is PlayerStatus.Loading ||
-            state.status is PlayerStatus.Buffering ||
-            state.status is PlayerStatus.Restoring ||
-            state.status is PlayerStatus.SwitchingVideo
-        ) {
+    val loading = state.status is PlayerStatus.Loading || state.status is PlayerStatus.Buffering ||
+        state.status is PlayerStatus.Restoring || state.status is PlayerStatus.SwitchingVideo
+    val short = LocalConfiguration.current.screenHeightDp < 400
+    Box(modifier = modifier.fillMaxSize().safeDrawingPadding()) {
+        if (loading && !state.controlsVisible && !state.inPictureInPicture) {
             CircularProgressIndicator(
                 color = PlayerColors.Primary,
                 modifier = Modifier.align(Alignment.Center),
@@ -79,54 +88,55 @@ fun PlayerControlsOverlay(
                 state.status !is PlayerStatus.Error &&
                 !state.locked &&
                 !state.inPictureInPicture,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(160)),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(96.dp)
-                        .background(PlayerColors.ScrimTop)
+                        .height(110.dp)
+                        .background(Brush.verticalGradient(listOf(Color(0xDA0C0D16), Color.Transparent)))
                         .align(Alignment.TopCenter),
                 )
                 TopControlBar(
                     title = state.title,
                     favorite = state.media?.favorite == true,
-                    showBack = isFullscreen,
+                    onLockClick = onLockClick,
+                    onRotate = onRotate,
                     onBack = onBack,
                     onToggleFavorite = onToggleFavorite,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 4.dp),
+                        .padding(top = if (short) 6.dp else 16.dp),
                 )
 
                 CenterControls(
                     status = state.status,
                     isPlaying = state.isPlaying,
+                    loading = loading,
                     onRewind = onRewind,
                     onTogglePlay = onTogglePlay,
                     onForward = onForward,
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.align(Alignment.Center).padding(bottom = if (short) 48.dp else 0.dp),
                 )
 
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
-                        .background(PlayerColors.ScrimBottom)
+                        .height(170.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xA30C0D16))))
                         .align(Alignment.BottomCenter),
                 )
                 BottomControlBar(
                     positionMs = state.positionMs,
                     durationMs = state.durationMs,
                     bufferedMs = state.bufferedPositionMs,
-                    isFullscreen = isFullscreen,
                     canSkipPrevious = state.canSkipPrevious,
                     canSkipNext = state.canSkipNext,
                     speed = state.playbackSpeed,
                     playbackMode = state.playbackMode,
-                    locked = state.locked,
+                    onScrubCancel = onScrubCancel,
                     onScrubStart = onScrubStart,
                     onScrubMove = onScrubMove,
                     onScrubEnd = onScrubEnd,
@@ -136,11 +146,9 @@ fun PlayerControlsOverlay(
                     onSpeedClick = onSpeedClick,
                     onAspectClick = onAspectClick,
                     onTracksClick = onTracksClick,
-                    onLockClick = onLockClick,
-                    onToggleFullscreen = onToggleFullscreen,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 4.dp),
+                        .padding(horizontal = 12.dp, vertical = if (short) 6.dp else 14.dp),
                 )
             }
         }

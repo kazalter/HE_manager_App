@@ -1,6 +1,15 @@
 package com.hemanager.mobile.feature.tools
 
 import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.hemanager.mobile.data.AppThemeMode
+import com.hemanager.mobile.ui.theme.ArchiveTheme
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
@@ -20,12 +29,12 @@ class NativeFlowsTest {
     @Before fun openQa() {
         check(context.packageName == "com.hemanager.mobile.uitest") {"Use tests/qa-package.gradle with -PisolatedUiTest; never run mutations on the real app"}
         context.getSharedPreferences("he_manager",0).edit().putString("server_url","http://127.0.0.1:18010").putString("token","qa-token").commit()
-        instrumentation.startActivitySync(Intent().setClassName(context.packageName,"com.hemanager.mobile.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        // HyperOS may suppress activity launches from a background instrumentation process.
+        device.executeShellCommand("am start -W -f 0x10008000 -n ${context.packageName}/com.hemanager.mobile.MainActivity")
         instrumentation.waitForIdleSync()
         device.waitForIdle(1500)
         check(device.wait(Until.hasObject(By.text("更多")),15000)) {"Library navigation did not load"}
-        tap("更多")
-        check(device.wait(Until.hasObject(By.text("我的媒体库")),10000)) {"Tools did not open"}
+        navigate("更多", "我的媒体库")
     }
     @Test fun libraryFavoriteJourney() {
         tap("媒体库")
@@ -102,6 +111,7 @@ class NativeFlowsTest {
     }
     private fun element(label: String): UiObject2 {
         fun visible(): UiObject2? = try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
             (device.findObject(By.text(label)) ?: device.findObject(By.desc(label)))?.takeIf { it.visibleBounds.height() >= 24 }
         } catch (_: StaleObjectException) { null }
         visible()?.let { return it }
@@ -140,6 +150,7 @@ class NativeFlowsTest {
         val node=element(label)
         println("QA tap $label at ${node.visibleBounds}")
         node.click();device.waitForIdle(1500)
+        if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
     }
     private fun navigate(label: String, next: String) {
         for (attempt in 0..1) {
@@ -202,14 +213,78 @@ class NativeFlowsTest {
         expect("/recommend/manga") {it.optString("query")=="QA preference"}
         assertNotNull(element("QA preference matched"))
     }
+    @Test fun compactDarkCatalog() {
+        instrumentation.runOnMainSync {
+            val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first() as ComponentActivity
+            activity.setContent {
+                ArchiveTheme(AppThemeMode.DARK) {
+                    Box(Modifier.widthIn(max = 360.dp).fillMaxHeight()) {
+                        NativeExternalScreen("http://127.0.0.1:18010", "qa-token", {}, {})
+                    }
+                }
+            }
+        }
+        assertNotNull(element("碧蓝航线"))
+        device.takeScreenshot(java.io.File(context.filesDir, "compact-catalog.png"))
+        tap("Pawchive")
+        navigate("浏览帖子", "返回喜欢的作者")
+        tap("打开附件")
+        assertNotNull(element("开始阅读"))
+        device.pressBack()
+        assertNotNull(element("打开附件"))
+        device.pressBack()
+        assertNotNull(element("浏览帖子"))
+    }
+
+    private fun fullScreenAndBack(expected: String) {
+        val browser = By.clazz("android.webkit.WebView")
+        val initial = device.wait(Until.findObject(browser), 5000)!!.visibleBounds
+        tap("全屏")
+        assertTrue(device.wait(Until.hasObject(By.desc("退出全屏")), 5000))
+        android.os.SystemClock.sleep(650)
+        val bounds = device.findObject(browser).visibleBounds
+        assertEquals(android.graphics.Rect(0, 0, device.displayWidth, device.displayHeight), bounds)
+        assertFalse(device.hasObject(By.text("更多")))
+        device.pressBack()
+        assertTrue(device.wait(Until.hasObject(By.desc("全屏")), 5000))
+        android.os.SystemClock.sleep(450)
+        assertEquals(initial, device.findObject(browser).visibleBounds)
+        assertNotNull(element(expected))
+    }
+
+    @Test fun discoveryCatalogs() {
+        tap("发现")
+        tap("碧蓝航线")
+        assertNotNull(element("QA model A ready"))
+        assertNotNull(element("QA trigger"))
+        tap("QA model B")
+        assertNotNull(element("QA model B ready"))
+        fullScreenAndBack("QA model B ready")
+        tap("QA model A")
+        assertNotNull(element("QA model A ready"))
+        device.pressBack()
+        tap("BD2 动态")
+        assertNotNull(element("QA character"))
+        tap("QA character")
+        assertNotNull(element("QA scene"))
+        fullScreenAndBack("QA scene")
+        device.pressBack()
+        tap("X 收藏")
+        assertNotNull(element("QA X post"))
+        device.pressBack()
+        tap("ASMR")
+        assertNotNull(element("QA external 30"))
+    }
+
     @Test fun wnacgSelectionDownloadAndAutoSync() {
-        tap("外部收藏与下载");tap("WNACG")
+        tap("外部收藏与下载");tap("WNACG");tap("同步与下载")
         tap("开启自动同步");expect("/auto-sync/wnacg/1") {it.optBoolean("auto_sync_enabled")}
         tap("选择本页未入库作品");tap("下载选中作品");tap("确认")
         expect("/external/wnacg/downloads") {it.optJSONArray("item_ids")!!.length()>0&&it.optString("download_root_path")=="/qa/downloads"}
     }
     @Test fun pawchiveNativeImagesAndDownloadPreview() {
-        tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
+        tap("发现");tap("Pawchive");navigate("浏览帖子", "返回喜欢的作者");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
         assertNotNull(element("1 / 2"))
         check(device.wait(Until.hasObject(By.desc("image1.png")),10000))
         check(device.wait(Until.gone(By.desc("正在加载图片")),10000))
@@ -262,7 +337,7 @@ class NativeFlowsTest {
     @Test fun pawchiveReaderRetriesFailedImage() {
         URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=true").readText()
         try {
-            tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
+            tap("发现");tap("Pawchive");navigate("浏览帖子", "返回喜欢的作者");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
             assertNotNull(element("图片加载失败"))
             URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText()
             tap("重试加载")
@@ -274,7 +349,7 @@ class NativeFlowsTest {
         } finally { URL("http://127.0.0.1:18010/qa/paw-image-failure?enabled=false").readText() }
     }
     @Test fun pawchiveReaderLandscapeAndLargeText() {
-        tap("发现");tap("Pawchive");navigate("浏览帖子", "作者操作");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
+        tap("发现");tap("Pawchive");navigate("浏览帖子", "返回喜欢的作者");navigate("打开附件", "开始阅读");navigate("开始阅读", "1 / 2")
         val font=device.executeShellCommand("settings get system font_scale").trim()
         val density=device.executeShellCommand("wm density").substringAfter("Override density: ", "").trim().toIntOrNull()
         try {

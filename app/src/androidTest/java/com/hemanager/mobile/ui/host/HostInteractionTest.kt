@@ -55,22 +55,9 @@ class HostInteractionTest {
     }
 
     @Test
-    fun disabledDrawerRestoresSystemBackRegion() {
+    fun libraryDoesNotOverrideSystemBackRegion() {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-        instrumentation.runOnMainSync {
-            activity.setEdgeDrawerOpenRequester { }
-            activity.setEdgeDrawerGestureEnabled(true)
-        }
-        awaitMain("An enabled drawer should reserve its edge gesture") {
-            activity.window.decorView.systemGestureExclusionRects.isNotEmpty()
-        }
-
-        // Queue both updates together: a previously posted enable must not restore a stale region.
-        instrumentation.runOnMainSync {
-            activity.setEdgeDrawerGestureEnabled(true)
-            activity.setEdgeDrawerGestureEnabled(false)
-        }
-        awaitMain("A disabled drawer must restore the system back gesture") {
+        awaitMain("The library must leave the system back gesture available") {
             activity.window.decorView.systemGestureExclusionRects.isEmpty()
         }
         instrumentation.runOnMainSync { activity.onWindowFocusChanged(true) }

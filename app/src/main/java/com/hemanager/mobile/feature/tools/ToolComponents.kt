@@ -48,8 +48,8 @@ internal fun ToolPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp)
-                        .padding(horizontal = 16.dp),
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onBack != null) {
@@ -66,7 +66,7 @@ internal fun ToolPage(
                             text = title,
                             color = ToolPalette.text,
                             fontFamily = NotoSansSC,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                             fontSize = if (onBack != null) 19.sp else 22.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -103,12 +103,12 @@ internal fun ToolPage(
                     )
                 }
 
-                // Sleek bottom hairline rim
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.dp)
-                        .background(ToolPalette.border)
+                        .height(0.5.dp)
+                        .background(ToolPalette.border.copy(.65f))
                 )
             }
         },

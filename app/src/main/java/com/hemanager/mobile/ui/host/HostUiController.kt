@@ -7,9 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 interface HostUiController {
     fun setCreatorsScreenActive(active: Boolean)
 
-    fun setEdgeDrawerOpenRequester(requester: (() -> Unit)?)
-
-    fun setEdgeDrawerGestureEnabled(enabled: Boolean)
+    fun setWebStageFullscreen(active: Boolean)
 
     fun setImageGalleryPinchTouchListener(
         recyclerView: RecyclerView,
@@ -23,9 +21,7 @@ interface HostUiController {
 private object NoOpHostUiController : HostUiController {
     override fun setCreatorsScreenActive(active: Boolean) = Unit
 
-    override fun setEdgeDrawerOpenRequester(requester: (() -> Unit)?) = Unit
-
-    override fun setEdgeDrawerGestureEnabled(enabled: Boolean) = Unit
+    override fun setWebStageFullscreen(active: Boolean) = Unit
 
     override fun setImageGalleryPinchTouchListener(
         recyclerView: RecyclerView,

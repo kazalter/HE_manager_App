@@ -20,9 +20,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -36,7 +33,7 @@ import com.hemanager.mobile.player.ui.PlayerColorScheme
 /**
  * Host Activity for the Compose player.
  *
- * The Activity survives rotation and retains playback. Manual fullscreen and sensor
+ * The Activity survives rotation and retains playback. Manual rotation and sensor
  * changes share one direction policy, so handing the phone sideways cannot undo a tap.
  *
  * Phase 2 additions:
@@ -51,9 +48,6 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var orientationController: PlayerOrientationController
     private val orientationHandler = Handler(Looper.getMainLooper())
     private var orientationManaged = false
-    // Some tablets ignore requestedOrientation. The user's fullscreen choice must
-    // still control the layout, Back behavior and system bars in that window.
-    private var fullscreenOverride by mutableStateOf<Boolean?>(null)
     private var orientationResumed = false
     private var lastPhysicalAngle = OrientationEventListener.ORIENTATION_UNKNOWN
     private val settleOrientation = Runnable {
@@ -112,7 +106,7 @@ class PlayerActivity : ComponentActivity() {
         if (orientationManaged) applyRequestedAxis(orientationController.request(initialAxis, SystemClock.elapsedRealtime()))
         setupOrientationSensor()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = onBackOrFinish()
+            override fun handleOnBackPressed() = finishPlayback()
         })
         playerViewModel.player.addListener(pipListener)
         updatePipParams()
@@ -122,9 +116,8 @@ class PlayerActivity : ComponentActivity() {
                 PlayerScreen(
                     viewModel = playerViewModel,
                     systemControls = systemControls,
-                    onBack = { onBackOrFinish() },
-                    onToggleFullscreen = { toggleFullscreen() },
-                    fullscreen = fullscreenOverride,
+                    onBack = { finishPlayback() },
+                    onRotate = { rotateVideo() },
                 )
             }
         }
@@ -246,8 +239,6 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        // PiP 小窗里没有地方放我们那一整套控件（和竖屏的信息区），
-        // 进入时切成纯视频，退出时恢复。
         playerViewModel.setPictureInPicture(isInPictureInPictureMode)
         orientationHandler.removeCallbacks(settleOrientation)
         orientationController.resetSensorTracking()
@@ -255,16 +246,17 @@ class PlayerActivity : ComponentActivity() {
         else if (orientationResumed) orientationSensor?.enable()
     }
 
-    private fun onBackOrFinish() {
-        if (isPlayerFullscreen()) {
-            requestPlayerAxis(PlayerOrientationController.Axis.PORTRAIT)
-            return
-        }
+    private fun finishPlayback() {
+        // Back, toolbar and error overlay always return to the caller in a single step.
+        if (isFinishing) return
+        orientationHandler.removeCallbacks(settleOrientation)
+        orientationSensor?.disable()
+        playerViewModel.player.pause()
         finish()
     }
 
-    private fun toggleFullscreen() {
-        requestPlayerAxis(if (isPlayerFullscreen())
+    private fun rotateVideo() {
+        requestPlayerAxis(if (displayAxis() == PlayerOrientationController.Axis.LANDSCAPE)
             PlayerOrientationController.Axis.PORTRAIT else PlayerOrientationController.Axis.LANDSCAPE)
     }
 
@@ -299,10 +291,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun applyRequestedAxis(axis: PlayerOrientationController.Axis) {
-        fullscreenOverride = axis == PlayerOrientationController.Axis.LANDSCAPE
         applySystemBarsForFullscreen()
         // A tablet keeps its current window and follows the system's physical rotation.
-        // A fixed portrait request can otherwise letterbox it instead of leaving fullscreen.
+        // A fixed portrait request can otherwise letterbox it.
         // Phones keep explicit targets: returning to USER can revive a stale system angle.
         val next = if (resources.configuration.smallestScreenWidthDp >= 600)
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -327,17 +318,11 @@ class PlayerActivity : ComponentActivity() {
 
     private fun isInPictureInPictureModeCompat() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
 
-    private fun isPlayerFullscreen() = fullscreenOverride
-        ?: (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
-
     private fun applySystemBarsForFullscreen() {
-        val insetsController = WindowInsetsControllerCompat(window, window.decorView)
-        if (isPlayerFullscreen()) {
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            insetsController.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        if (isInPictureInPictureModeCompat()) return
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 }

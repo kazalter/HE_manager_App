@@ -13,315 +13,234 @@ import android.widget.OverScroller;
 
 import androidx.recyclerview.widget.RecyclerView;
 
+/** RecyclerView handles scrolling at 1x. Once zoomed, this parent maps view pixels
+ * to document pixels. A touch stream is never handed back halfway through. */
 public class WebtoonZoomLayout extends FrameLayout {
-
-    private static final float MIN_SCALE = 1.0f;
-    private static final float MAX_SCALE = 6.0f;
-    private static final float RESET_THRESHOLD = 1.04f;
-    private static final long ZOOM_ANIMATION_MS = 220L;
-
+    private static final float MAX_SCALE = 6f;
+    private static final float RESET_THRESHOLD = 1.045f;
     private final ScaleGestureDetector scaleDetector;
-    private final GestureDetector gestureDetector;
-    private final OverScroller scroller;
-
-    private RecyclerView recyclerView;
-    private float currentScale = 1f;
-    private float panX = 0f;
-    private boolean isScaling = false;
-    private float prevFocusX, prevFocusY;
-    private int lastBottomPadding = 0;
-    private ValueAnimator zoomAnimator;
-
+    private final GestureDetector gestures;
+    private final OverScroller horizontal;
+    private RecyclerView list;
+    private float scale = 1f;
+    private float panX, remainderY;
+    private float focusX, focusY;
+    private boolean ownsTouch, multiTouch, stoppingFling;
+    private ValueAnimator animator;
     private Runnable onSingleTap;
-    private OnZoomSettledListener onZoomSettledListener;
+    private OnZoomSettledListener settled;
 
-    public interface OnZoomSettledListener {
-        void onZoomSettled(float scale);
-    }
+    public interface OnZoomSettledListener { void onZoomSettled(float scale); }
 
     public WebtoonZoomLayout(Context context) {
         super(context);
-        scroller = new OverScroller(context);
-
+        horizontal = new OverScroller(context);
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override
-            public boolean onScaleBegin(ScaleGestureDetector detector) {
-                cancelZoomAnimation();
-                scroller.forceFinished(true);
-                isScaling = true;
-                prevFocusX = detector.getFocusX();
-                prevFocusY = detector.getFocusY();
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            @Override public boolean onScaleBegin(ScaleGestureDetector d) {
+                cancelAnimation();
+                focusX = d.getFocusX();
+                focusY = d.getFocusY();
                 return true;
             }
 
-            @Override
-            public boolean onScale(ScaleGestureDetector detector) {
-                float fx = detector.getFocusX();
-                float fy = detector.getFocusY();
-                float sf = detector.getScaleFactor();
-
-                float oldScale = currentScale;
-                float newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, oldScale * sf));
-                float effectiveSf = newScale / oldScale;
-
-                // Keep the content under the fingers anchored while allowing two-finger panning.
-                panX = fx - (prevFocusX - panX) * effectiveSf;
-
-                if (recyclerView != null) {
-                    float scrollDelta = prevFocusY / oldScale - fy / newScale;
-                    recyclerView.scrollBy(0, Math.round(scrollDelta));
-                }
-
-                currentScale = newScale;
-                prevFocusX = fx;
-                prevFocusY = fy;
-                constrainPan();
-                applyTransform();
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                float factor = d.getScaleFactor();
+                if (Float.isNaN(factor) || Float.isInfinite(factor) || factor <= 0f) return false;
+                transform(scale * factor, focusX, focusY, d.getFocusX(), d.getFocusY());
+                focusX = d.getFocusX();
+                focusY = d.getFocusY();
                 return true;
             }
 
-            @Override
-            public void onScaleEnd(ScaleGestureDetector detector) {
-                isScaling = false;
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                if (currentScale < RESET_THRESHOLD) {
-                    animateZoomTo(1f, getWidth() / 2f, getHeight() / 2f);
-                } else {
-                    notifyZoomSettled();
-                }
+            @Override public void onScaleEnd(ScaleGestureDetector d) {
+                if (scale < RESET_THRESHOLD && scale != 1f) animateZoomTo(1f, focusX, focusY);
+                else notifySettled();
             }
         });
         scaleDetector.setQuickScaleEnabled(false);
+        gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) { return true; }
 
-        gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override
-            public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (onSingleTap != null) onSingleTap.run();
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (!multiTouch && !stoppingFling && onSingleTap != null) onSingleTap.run();
                 return true;
             }
 
-            @Override
-            public boolean onDoubleTap(MotionEvent e) {
-                float target = currentScale > 1.05f ? 1f : 2.5f;
-                animateZoomTo(target, e.getX(), e.getY());
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                ownsTouch = true;
+                animateZoomTo(scale > 1.01f ? 1f : 2.5f, e.getX(), e.getY());
                 return true;
             }
 
-            @Override
-            public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
-                if (currentScale > 1.01f && !isScaling) {
-                    panX -= distanceX;
-                    constrainPan();
-                    applyTransform();
-                    if (recyclerView != null) {
-                        recyclerView.scrollBy(0, Math.round(distanceY / currentScale));
-                    }
-                    return true;
-                }
-                return false;
+            @Override public boolean onScroll(MotionEvent down, MotionEvent e, float dx, float dy) {
+                if (!ownsTouch || animator != null) return false;
+                pan(dx, dy);
+                return true;
             }
 
-            @Override
-            public boolean onFling(MotionEvent e1, MotionEvent e2, float velocityX, float velocityY) {
-                if (currentScale > 1.01f) {
-                    int width = getWidth();
-                    int minPanX = Math.round(width - width * currentScale);
-                    scroller.fling(
-                            Math.round(panX), 0,
-                            Math.round(velocityX), 0,
-                            minPanX, 0,
-                            0, 0);
-                    postInvalidateOnAnimation();
-                    if (recyclerView != null) {
-                        recyclerView.fling(0, Math.round(-velocityY / currentScale));
-                    }
-                    return true;
-                }
-                return false;
+            @Override public boolean onFling(MotionEvent down, MotionEvent up, float vx, float vy) {
+                if (!ownsTouch || animator != null || multiTouch) return false;
+                horizontal.fling(Math.round(panX), 0, Math.round(vx), 0,
+                        Math.round(getWidth() * (1f - scale)), 0, 0, 0);
+                postInvalidateOnAnimation();
+                list.fling(0, Math.round(-vy / scale));
+                return true;
             }
         });
+        gestures.setIsLongpressEnabled(false);
     }
 
-    public void setRecyclerView(RecyclerView rv) {
-        this.recyclerView = rv;
+    public void setRecyclerView(RecyclerView view) {
+        list = view;
+        list.setClipToPadding(false);
+        list.setPivotX(0f);
+        list.setPivotY(0f);
     }
-
-    public void setOnSingleTapListener(Runnable r) {
-        this.onSingleTap = r;
-    }
-
-    public void setOnZoomSettledListener(OnZoomSettledListener listener) {
-        this.onZoomSettledListener = listener;
-    }
-
-    public float getCurrentScale() {
-        return currentScale;
-    }
+    public void setOnSingleTapListener(Runnable tap) { onSingleTap = tap; }
+    public void setOnZoomSettledListener(OnZoomSettledListener listener) { settled = listener; }
+    public float getCurrentScale() { return scale; }
 
     public void resetZoom(boolean animate) {
-        if (animate && currentScale > 1.01f) {
+        stopMotion();
+        if (animate && scale > 1f) {
             animateZoomTo(1f, getWidth() / 2f, getHeight() / 2f);
         } else {
-            cancelZoomAnimation();
-            currentScale = 1f;
-            panX = 0f;
+            scale = 1f;
+            panX = remainderY = 0f;
             applyTransform();
-            notifyZoomSettled();
+            notifySettled();
         }
     }
 
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            scroller.forceFinished(true);
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            stoppingFling = !horizontal.isFinished() || list.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING;
+            stopMotion();
+            multiTouch = false;
+            ownsTouch = scale > 1f;
         }
-        scaleDetector.onTouchEvent(ev);
-        gestureDetector.onTouchEvent(ev);
-        if (ev.getPointerCount() > 1 || scaleDetector.isInProgress() || isScaling || currentScale > 1.01f) {
-            return true;
+        if (action == MotionEvent.ACTION_POINTER_DOWN && !multiTouch) {
+            // End RecyclerView's velocity tracking and cancel a pending tap. Otherwise
+            // lifting one finger can fling the list or toggle the toolbar after a pinch.
+            MotionEvent cancel = MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            if (!ownsTouch) super.dispatchTouchEvent(cancel);
+            gestures.onTouchEvent(cancel);
+            cancel.recycle();
+            stopMotion();
+            multiTouch = ownsTouch = true;
+            requestDisallowInterceptTouchEvent(true);
         }
-        return super.dispatchTouchEvent(ev);
-    }
-
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (scaleDetector.isInProgress()) return true;
-        if (currentScale > 1.01f) return true;
-        if (ev.getPointerCount() > 1) return true;
-        return false;
-    }
-
-    @Override
-    public boolean onTouchEvent(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (isScaling) {
-                    isScaling = false;
-                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-                    if (currentScale < RESET_THRESHOLD) {
-                        animateZoomTo(1f, getWidth() / 2f, getHeight() / 2f);
-                    } else {
-                        notifyZoomSettled();
-                    }
-                }
-                break;
+        scaleDetector.onTouchEvent(event);
+        if (!multiTouch) {
+            gestures.onTouchEvent(event);
+        } else if (action == MotionEvent.ACTION_POINTER_UP && event.getPointerCount() == 2) {
+            int remaining = 1 - event.getActionIndex();
+            focusX = event.getX(remaining);
+            focusY = event.getY(remaining);
+        } else if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1) {
+            if (animator == null) pan(focusX - event.getX(), focusY - event.getY());
+            focusX = event.getX();
+            focusY = event.getY();
+        }
+        if (!ownsTouch) return super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            requestDisallowInterceptTouchEvent(false);
         }
         return true;
     }
 
-    @Override
-    public void computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            panX = scroller.getCurrX();
-            constrainPan();
-            applyTransform();
+    private void pan(float dx, float dy) {
+        panX -= dx;
+        applyPan();
+        scrollDocument(dy / scale);
+    }
+
+    private void scrollDocument(float delta) {
+        // Preserve sub-pixel movement. Rounding each move loses slow drags at 4–6x.
+        float exact = delta + remainderY;
+        int pixels = Math.round(exact);
+        remainderY = exact - pixels;
+        if (pixels != 0) list.scrollBy(0, pixels);
+    }
+
+    private void transform(float next, float oldX, float oldY, float newX, float newY) {
+        float previous = scale;
+        scale = Math.max(1f, Math.min(MAX_SCALE, next));
+        panX = newX - (oldX - panX) * (scale / previous);
+        applyTransform();
+        scrollDocument(oldY / previous - newY / scale);
+    }
+
+    private void applyPan() {
+        panX = Math.max(getWidth() * (1f - scale), Math.min(0f, panX));
+        list.setTranslationX(panX);
+    }
+
+    private void applyTransform() {
+        if (list == null) return;
+        list.setScaleX(scale);
+        list.setScaleY(scale);
+        applyPan();
+        int pad = getHeight() - Math.round(getHeight() / scale);
+        if (list.getPaddingBottom() != pad) list.setPadding(0, 0, 0, pad);
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (oldw > 0) panX *= (float) w / oldw;
+        applyTransform();
+    }
+
+    @Override public void computeScroll() {
+        if (horizontal.computeScrollOffset()) {
+            panX = horizontal.getCurrX();
+            applyPan();
             postInvalidateOnAnimation();
         }
     }
 
-    private void constrainPan() {
-        if (currentScale <= 1f) {
-            panX = 0f;
-            return;
-        }
-        int width = getWidth();
-        if (width <= 0) return;
-        float minPanX = width - width * currentScale;
-        panX = Math.max(minPanX, Math.min(0f, panX));
-        if (Math.abs(panX) < 0.5f) panX = 0f;
-    }
-
-    private void applyTransform() {
-        if (recyclerView == null) return;
-        recyclerView.setPivotX(0f);
-        recyclerView.setPivotY(0f);
-        recyclerView.setScaleX(currentScale);
-        recyclerView.setScaleY(currentScale);
-        recyclerView.setTranslationX(panX);
-        applyZoomPadding();
-    }
-
-    private void applyZoomPadding() {
-        if (recyclerView == null) return;
-        int viewportH = getHeight();
-        if (viewportH <= 0) return;
-        int desiredBottomPad = currentScale > 1.001f
-                ? Math.round(viewportH * (1f - 1f / currentScale))
-                : 0;
-        desiredBottomPad = Math.round(desiredBottomPad / 8f) * 8;
-        if (lastBottomPadding != desiredBottomPad || recyclerView.getPaddingBottom() != desiredBottomPad) {
-            lastBottomPadding = desiredBottomPad;
-            recyclerView.setClipToPadding(false);
-            recyclerView.setPadding(
-                    recyclerView.getPaddingLeft(),
-                    recyclerView.getPaddingTop(),
-                    recyclerView.getPaddingRight(),
-                    desiredBottomPad);
+    private void cancelAnimation() {
+        if (animator != null) {
+            animator.removeAllListeners();
+            animator.cancel();
+            animator = null;
         }
     }
 
-    private void cancelZoomAnimation() {
-        if (zoomAnimator != null && zoomAnimator.isRunning()) {
-            zoomAnimator.cancel();
-            zoomAnimator = null;
-        }
+    public void stopMotion() {
+        cancelAnimation();
+        horizontal.forceFinished(true);
+        if (list != null) list.stopScroll();
     }
 
-    private void animateZoomTo(float targetScale, float focusX, float focusY) {
-        cancelZoomAnimation();
-        float startScale = currentScale;
-        float startPanX = panX;
+    @Override protected void onDetachedFromWindow() {
+        stopMotion();
+        MotionEvent cancel = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        gestures.onTouchEvent(cancel);
+        cancel.recycle();
+        super.onDetachedFromWindow();
+    }
 
-        float rawTargetPanX;
-        if (targetScale <= 1.01f) {
-            rawTargetPanX = 0f;
-        } else {
-            rawTargetPanX = focusX - (focusX - panX) * (targetScale / currentScale);
-            int width = getWidth();
-            float minPan = width - width * targetScale;
-            rawTargetPanX = Math.max(minPan, Math.min(0f, rawTargetPanX));
-        }
-        final float targetPanX = rawTargetPanX;
-
-        int startScroll = recyclerView != null ? computeRvScroll() : 0;
-        float targetScrollF = startScroll + focusY * (1f / startScale - 1f / targetScale);
-        int targetScroll = Math.max(0, Math.round(targetScrollF));
-
-        zoomAnimator = ValueAnimator.ofFloat(0f, 1f);
-        zoomAnimator.setDuration(ZOOM_ANIMATION_MS);
-        zoomAnimator.setInterpolator(new DecelerateInterpolator());
-        int[] prevScroll = {startScroll};
-        zoomAnimator.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
-            currentScale = startScale + (targetScale - startScale) * f;
-            panX = startPanX + (targetPanX - startPanX) * f;
-            constrainPan();
-            applyTransform();
-            if (recyclerView != null) {
-                int wantScroll = Math.round(startScroll + (targetScroll - startScroll) * f);
-                recyclerView.scrollBy(0, wantScroll - prevScroll[0]);
-                prevScroll[0] = wantScroll;
+    private void animateZoomTo(float target, float x, float y) {
+        stopMotion();
+        animator = ValueAnimator.ofFloat(scale, target);
+        animator.setDuration(210L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        // Same focal-point math as pinch. RecyclerView scroll offsets are estimates
+        // for mixed-height pages and cannot serve as absolute coordinates.
+        animator.addUpdateListener(a -> transform((float) a.getAnimatedValue(), x, y, x, y));
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                animator = null;
+                notifySettled();
             }
         });
-        zoomAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                notifyZoomSettled();
-            }
-        });
-        zoomAnimator.start();
+        animator.start();
     }
 
-    private int computeRvScroll() {
-        if (recyclerView == null) return 0;
-        return recyclerView.computeVerticalScrollOffset();
-    }
-
-    private void notifyZoomSettled() {
-        if (onZoomSettledListener != null) {
-            onZoomSettledListener.onZoomSettled(currentScale);
-        }
+    private void notifySettled() {
+        if (settled != null) settled.onZoomSettled(scale);
     }
 }

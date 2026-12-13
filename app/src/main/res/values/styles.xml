@@ -7,4 +7,10 @@
         <item name="android:navigationBarColor">#101014</item>
         <item name="android:colorAccent">#5E7BFF</item>
     </style>
+    <style name="PhotoTheme" parent="AppTheme">
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowBackground">#181A20</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
 </resources>

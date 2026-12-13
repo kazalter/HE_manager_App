@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import kotlinx.coroutines.*
 import coil.ImageLoader
 import coil.load
 import coil.request.CachePolicy
@@ -53,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -65,8 +65,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.compose.ui.platform.LocalContext
 import com.hemanager.mobile.data.image.coverCacheKey
 import com.hemanager.mobile.data.image.bearerHeaders
-import com.hemanager.mobile.data.image.coverDecodeBucketPx
-import com.hemanager.mobile.data.image.coverImageRequest
 import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
 import com.hemanager.mobile.data.image.imageGalleryPlaceholderColor
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
@@ -140,10 +138,11 @@ internal fun NativeImageGalleryRecyclerV2(
     onMenu: () -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
-    onRecycler: (RecyclerView) -> Unit,
+    onOpenDetail: (Int) -> Unit,
+    onRecycler: (GalleryZoomView) -> Unit,
     onBackTopVisible: (Boolean) -> Unit,
     // inlineHeaders=false: 适配器跳过 4 个 header 行，让调用方在 Column 外部
-    // 自己渲染。配合 graphicsLayer scale，pinch 视觉缩放只作用在瓦片上而不放大顶栏。
+    // 自己渲染，缩放时保持顶栏固定。
     inlineHeaders: Boolean = true,
     // 原生 pinch：调用 MainActivity.setImageGalleryPinchTouchListener 注册/反注册。
     // false 时不注册（保持旧 Compose 修饰符路径或纯无 pinch）；true 时 RecyclerView
@@ -163,7 +162,7 @@ internal fun NativeImageGalleryRecyclerV2(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            RecyclerView(context).apply {
+            GalleryZoomView(context).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 overScrollMode = View.OVER_SCROLL_NEVER
                 clipToPadding = true
@@ -171,16 +170,7 @@ internal fun NativeImageGalleryRecyclerV2(
                 setPadding(0, 0, 0, dpView(this, 28))
                 itemAnimator = null
                 setHasFixedSize(true)
-                setItemViewCacheSize(columns * 4)
-                // 注册原生 pinch 监听（如果启用且能拿到 MainActivity 引用）。
-                // MainActivity 内部维护 WeakHashMap<RecyclerView, Listener>，重复注册会先反注册旧的。
-                mainActivity?.setImageGalleryPinchTouchListener(
-                    recyclerView = this,
-                    enabled = pinchZoomEnabled,
-                    onPinchStart = onPinchStart,
-                    onPinch = onPinch,
-                    onPinchEnd = onPinchEnd
-                )
+                setItemViewCacheSize(columns * 2)
                 val galleryAdapter = NativeImageGalleryAdapterV2(
                     context = context,
                     coverImageLoader = coverImageLoader,
@@ -218,17 +208,9 @@ internal fun NativeImageGalleryRecyclerV2(
                 }
                 addOnScrollListener(object : RecyclerView.OnScrollListener() {
                     override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                        val galleryAdapter = recyclerView.adapter as? NativeImageGalleryAdapterV2 ?: return
-                        val idle = newState == RecyclerView.SCROLL_STATE_IDLE
-                        galleryAdapter.networkAllowed = idle
-                        if (idle) {
-                            val lm = recyclerView.layoutManager as? GridLayoutManager ?: return
-                            val first = lm.findFirstVisibleItemPosition().coerceAtLeast(0)
-                            val last = lm.findLastVisibleItemPosition().coerceAtLeast(first)
-                            if (last >= first) {
-                                galleryAdapter.notifyItemRangeChanged(first, last - first + 1, "network")
-                            }
-                        }
+                        if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                            galleryAdapter.warmNeighbors(recyclerView)
+                        } else galleryAdapter.cancelWarmup()
                     }
 
                     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
@@ -236,6 +218,9 @@ internal fun NativeImageGalleryRecyclerV2(
                         val first = lm.findFirstVisibleItemPosition()
                         val visible = first > 1 || recyclerView.computeVerticalScrollOffset() > 360
                         onBackTopVisible(visible)
+                        if (dx == 0 && dy == 0 && recyclerView.scrollState == RecyclerView.SCROLL_STATE_IDLE) {
+                            galleryAdapter.warmNeighbors(recyclerView)
+                        }
                     }
                 })
                 onRecycler(this)
@@ -245,11 +230,8 @@ internal fun NativeImageGalleryRecyclerV2(
             val lm = recyclerView.layoutManager as? GridLayoutManager
             if (lm?.spanCount != columns) {
                 lm?.spanCount = columns
-                recyclerView.setItemViewCacheSize(columns * 4)
+                recyclerView.setItemViewCacheSize(columns * 2)
             }
-            // Re-register pinch listener so 当 enabled 切换（如离开图片库进入视频库）
-            // 或回调更新（state 闭包刷新）时，监听器永远指向最新闭包。MainActivity 内
-            // 部对同一个 RecyclerView 会先反注册旧的再加新的，重复调用安全。
             mainActivity?.setImageGalleryPinchTouchListener(
                 recyclerView = recyclerView,
                 enabled = pinchZoomEnabled,
@@ -258,6 +240,7 @@ internal fun NativeImageGalleryRecyclerV2(
                 onPinchEnd = onPinchEnd
             )
             val galleryAdapter = recyclerView.adapter as NativeImageGalleryAdapterV2
+            galleryAdapter.openDetail = onOpenDetail
             galleryAdapter.updateConfig(
                 serverUrl = serverUrl,
                 token = token,
@@ -284,11 +267,15 @@ internal fun NativeImageGalleryRecyclerV2(
             )
             galleryAdapter.submitItems(items)
             onRecycler(recyclerView)
+        },
+        onRelease = { view ->
+            view.cancelPreview()
+            mainActivity?.setImageGalleryPinchTouchListener(view, false, {}, { _, _ -> }, {})
         }
     )
 }
 
-private class NativeImageGalleryAdapterV2(
+internal class NativeImageGalleryAdapterV2(
     private val context: android.content.Context,
     private val coverImageLoader: coil.ImageLoader,
     private var serverUrl: String,
@@ -315,7 +302,7 @@ private class NativeImageGalleryAdapterV2(
     private var onRetry: () -> Unit,
     // inlineHeaders=false: 跳过 4 个固定 header 行（top bar / 搜索过滤 / error / loading）。
     // 用于 pinch-zoom 时只想缩放瓦片但保持顶部 UI 不变的场景——调用方在 RecyclerView 外
-    // 的 Column 里渲染 header。这样 graphicsLayer 的 scale 不会放大搜索栏字体。
+    // 的 Column 里渲染 header。
     private val inlineHeaders: Boolean = true
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private val viewTypeHeader = 1
@@ -326,7 +313,52 @@ private class NativeImageGalleryAdapterV2(
     private val viewTypeTile = 6
     private val fixedHeaderCount = if (inlineHeaders) 4 else 0
     private var items: List<MediaItem> = emptyList()
-    var networkAllowed: Boolean = true
+    var openDetail: (Int) -> Unit = {}
+    val photoCount get() = items.size
+    // One shared request size across all column counts. Zoom can reuse the exact bitmap
+    // immediately instead of clearing a tile and requesting a different cache key.
+    private val decodePx = 320
+    private val cacheKeys = android.util.LruCache<String, coil.memory.MemoryCache.Key>(192)
+    private var warmup: Job? = null
+
+    fun cachedPhoto(position: Int): android.graphics.Bitmap? {
+        val item = items.getOrNull(position) ?: return null
+        val path = item.coverPath ?: return null
+        val key = cacheKeys.get(path) ?: run {
+            val url = coverUrl(serverUrl, item) ?: return null
+            coil.memory.MemoryCache.Key(coverCacheKey(url, decodePx, decodePx)).also { cacheKeys.put(path, it) }
+        }
+        return coverImageLoader.memoryCache?.get(key)?.bitmap
+    }
+
+    fun placeholder(position: Int) = imageGalleryPlaceholderColor(items[position].title).toArgbInt()
+
+    fun cancelWarmup() {
+        warmup?.cancel()
+        warmup = null
+    }
+
+    fun warmNeighbors(view: RecyclerView, center: Int? = null, urgent: Boolean = false) {
+        if (inlineHeaders || items.isEmpty() || view.width == 0 || !view.isAttachedToWindow) return
+        val layout = view.layoutManager as GridLayoutManager
+        val first = layout.findFirstVisibleItemPosition()
+        val last = layout.findLastVisibleItemPosition()
+        if (first < 0 || last < first) return
+        val pivot = center ?: (first + last) / 2
+        val rows = kotlin.math.ceil(view.height.toFloat() * imageGalleryMaxColumns / view.width).toInt()
+        val radius = (rows / 2 + 2) * imageGalleryMaxColumns
+        val from = (pivot - radius).coerceIn(0, (items.size - radius * 2).coerceAtLeast(0))
+        val positions = (from until minOf(from + radius * 2, items.size))
+            .filter { it !in first..last }.sortedBy { kotlin.math.abs(it - pivot) }
+        if (urgent && warmup?.isActive == true) return
+        cancelWarmup()
+        warmup = CoroutineScope(Dispatchers.Main.immediate).launch {
+            if (!urgent) delay(80)
+            warmCovers(context, coverImageLoader, serverUrl, token, items, positions, decodePx, decodePx) {
+                if ((view as? GalleryZoomView)?.previewing == true) view.postInvalidateOnAnimation()
+            }
+        }
+    }
 
     init {
         setHasStableIds(true)
@@ -483,7 +515,6 @@ private class NativeImageGalleryAdapterV2(
         val structureChanged =
             this.tilePx != tilePx ||
                 this.columns != columns ||
-                this.interactionsEnabled != interactionsEnabled ||
                 this.serverUrl != serverUrl ||
                 this.token != token ||
                 (
@@ -498,6 +529,7 @@ private class NativeImageGalleryAdapterV2(
                             this.statusFilters != statusFilters
                         )
                     )
+        if (this.serverUrl != serverUrl || this.token != token) cacheKeys.evictAll()
         this.serverUrl = serverUrl
         this.token = token
         this.loading = loading
@@ -529,6 +561,7 @@ private class NativeImageGalleryAdapterV2(
     fun submitItems(nextItems: List<MediaItem>) {
         val previousItems = items
         if (previousItems == nextItems) return
+        cancelWarmup()
         val previousEmpty = hasEmptyRow()
         val nextEmpty = !loading && error == null && nextItems.isEmpty()
         // Include empty/header rows in the diff so transitions into or out of an
@@ -652,13 +685,20 @@ private class NativeImageGalleryAdapterV2(
         holder.favoriteBadge.visibility = if (item.favorite) View.VISIBLE else View.GONE
         holder.missingBadge.visibility = if (item.missing) View.VISIBLE else View.GONE
         holder.itemView.contentDescription = item.title
-        holder.itemView.isEnabled = interactionsEnabled && !item.missing
+        holder.itemView.isEnabled = true
+        holder.itemView.setOnLongClickListener {
+            val position = holder.bindingAdapterPosition
+            val current = items.getOrNull(position - tileStartPosition())
+            if (!interactionsEnabled || current == null) return@setOnLongClickListener false
+            openDetail(current.id)
+            true
+        }
         holder.itemView.setOnClickListener {
             val position = holder.bindingAdapterPosition
             if (position != RecyclerView.NO_POSITION && getItemViewType(position) == viewTypeTile) {
                 val current = items.getOrNull(position - tileStartPosition())
-                if (interactionsEnabled && current != null && !current.missing) {
-                    openItem(context, current, serverUrl, token, false, playlist)
+                if (interactionsEnabled && current != null) {
+                    if (current.missing) openDetail(current.id) else openItem(context, current, serverUrl, token, false, playlist)
                 }
             }
         }
@@ -671,16 +711,17 @@ private class NativeImageGalleryAdapterV2(
             holder.imageView.setImageDrawable(null)
             return
         }
-        val decodePx = imageGalleryDecodeBucketPx(tilePx, columns)
         val key = coverCacheKey(url, decodePx, decodePx)
-        // 同一张图、同样尺寸、而且已经画上去了 —— 直接复用。滚动停下来时
-        // onScrollStateChanged 会对可见区间发一次 notifyItemRangeChanged，
-        // 没有这个判断的话每次停手所有可见瓦片都要重新发一轮 Coil 请求。
-        if (holder.boundKey == key && holder.imageView.drawable != null) return
+        if (holder.boundKey == key && (holder.imageView.drawable != null || holder.disposable?.isDisposed == false)) return
 
         holder.disposable?.dispose()
-        holder.imageView.setImageDrawable(null)
+        holder.disposable = null
         holder.boundKey = key
+        cachedPhoto(itemPosition)?.let {
+            holder.imageView.setImageBitmap(it)
+            return
+        }
+        holder.imageView.setImageDrawable(null)
         holder.disposable = holder.imageView.load(url, imageLoader = coverImageLoader) {
             size(decodePx, decodePx)
             scale(Scale.FILL)
@@ -689,7 +730,7 @@ private class NativeImageGalleryAdapterV2(
             diskCacheKey(key)
             memoryCachePolicy(CachePolicy.ENABLED)
             diskCachePolicy(CachePolicy.ENABLED)
-            networkCachePolicy(if (networkAllowed) CachePolicy.ENABLED else CachePolicy.DISABLED)
+            networkCachePolicy(CachePolicy.ENABLED)
             if (token.isNotBlank()) headers(bearerHeaders(token))
             crossfade(false)
         }

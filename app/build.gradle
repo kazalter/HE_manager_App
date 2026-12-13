@@ -4,7 +4,6 @@ plugins {
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
-configurations { gdxNatives }
 
 android {
     namespace "com.hemanager.mobile"
@@ -41,7 +40,6 @@ android {
     buildFeatures {
         compose true
     }
-    sourceSets.main.jniLibs.srcDir "$buildDir/generated/gdx-jni"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -61,13 +59,6 @@ dependencies {
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.json:json:20240303"
     testImplementation "com.squareup.okhttp3:mockwebserver:4.12.0"
-    implementation "com.esotericsoftware.spine:spine-libgdx:4.1.0"
-    def gdxVersion = "1.13.1" // Keep Java/JNI versions together; Android natives support 16 KB pages.
-    implementation "com.badlogicgames.gdx:gdx:$gdxVersion"
-    implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
-    ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"].each { abi ->
-        gdxNatives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-$abi"
-    }
     def composeBom = platform("androidx.compose:compose-bom:2024.10.00")
     implementation composeBom
     androidTestImplementation composeBom
@@ -99,15 +90,3 @@ dependencies {
 
     testImplementation "junit:junit:4.13.2"
 }
-
-tasks.register("extractGdxNatives") {
-    inputs.files(configurations.gdxNatives)
-    outputs.dir("$buildDir/generated/gdx-jni")
-    doLast {
-        configurations.gdxNatives.files.each { jar ->
-            def abi = ["armeabi-v7a", "arm64-v8a", "x86_64", "x86"].find { jar.name.endsWith("natives-${it}.jar") }
-            copy { from zipTree(jar); into "$buildDir/generated/gdx-jni/$abi"; include "*.so" }
-        }
-    }
-}
-tasks.named("preBuild").configure { dependsOn("extractGdxNatives") }

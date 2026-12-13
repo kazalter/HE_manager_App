@@ -18,27 +18,16 @@ import com.hemanager.mobile.MediaItem
 
 import android.widget.Toast
 import coil.compose.AsyncImage
-import coil.load
-import coil.request.Disposable
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,18 +39,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -73,7 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,32 +65,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -117,24 +87,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hemanager.mobile.data.HePrefs
 import com.hemanager.mobile.data.image.coverDecodeBucketPx
 import com.hemanager.mobile.data.image.coverImageRequest
-import com.hemanager.mobile.data.image.imageGalleryDecodeBucketPx
-import com.hemanager.mobile.data.image.isCoverInMemory
 import com.hemanager.mobile.data.media.MediaPagingController
 import com.hemanager.mobile.data.media.MediaQuery
-import com.hemanager.mobile.data.media.ServerMediaPageLoader
-import com.hemanager.mobile.feature.login.LoginScreen
-import com.hemanager.mobile.ui.components.BrandMark
-import com.hemanager.mobile.ui.components.GlassPanel
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class FilterOption(val label: String, val value: String)
-data class GalleryPinchAnchor(val itemIndex: Int, val topOffsetPx: Int)
 enum class LibraryViewMode { Large, Grid, Detail }
 internal val imageGalleryMinTileDp = 46f
 internal val imageGalleryMaxTileDp = 150f
@@ -208,13 +169,15 @@ private fun LibraryContent(
 ) {
     val context = LocalContext.current
     val coverImageLoader = LocalCoverImageLoader.current
-    val hostUiController = com.hemanager.mobile.ui.host.LocalHostUiController.current
     val scope = rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val galleryPrefs = remember { HePrefs(context) }
     // Read the shared preference on each fresh screen entry, so library/favorites
     // use the latest choice instead of restoring a stale per-tab column count.
-    var libraryGridColumns by remember { mutableIntStateOf(galleryPrefs.libraryGridColumns) }
+    var libraryGridColumns by remember(contentWidth) {
+        mutableIntStateOf(if (galleryPrefs.hasLibraryGridColumns) galleryPrefs.libraryGridColumns
+            else (contentWidth.value / 190f).toInt().coerceIn(2, 6))
+    }
     var mediaType by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf("") }
     var sourceFilter by rememberSaveable { mutableStateOf("all") }
@@ -246,65 +209,6 @@ private fun LibraryContent(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var filterSheetOpen by remember { mutableStateOf(false) }
 
-    // --- Drawer snap safety-net ---
-    // Activity dispatchTouchEvent edge gesture and the Compose ModalNavigationDrawer
-    // AnchoredDraggable both track the same touch events. In some release-timing
-    // scenarios the AnchoredDraggable settle never fires, leaving the drawer visually
-    // stuck at a mid-position. This monitors the offset: if animation has stopped
-    // and the offset is not at the settled Closed or Open positions, force-snap it.
-    LaunchedEffect(drawerState) {
-        snapshotFlow {
-            Triple(
-                drawerState.currentOffset,
-                drawerState.isAnimationRunning,
-                drawerState.currentValue
-            )
-        }.collectLatest { (offset, animating, currentValue) ->
-            if (animating || offset.isNaN()) return@collectLatest
-            
-            val drawerWidthPx = with(density) { 320.dp.toPx() }
-            val expectedOffset = if (currentValue == DrawerValue.Closed) -drawerWidthPx else 0f
-            val isStuck = kotlin.math.abs(offset - expectedOffset) > 1f
-            
-            if (isStuck) {
-                delay(300)
-                // Re-check after delay to ensure it's still stuck and not animating
-                val postOffset = drawerState.currentOffset
-                val postAnimating = drawerState.isAnimationRunning
-                val postValue = drawerState.currentValue
-                if (!postAnimating && !postOffset.isNaN()) {
-                    val postExpectedOffset = if (postValue == DrawerValue.Closed) -drawerWidthPx else 0f
-                    if (kotlin.math.abs(postOffset - postExpectedOffset) > 1f) {
-                        scope.launch {
-                            // Snap to whichever side it is closer to
-                            if (postOffset > -drawerWidthPx / 2f) {
-                                drawerState.open()
-                            } else {
-                                drawerState.close()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Edge drawer gesture bridge: for Compose lists the ModalNavigationDrawer handles
-    // its own gestures; for the image gallery (AndroidView/RecyclerView) the Activity-
-    // level dispatchTouchEvent edge gesture fires drawerState.open() as a fallback.
-    DisposableEffect(hostUiController, drawerState, scope) {
-        hostUiController.setEdgeDrawerOpenRequester {
-            scope.launch { drawerState.open() }
-        }
-        hostUiController.setEdgeDrawerGestureEnabled(true)
-        onDispose {
-            hostUiController.setEdgeDrawerGestureEnabled(false)
-            hostUiController.setEdgeDrawerOpenRequester(null)
-        }
-    }
-    LaunchedEffect(hostUiController, mediaType) {
-        hostUiController.setEdgeDrawerGestureEnabled(mediaType == "image")
-    }
     var tagSheetItem by remember { mutableStateOf<MediaItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var unauthorizedHandled by remember { mutableStateOf(false) }
@@ -322,25 +226,15 @@ private fun LibraryContent(
         LibraryViewMode.Grid -> libraryGridColumns.coerceIn(1, maxLibraryColumns)
         LibraryViewMode.Detail -> 1
     }
-    val mediaRows = remember(visibleItems, columns) { visibleItems.chunked(columns) }
+    val mediaRows = remember(visibleItems, columns, mediaType) {
+        if (mediaType == "image") emptyList() else visibleItems.chunked(columns)
+    }
     val listState = rememberLazyListState()
-    val imageGridState = rememberLazyGridState()
-    var coverPrefetchJob by remember { mutableStateOf<Job?>(null) }
-    val coverPrefetchDisposables = remember { mutableListOf<coil.request.Disposable>() }
-    var visibleCoverWarmupJob by remember { mutableStateOf<Job?>(null) }
-    val visibleCoverWarmupDisposables = remember { mutableListOf<coil.request.Disposable>() }
-    var imageGalleryRecyclerView by remember { mutableStateOf<RecyclerView?>(null) }
+    var imageGalleryRecyclerView by remember { mutableStateOf<GalleryZoomView?>(null) }
     var imageGallerySavedPosition by rememberSaveable { mutableIntStateOf(0) }
     var imageGallerySavedOffset by rememberSaveable { mutableIntStateOf(0) }
     var imageGalleryRestorePending by remember { mutableStateOf(true) }
     var imageGalleryBackTopVisible by remember { mutableStateOf(false) }
-    var imageGalleryCurrentColumns by remember { mutableStateOf(5) }
-    val imageGalleryNetworkAllowed = remember { AtomicBoolean(true) }
-    val imageGalleryNetworkAllowedProvider = remember(imageGalleryNetworkAllowed) {
-        { imageGalleryNetworkAllowed.get() }
-    }
-    val imageGalleryLastPrefetchStart = remember { AtomicInteger(0) }
-    var imageGalleryLoadGeneration by remember { mutableIntStateOf(0) }
     val showBackToTopButton by remember {
         derivedStateOf {
             if (mediaType == "image") {
@@ -384,11 +278,25 @@ private fun LibraryContent(
                 imageGallerySavedOffset = layout.findViewByPosition(first)?.top ?: 0
                 val last = layout.findLastVisibleItemPosition()
                 val total = recyclerView.adapter?.itemCount ?: 0
-                if (total > 0 && last >= total - 11) pagingController.append()
+                val rows = (recyclerView.height * imageGalleryMaxColumns / recyclerView.width.coerceAtLeast(1)) + 2
+                val lookAhead = (rows * imageGalleryMaxColumns / 2).coerceAtLeast(12)
+                if (total > 0 && last >= total - lookAhead) pagingController.append()
             }
         }
         recyclerView.addOnScrollListener(listener)
         onDispose { recyclerView.removeOnScrollListener(listener) }
+    }
+
+    // A portrait tablet at seven columns can show more than one API page.
+    // Fetch enough metadata before the first zoom, even without a scroll event.
+    LaunchedEffect(imageGalleryRecyclerView, allItems.size, mediaType) {
+        val view = imageGalleryRecyclerView ?: return@LaunchedEffect
+        if (mediaType != "image" || allItems.isEmpty() || pagingState.query.mediaType != "image") return@LaunchedEffect
+        withFrameNanos { }
+        if (view.width > 0 && view.height > 0) {
+            val denseRows = view.height * imageGalleryMaxColumns / view.width + 2
+            if (allItems.size < denseRows * imageGalleryMaxColumns) pagingController.append()
+        }
     }
 
     LaunchedEffect(imageGalleryRecyclerView, allItems.size, imageGalleryRestorePending) {
@@ -406,298 +314,38 @@ private fun LibraryContent(
             imageGalleryRestorePending = false
         }
     }
-    // 列数是 pinch 的主单位（用户偏好稳定值就是列数，不是瓦片像素）。pinch 期间
-    // 只动 pinchVisualScale，不动 spanCount；松手时一次性 swap 列数 + snap scale 回 1。
-    val initialImageGalleryColumns = remember {
-        galleryPrefs.galleryColumns.coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns)
+    var imageGalleryStableColumns by remember {
+        mutableIntStateOf(galleryPrefs.galleryColumns.coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns))
     }
-    var imageGalleryStableColumns by remember { mutableIntStateOf(initialImageGalleryColumns) }
-    var imageGalleryPinchStartColumns by remember { mutableIntStateOf(initialImageGalleryColumns) }
-    var imageGalleryColumnsMigrated by remember {
-        mutableStateOf(galleryPrefs.hasGalleryColumns)
-    }
+    var imageGalleryColumnsMigrated by remember { mutableStateOf(galleryPrefs.hasGalleryColumns) }
     var imageGalleryPinching by remember { mutableStateOf(false) }
-    // pinch 松手后 visual-scale animateTo→snap 阶段为 true，期间禁止 prefetch/warmup
-    // 这样新瓦片 decode 不会跟旧帧打架。settle 完成后回 false。
-    var imageGallerySettling by remember { mutableStateOf(false) }
-    var imageGalleryInteractionsEnabled by remember { mutableStateOf(true) }
-    var imageGalleryAnchor by remember { mutableStateOf<GalleryPinchAnchor?>(null) }
-    var imageGalleryAnchorJob by remember { mutableStateOf<Job?>(null) }
-    // 当前实际渲染的瓦片 dp（由列数 + 容器宽度推算）。由 gallery 渲染块在 BoxWithConstraints
-    // 内 LaunchedEffect 更新；下游 prefetch/warmup/decode-size 逻辑读它来选合适的图大小。
-    var renderedImageTileDp by remember { mutableFloatStateOf(78f) }
-    // Visual-scale pinch 模型：pinch 期间只通过 graphicsLayer 把 RecyclerView 容器
-    // scaleX/Y，spanCount 不变；松手 animateTo(handoffScale)，handoff 时刻 (oldTile×scale)
-    // == newTile×1，所以同帧 swap 列数 + snap scale=1 视觉上无缝。
-    val pinchVisualScale = remember { Animatable(1f) }
-    var pinchFocalPx by remember { mutableStateOf(Offset(0f, 0f)) }
-    var pinchRecyclerSizePx by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val swipeController = remember { SwipeRevealController() }
 
-    fun imageGalleryTileForColumns(availableWidthDp: Float, gapDp: Float, columns: Int): Float {
-        return ((availableWidthDp - gapDp * (columns - 1)) / columns).coerceAtLeast(1f)
-    }
-
-    fun nearestImageGalleryPreset(sizeDp: Float, availableWidthDp: Float, gapDp: Float): Float {
-        return (imageGalleryMinColumns..imageGalleryMaxColumns)
-            .map { columns -> imageGalleryTileForColumns(availableWidthDp, gapDp, columns) }
-            .minByOrNull { abs(it - sizeDp) }
-            ?: imageGalleryTileForColumns(availableWidthDp, gapDp, 5)
-    }
-
-    fun captureImageGalleryAnchor(focalPoint: Offset): GalleryPinchAnchor? {
-        // 用真实的图廊 RecyclerView 而不是 LazyGridState（后者在当前架构下不挂在
-        // 图廊路径上，只是历史遗留 state）。挑离 focal 最近的可见瓦片作锚点。
-        val recyclerView = imageGalleryRecyclerView ?: return null
-        val nativeHeaderCount = 4  // Gallery adapter 默认 inlineHeaders=true 时 4 个 header
-        val closest = (0 until recyclerView.childCount)
-            .mapNotNull { idx ->
-                val child = recyclerView.getChildAt(idx) ?: return@mapNotNull null
-                val adapterPosition = recyclerView.getChildAdapterPosition(child)
-                // inlineHeaders=false 时实际 header 0 个，>= 0 的位置都是瓦片；
-                // inlineHeaders=true 时跳过前 nativeHeaderCount。这里用宽松条件 >= 0。
-                if (adapterPosition < 0) return@mapNotNull null
-                val centerX = child.left + child.width / 2f
-                val centerY = child.top + child.height / 2f
-                Triple(child, adapterPosition, abs(centerX - focalPoint.x) + abs(centerY - focalPoint.y))
-            }
-            .minByOrNull { it.third }
-            ?: return null
-        return GalleryPinchAnchor(
-            itemIndex = closest.second,
-            topOffsetPx = closest.first.top
-        )
-    }
-
-    fun scheduleImageGalleryAnchorCorrection() {
-        val anchor = imageGalleryAnchor ?: return
-        val recyclerView = imageGalleryRecyclerView ?: return
-        imageGalleryAnchorJob?.cancel()
-        imageGalleryAnchorJob = scope.launch {
-            withFrameNanos { }
-            (recyclerView.layoutManager as? GridLayoutManager)
-                ?.scrollToPositionWithOffset(anchor.itemIndex, anchor.topOffsetPx)
-        }
-    }
-
-    fun coverPrefetchStartIndex(): Int {
-        val visibleIds = if (mediaType == "image") {
-            imageGridState.layoutInfo.visibleItemsInfo.mapNotNull {
-                (it.key as? String)?.removePrefix("image-gallery-")?.toIntOrNull()
-            }
-        } else {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
-                val key = info.key as? String
-                when {
-                    key?.startsWith("large-") == true -> key.removePrefix("large-").toIntOrNull()
-                    key?.startsWith("detail-") == true -> key.removePrefix("detail-").toIntOrNull()
-                    key?.startsWith("grid-") == true -> key.removePrefix("grid-").toIntOrNull()
-                    else -> null
-                }
-            }
-        }
-        val firstVisibleId = visibleIds.firstOrNull() ?: return 0
-        return visibleItems.indexOfFirst { it.id == firstVisibleId }.coerceAtLeast(0)
-    }
-
-    fun imageGalleryVisibleMediaIndices(): List<Int> {
-        if (mediaType != "image") return emptyList()
-        return imageGridState.layoutInfo.visibleItemsInfo.mapNotNull {
-            val id = (it.key as? String)
-                ?.removePrefix("image-gallery-")
-                ?.toIntOrNull()
-                ?: return@mapNotNull null
-            visibleItems.indexOfFirst { media -> media.id == id }.takeIf { index -> index >= 0 }
-        }
-    }
-
-    fun imageGalleryWarmupMediaIndices(): List<Int> {
-        val visibleIndices = imageGalleryVisibleMediaIndices()
-        if (visibleIndices.isNotEmpty()) return visibleIndices
-        val startIndex = coverPrefetchStartIndex()
-        val fallbackCount = imageGalleryCurrentColumns.coerceIn(3, 7) * 4
-        return (startIndex until (startIndex + fallbackCount))
-            .filter { it in visibleItems.indices }
-    }
-
-    fun coverPrefetchSize(): Pair<Int, Int> {
-        return if (mediaType == "image") {
-            val tilePx = with(density) { renderedImageTileDp.dp.toPx().roundToInt() }
-            val px = imageGalleryDecodeBucketPx(tilePx, imageGalleryCurrentColumns)
-            px to px
-        } else {
-            val widthDp = if (viewMode == LibraryViewMode.Detail) 68f else
-                ((contentWidth.value - 32f - 12f * (columns - 1)) / columns).coerceAtLeast(1f)
-            val widthPx = with(density) { widthDp.dp.toPx().roundToInt() }
-            widthPx to (widthPx * 4f / 3f).roundToInt()
-        }
-    }
-
-    fun cancelCoverPrefetches() {
-        coverPrefetchJob?.cancel()
-        synchronized(coverPrefetchDisposables) {
-            coverPrefetchDisposables.forEach { it.dispose() }
-            coverPrefetchDisposables.clear()
-        }
-    }
-
-    fun cancelVisibleCoverWarmup() {
-        visibleCoverWarmupJob?.cancel()
-        synchronized(visibleCoverWarmupDisposables) {
-            visibleCoverWarmupDisposables.forEach { it.dispose() }
-            visibleCoverWarmupDisposables.clear()
-        }
-    }
-
-    fun scheduleVisibleCoverWarmup(deferMs: Long = 0L) {
-        if (mediaType != "image") return
-        cancelVisibleCoverWarmup()
-        val visibleIndices = imageGalleryWarmupMediaIndices()
-        if (visibleIndices.isEmpty()) return
-        val (reqWidth, reqHeight) = coverPrefetchSize()
-        val itemsToLoad = visibleIndices
-            .distinct()
-            .mapNotNull { visibleItems.getOrNull(it) }
-            .filter { item ->
-                val url = coverUrl(serverUrl, item)
-                url != null && !coverImageLoader.isCoverInMemory(url, reqWidth, reqHeight)
-            }
-        if (itemsToLoad.isEmpty()) return
-        logImageGalleryPerf(
-            "visible warmup scheduled count=${itemsToLoad.size} size=${reqWidth}x$reqHeight defer=$deferMs visible=${imageGalleryVisibleMediaIndices().isNotEmpty()}"
-        )
-        visibleCoverWarmupJob = scope.launch(Dispatchers.IO) warmup@{
-            if (deferMs > 0L) delay(deferMs)
-            if (!imageGalleryNetworkAllowed.get()) return@warmup
-            itemsToLoad.chunked(imageGalleryCurrentColumns.coerceIn(3, 7)).forEach { chunk ->
-                if (!imageGalleryNetworkAllowed.get()) return@warmup
-                coroutineScope {
-                    chunk.forEach { item ->
-                        launch {
-                            val url = coverUrl(serverUrl, item) ?: return@launch
-                            val disposable = coverImageLoader.enqueue(
-                                coverImageRequest(
-                                    context,
-                                    url,
-                                    reqWidth,
-                                    reqHeight,
-                                    crossfadeMillis = 0,
-                                    authToken = token,
-                                )
-                            )
-                            synchronized(visibleCoverWarmupDisposables) {
-                                visibleCoverWarmupDisposables.add(disposable)
-                            }
-                        }
-                    }
-                }
-                delay(24L)
-            }
-        }
-    }
-
-    fun scheduleCoverPrefetch(deferMs: Long = if (mediaType == "image") 220L else 0L) {
-        cancelCoverPrefetches()
-        val (reqWidth, reqHeight) = coverPrefetchSize()
-        val itemsToPrefetch = if (mediaType == "image") {
-            val visibleIndices = imageGalleryVisibleMediaIndices()
-            if (visibleIndices.isNotEmpty()) {
-                val firstVisible = visibleIndices.minOrNull() ?: 0
-                val lastVisible = visibleIndices.maxOrNull() ?: firstVisible
-                val previousStart = imageGalleryLastPrefetchStart.getAndSet(firstVisible)
-                val scrollingDown = firstVisible >= previousStart
-                val forwardRows = when {
-                    imageGalleryCurrentColumns >= 6 -> 2
-                    imageGalleryCurrentColumns == 5 -> 3
-                    else -> 4
-                }
-                val aheadCount = imageGalleryCurrentColumns * if (scrollingDown) forwardRows else 1
-                val behindCount = imageGalleryCurrentColumns * if (scrollingDown) 1 else 2
-                val ahead = ((lastVisible + 1)..(lastVisible + aheadCount))
-                    .filter { it in visibleItems.indices }
-                val behind = ((firstVisible - behindCount) until firstVisible)
-                    .filter { it in visibleItems.indices }
-                if (scrollingDown) {
-                    ahead + behind.asReversed()
-                } else {
-                    behind.asReversed() + ahead
-                }
-                    .distinct()
-                    .mapNotNull { visibleItems.getOrNull(it) }
-            } else {
-                val startIndex = coverPrefetchStartIndex()
-                val beforeCount = (imageGalleryCurrentColumns / 2).coerceAtLeast(1)
-                val afterCount = imageGalleryCurrentColumns * 3
-                visibleItems
-                    .drop((startIndex - beforeCount).coerceAtLeast(0))
-                    .take(beforeCount + afterCount)
-            }
-        } else {
-            val startIndex = coverPrefetchStartIndex()
-            visibleItems
-                .drop((startIndex - 8).coerceAtLeast(0))
-                .take(64)
-        }.filter { item ->
-            val url = coverUrl(serverUrl, item)
-            url != null && !coverImageLoader.isCoverInMemory(url, reqWidth, reqHeight)
-        }
-        if (itemsToPrefetch.isEmpty()) return
-        if (mediaType == "image") {
-            logImageGalleryPerf(
-                "prefetch scheduled count=${itemsToPrefetch.size} size=${reqWidth}x$reqHeight cols=$imageGalleryCurrentColumns defer=$deferMs"
-            )
-        }
-        coverPrefetchJob = scope.launch(Dispatchers.IO) prefetch@{
-            if (deferMs > 0L) delay(deferMs)
-            if (mediaType == "image" && !imageGalleryNetworkAllowed.get()) return@prefetch
-            val chunkSize = if (mediaType == "image") 1 else 18
-            val chunkDelay = if (mediaType == "image") 120L else 24L
-            itemsToPrefetch.chunked(chunkSize).forEach { chunk ->
-                if (mediaType == "image" && !imageGalleryNetworkAllowed.get()) return@prefetch
-                coroutineScope {
-                    chunk.forEach { item ->
-                        launch {
-                            val url = coverUrl(serverUrl, item) ?: return@launch
-                            val disposable = coverImageLoader.enqueue(
-                                coverImageRequest(
-                                    context,
-                                    url,
-                                    reqWidth,
-                                    reqHeight,
-                                    crossfadeMillis = 0,
-                                    authToken = token,
-                                )
-                            )
-                            synchronized(coverPrefetchDisposables) {
-                                coverPrefetchDisposables.add(disposable)
-                            }
-                        }
-                    }
-                }
-                delay(chunkDelay)
-            }
-        }
-    }
-
-    LaunchedEffect(
-        visibleItems.size,
-        mediaType,
-        statusFilter,
-        search,
-        sortFilter,
-        viewMode,
-        renderedImageTileDp.roundToInt(),
-        imageGalleryPinching,
-        imageGallerySettling
-    ) {
-        if (visibleItems.isEmpty()) return@LaunchedEffect
-        if (mediaType == "image" && (imageGalleryPinching || imageGallerySettling)) return@LaunchedEffect
-        delay(180L)
-        if (mediaType == "image") {
-            scheduleVisibleCoverWarmup()
-            scheduleCoverPrefetch(deferMs = 420L)
-        } else {
-            scheduleCoverPrefetch()
+    val coverWidth = if (viewMode == LibraryViewMode.Detail) 68f else
+        ((contentWidth.value - 32f - 12f * (columns - 1)) / columns).coerceAtLeast(1f)
+    val coverWidthPx = with(density) { coverWidth.dp.roundToPx() }
+    val coverHeightPx = (coverWidthPx * 4f / 3f).roundToInt()
+    // The row index already tells us where to prefetch. Avoid scanning the entire
+    // library or scheduling a fixed batch of 64 on every scroll stop.
+    LaunchedEffect(listState, mediaType, visibleItems, columns, coverWidthPx) {
+        if (mediaType == "image" || visibleItems.isEmpty()) return@LaunchedEffect
+        var previous = 0
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val headers = layout.totalItemsCount - mediaRows.size - if (pagingState.appending) 1 else 0
+            val first = (listState.firstVisibleItemIndex - headers).coerceAtLeast(0)
+            val last = (layout.visibleItemsInfo.lastOrNull()?.index ?: 0) - headers
+            first to last
+        }.distinctUntilChanged().collectLatest { (first, last) ->
+            if (last < first) return@collectLatest
+            val forward = first >= previous
+            previous = first
+            val ahead = (last + 1) * columns
+            val behind = first * columns - 1
+            val count = maxOf(6, columns * 2)
+            val window = if (forward) ahead until ahead + count else behind downTo behind - count + 1
+            delay(36)
+            warmCovers(context, coverImageLoader, serverUrl, token, visibleItems, window, coverWidthPx, coverHeightPx)
         }
     }
 
@@ -708,45 +356,7 @@ private fun LibraryContent(
                 if (scrolling && !swipeController.isDragging) swipeController.close()
             }
     }
-    LaunchedEffect(imageGridState, swipeController) {
-        snapshotFlow { imageGridState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collectLatest { scrolling ->
-                if (scrolling && !swipeController.isDragging && !imageGalleryPinching) swipeController.close()
-            }
-    }
-    // 旧的「pinch 期间每帧把 imageGridState 滚到锚点」LaunchedEffect 已删除——
-    // 新模型只在 pinch 结束 swap 列数那一刻通过 scheduleImageGalleryAnchorCorrection
-    // 单次复位，过程更平滑。LazyGridState 在本架构也不参与图廊渲染。
-    LaunchedEffect(listState, imageGridState, mediaType) {
-        snapshotFlow {
-            if (mediaType == "image") imageGridState.isScrollInProgress else listState.isScrollInProgress
-        }
-            .distinctUntilChanged()
-            .collectLatest { scrolling ->
-                if (scrolling) {
-                    cancelVisibleCoverWarmup()
-                    cancelCoverPrefetches()
-                    if (mediaType == "image") {
-                        imageGalleryNetworkAllowed.set(false)
-                        logImageGalleryPerf("scroll start: cancel prefetch, memory/disk only")
-                    }
-                } else {
-                    delay(if (mediaType == "image") 180L else 120L)
-                    if (mediaType == "image") {
-                        imageGalleryNetworkAllowed.set(true)
-                        scheduleVisibleCoverWarmup()
-                        imageGalleryLoadGeneration += 1
-                        logImageGalleryPerf("scroll settled: visible reload generation=$imageGalleryLoadGeneration")
-                    }
-                    scheduleCoverPrefetch(deferMs = if (mediaType == "image") 520L else 0L)
-                }
-            }
-    }
     LaunchedEffect(viewMode) { swipeController.close() }
-    LaunchedEffect(mediaType) {
-        if (mediaType != "image") imageGalleryNetworkAllowed.set(true)
-    }
 
     fun handleUnauthorized(error: Throwable): Boolean {
         if (error !is ApiClient.UnauthorizedException) return false
@@ -862,27 +472,54 @@ private fun LibraryContent(
         }
     }
 
+    fun commitGalleryColumns(selected: Int) {
+        imageGalleryStableColumns = selected
+        galleryPrefs.galleryColumns = selected
+        imageGalleryColumnsMigrated = true
+        imageGalleryPinching = false
+    }
+
     fun selectImageGalleryColumns(requested: Int) {
-        if (imageGalleryPinching || imageGallerySettling) return
+        if (imageGalleryPinching) return
         val selected = requested.coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns)
         val layout = imageGalleryRecyclerView?.layoutManager as? GridLayoutManager
         val first = layout?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
-        imageGalleryAnchor = if (first >= 0) GalleryPinchAnchor(first, layout?.findViewByPosition(first)?.top ?: 0) else null
-        cancelVisibleCoverWarmup()
-        cancelCoverPrefetches()
-        imageGalleryStableColumns = selected
-        imageGalleryCurrentColumns = selected
-        galleryPrefs.galleryColumns = selected
-        imageGalleryColumnsMigrated = true
-        scheduleImageGalleryAnchorCorrection()
-        imageGalleryAnchor = null
+        if (first >= 0) layout?.scrollToPositionWithOffset(first, layout.findViewByPosition(first)?.top ?: 0)
+        commitGalleryColumns(selected)
+    }
+
+    fun openDrawer() {
+        swipeController.close()
+        scope.launch { drawerState.open() }
+    }
+
+    // SaveableStateHolder snapshots this tab when a shortcut switches tabs.
+    // Close first so returning from Settings never restores an open drawer.
+    fun closeDrawer(afterClose: () -> Unit = {}) {
+        scope.launch {
+            drawerState.close()
+            if (drawerState.isClosed) afterClose()
+        }
+    }
+    androidx.activity.compose.BackHandler(drawerState.isOpen) { closeDrawer() }
+
+    fun openMedia(item: MediaItem) {
+        if (swipeController.openKey != null) {
+            swipeController.close()
+        } else if (!item.missing && item.mediaType in listOf("image", "video")) {
+            openItem(context, item, serverUrl, token, playlist = visibleItems)
+        } else onOpenDetail(item.id)
     }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        // Closed drawers must never compete with a card or an AndroidView for a drag.
+        gesturesEnabled = drawerState.currentValue == DrawerValue.Open,
         drawerContent = {
-            AppDrawerV2(
+            LibraryDrawer(
+                width = (contentWidth - 52.dp).coerceIn(240.dp, 360.dp),
                 serverUrl = serverUrl,
+                favorites = favorites,
                 totalCount = pagingState.totalCount,
                 filters = mediaFilters,
                 selectedValue = mediaType,
@@ -890,28 +527,20 @@ private fun LibraryContent(
                 loading = loading,
                 onSelected = { value ->
                     mediaType = value
-                    scope.launch { drawerState.close() }
+                    closeDrawer()
                 },
                 onStatusSelected = { value ->
                     statusFilter = value
-                    scope.launch { drawerState.close() }
+                    closeDrawer()
                 },
                 onRefresh = {
-                    scope.launch { drawerState.close() }
+                    closeDrawer()
                     load()
                 },
-                onSettings = {
-                    scope.launch { drawerState.close() }
-                    onOpenSettings()
-                },
-                onOpenCreators = {
-                    scope.launch { drawerState.close() }
-                    onOpenCreators()
-                },
-                onLogout = {
-                    scope.launch { drawerState.close() }
-                    onLogout()
-                }
+                onSettings = { closeDrawer(onOpenSettings) },
+                onOpenCreators = { closeDrawer(onOpenCreators) },
+                onLogout = { closeDrawer(onLogout) },
+                onClose = { closeDrawer() }
             )
         }
     ) {
@@ -919,34 +548,53 @@ private fun LibraryContent(
             topBar = {
                 ShelfHeader(favorites, search, { search = it }, mediaType, mediaFilters, { mediaType = it },
                     viewMode, { viewMode = it }, filterActive = sourceFilter != "all" || statusFilter.isNotBlank() || sortFilter != "added",
-                    onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = { scope.launch { drawerState.open() } },
+                    onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = ::openDrawer,
                     columns = if (mediaType == "image") imageGalleryStableColumns else columns,
                     columnOptions = if (mediaType == "image") imageGalleryMinColumns..imageGalleryMaxColumns else 1..maxLibraryColumns,
                     galleryMode = mediaType == "image",
                     onColumnsSelected = { if (mediaType == "image") selectImageGalleryColumns(it) else selectLibraryColumns(it) },
-                    columnsEnabled = !imageGalleryPinching && !imageGallerySettling)
+                    columnsEnabled = !imageGalleryPinching)
             }) { padding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .pointerInput(drawerState, swipeController) {
+                        val edge = 18.dp.toPx()
+                        val trigger = 48.dp.toPx()
+                        val slop = viewConfiguration.touchSlop
+                        val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+                            if (down.position.x > edge || drawerState.currentValue != DrawerValue.Closed ||
+                                swipeController.openKey != null || swipeController.isDragging || imageGalleryPinching
+                            ) return@awaitEachGesture
+                            while (true) {
+                                val move = awaitPointerEvent(pass).changes.singleOrNull() ?: break
+                                if (!move.pressed || move.id != down.id || move.isConsumed || imageGalleryPinching) break
+                                val delta = move.position - down.position
+                                // Once vertical/diagonal motion wins, never re-arm on this touch.
+                                if (delta.x < -slop || abs(delta.y) > slop && abs(delta.y) * 2f > delta.x) break
+                                if (delta.x >= trigger && delta.x > abs(delta.y) * 2.5f) {
+                                    move.consume()
+                                    openDrawer()
+                                    break
+                                }
+                            }
+                        }
+                    }
             ) {
                 if (mediaType == "image") {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val galleryGapDp = 2f
-                        val availableWidthDp = (maxWidth.value - 4f).coerceAtLeast(1f)
-                        // 列数是稳定单位；pinch 期间不变（视觉缩放走 graphicsLayer），
-                        // 松手 swap 时一次性切到 targetColumns。
+                        val galleryGapDp = 0f
+                        val availableWidthDp = maxWidth.value.coerceAtLeast(1f)
                         val galleryColumns = imageGalleryStableColumns
-                            .coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns)
-                        val actualImageTileDp = imageGalleryTileForColumns(
-                            availableWidthDp, galleryGapDp, galleryColumns
-                        )
-                        LaunchedEffect(actualImageTileDp) {
-                            renderedImageTileDp = actualImageTileDp
-                        }
-                        LaunchedEffect(galleryColumns) {
-                            imageGalleryCurrentColumns = galleryColumns
+                        val actualImageTileDp = availableWidthDp / galleryColumns
+                        DisposableEffect(Unit) {
+                            onDispose {
+                                imageGalleryRecyclerView = null
+                                imageGalleryPinching = false
+                            }
                         }
                         // 旧用户迁移：第一次进图廊时如果还没存过 columns 偏好，
                         // 从老的 tileDp + 当前可用宽度反推一个等价列数。
@@ -966,79 +614,6 @@ private fun LibraryContent(
                             }
                         }
 
-                        // ----------------- pinch 回调 -----------------
-                        val onPinchStart: (Offset) -> Unit = { focal ->
-                            imageGalleryAnchor = captureImageGalleryAnchor(focal)
-                            imageGalleryPinchStartColumns = imageGalleryStableColumns
-                            imageGalleryPinching = true
-                            imageGallerySettling = false
-                            imageGalleryInteractionsEnabled = false
-                            imageGalleryNetworkAllowed.set(false)
-                            cancelVisibleCoverWarmup()
-                            cancelCoverPrefetches()
-                            pinchFocalPx = focal
-                            scope.launch { pinchVisualScale.snapTo(1f) }
-                        }
-                        val onPinch: (Float, Offset) -> Unit = { scale, focal ->
-                            pinchFocalPx = focal
-                            // 阻尼：原始 pinch 缩放×0.72，避免微小手指移动跨列数阈值
-                            val damped = 1f + (scale - 1f) * 0.72f
-                            // 橡皮筋：推算目标列数越界时，多余力量减半
-                            val implied = imageGalleryPinchStartColumns / damped
-                            val clampedImplied = implied.coerceIn(
-                                imageGalleryMinColumns.toFloat(),
-                                imageGalleryMaxColumns.toFloat()
-                            )
-                            val rubberDamped = if (implied != clampedImplied) {
-                                damped + (imageGalleryPinchStartColumns / clampedImplied - damped) * 0.5f
-                            } else damped
-                            scope.launch {
-                                pinchVisualScale.snapTo(rubberDamped.coerceIn(0.35f, 3f))
-                            }
-                        }
-                        val onPinchEnd: () -> Unit = {
-                            val finalScale = pinchVisualScale.value
-                            val targetColumns = (imageGalleryPinchStartColumns / finalScale)
-                                .roundToInt()
-                                .coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns)
-                            val startTile = imageGalleryTileForColumns(
-                                availableWidthDp, galleryGapDp, imageGalleryPinchStartColumns
-                            )
-                            val targetTile = imageGalleryTileForColumns(
-                                availableWidthDp, galleryGapDp, targetColumns
-                            )
-                            // handoffScale：使旧网格在 swap 瞬间的视觉大小等同新网格 scale=1 的大小
-                            val handoffScale = targetTile / startTile
-                            imageGallerySettling = true
-                            imageGalleryNetworkAllowed.set(true)
-                            scope.launch {
-                                // Phase 1：平滑滑到 handoff
-                                pinchVisualScale.animateTo(
-                                    targetValue = handoffScale,
-                                    animationSpec = tween(
-                                        durationMillis = 140,
-                                        easing = FastOutSlowInEasing
-                                    )
-                                )
-                                // Phase 2：同帧 swap 列数 + scale snap 回 1
-                                if (targetColumns != imageGalleryStableColumns) {
-                                    imageGalleryStableColumns = targetColumns
-                                    galleryPrefs.galleryColumns = targetColumns
-                                }
-                                pinchVisualScale.snapTo(1f)
-                                imageGalleryPinching = false
-                                imageGallerySettling = false
-                                imageGalleryInteractionsEnabled = true
-                                scheduleImageGalleryAnchorCorrection()
-                                imageGalleryAnchor = null
-                                scheduleVisibleCoverWarmup(deferMs = 80L)
-                                scheduleCoverPrefetch(deferMs = 360L)
-                            }
-                        }
-
-                        // ----------------- 渲染 -----------------
-                        // 4 个 header 提到 Column 顶部（不参与 pinch 缩放）。瓦片网格放
-                        // graphicsLayer Box，scale 跟 pinchVisualScale，origin 跟手指焦点。
                         Column(modifier = Modifier.fillMaxSize()) {
                             if (error != null) {
                                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
@@ -1055,67 +630,53 @@ private fun LibraryContent(
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .onSizeChanged { pinchRecyclerSizePx = it }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = pinchVisualScale.value
-                                            scaleY = pinchVisualScale.value
-                                            val w = pinchRecyclerSizePx.width.toFloat()
-                                                .coerceAtLeast(1f)
-                                            val h = pinchRecyclerSizePx.height.toFloat()
-                                                .coerceAtLeast(1f)
-                                            transformOrigin = TransformOrigin(
-                                                (pinchFocalPx.x / w).coerceIn(0f, 1f),
-                                                (pinchFocalPx.y / h).coerceIn(0f, 1f)
-                                            )
-                                        }
-                                        .clipToBounds()
-                                ) {
-                                    NativeImageGalleryRecyclerV2(
-                                        items = visibleItems,
-                                        serverUrl = serverUrl,
-                                        token = token,
-                                        loading = loading,
-                                        error = error,
-                                        search = search,
-                                        mediaFilters = mediaFilters,
-                                        statusFilters = statusFilters,
-                                        selectedMediaType = mediaType,
-                                        selectedStatus = statusFilter,
-                                        viewMode = viewMode,
-                                        columns = galleryColumns,
-                                        tileDp = actualImageTileDp,
-                                        interactionsEnabled = imageGalleryInteractionsEnabled && !imageGalleryPinching,
-                                        playlist = visibleItems,
-                                        onSearchChange = { search = it },
-                                        onMediaSelected = { mediaType = it },
-                                        onStatusSelected = { statusFilter = it },
-                                        onOpenFilters = { filterSheetOpen = true },
-                                        onViewModeSelected = { viewMode = it },
-                                        onMenu = { scope.launch { drawerState.open() } },
-                                        onRefresh = { load() },
-                                        onRetry = { pagingController.retry() },
-                                        onRecycler = { imageGalleryRecyclerView = it },
-                                        onBackTopVisible = { visible ->
-                                            imageGalleryBackTopVisible = visible
-                                        },
-                                        inlineHeaders = false,
-                                        pinchZoomEnabled = true,
-                                        onPinchStart = onPinchStart,
-                                        onPinch = onPinch,
-                                        onPinchEnd = onPinchEnd,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                }
+                            Box(Modifier.fillMaxSize()) {
+                                NativeImageGalleryRecyclerV2(
+                                    items = visibleItems,
+                                    serverUrl = serverUrl,
+                                    token = token,
+                                    loading = loading,
+                                    error = error,
+                                    search = search,
+                                    mediaFilters = mediaFilters,
+                                    statusFilters = statusFilters,
+                                    selectedMediaType = mediaType,
+                                    selectedStatus = statusFilter,
+                                    viewMode = viewMode,
+                                    columns = galleryColumns,
+                                    tileDp = actualImageTileDp,
+                                    interactionsEnabled = !imageGalleryPinching,
+                                    playlist = visibleItems,
+                                    onSearchChange = { search = it },
+                                    onMediaSelected = { mediaType = it },
+                                    onStatusSelected = { statusFilter = it },
+                                    onOpenFilters = { filterSheetOpen = true },
+                                    onViewModeSelected = { viewMode = it },
+                                    onMenu = ::openDrawer,
+                                    onRefresh = { load() },
+                                    onRetry = { pagingController.retry() },
+                                    onOpenDetail = onOpenDetail,
+                                    onRecycler = { imageGalleryRecyclerView = it },
+                                    onBackTopVisible = { visible ->
+                                        imageGalleryBackTopVisible = visible
+                                    },
+                                    inlineHeaders = false,
+                                    pinchZoomEnabled = true,
+                                    onPinchStart = { point ->
+                                        imageGalleryPinching = true
+                                        imageGalleryRecyclerView?.begin(point)
+                                    },
+                                    onPinch = { scale, point -> imageGalleryRecyclerView?.zoom(scale, point) },
+                                    onPinchEnd = {
+                                        val gallery = imageGalleryRecyclerView
+                                        if (gallery != null) gallery.finish(::commitGalleryColumns)
+                                        else imageGalleryPinching = false
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
 
                                 // HE OP 浮动列数 pill — 底部居中
-                                if (!imageGalleryPinching && !imageGallerySettling) {
+                                if (!imageGalleryPinching) {
                                     ColsPill(
                                         currentColumns = imageGalleryStableColumns,
                                         onColumnsChange = ::selectImageGalleryColumns,
@@ -1125,42 +686,7 @@ private fun LibraryContent(
                                     )
                                 }
 
-                                if (
-                                    !imageGalleryPinching &&
-                                    !imageGallerySettling &&
-                                    drawerState.currentValue == DrawerValue.Closed
-                                ) {
-                                    val drawerBridgeOpenDistancePx = with(density) { 28.dp.toPx() }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterStart)
-                                            .fillMaxHeight()
-                                            .width(40.dp)
-                                            .pointerInput(drawerBridgeOpenDistancePx) {
-                                                awaitEachGesture {
-                                                    val down = awaitFirstDown(requireUnconsumed = false)
-                                                    val start = down.position
-                                                    var opened = false
-                                                    while (true) {
-                                                        val event = awaitPointerEvent()
-                                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                                            ?: break
-                                                        val dx = change.position.x - start.x
-                                                        val dy = change.position.y - start.y
-                                                        if (
-                                                            !opened &&
-                                                            dx > drawerBridgeOpenDistancePx &&
-                                                            abs(dx) > abs(dy) * 1.05f
-                                                        ) {
-                                                            opened = true
-                                                            scope.launch { drawerState.open() }
-                                                        }
-                                                        if (!change.pressed) break
-                                                    }
-                                                }
-                                            }
-                                    )
-                                }
+
                             }
                         }
                     }
@@ -1195,7 +721,7 @@ private fun LibraryContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (spotlight != null) item(key = "spotlight") {
-                        ShelfSpotlight(spotlight, serverUrl, token) { onOpenDetail(spotlight.id) }
+                        ShelfSpotlight(spotlight, serverUrl, token) { openMedia(spotlight) }
                     }
                     if (error != null) item(key = "error_panel") {
                         ErrorPanelV2(error = error, loading = loading || pagingState.appending,
@@ -1232,8 +758,9 @@ private fun LibraryContent(
                             row.forEach { item ->
                                 androidx.compose.runtime.key(item.id) {
                                     Box(Modifier.weight(1f)) {
-                                        ShelfTile(item, serverUrl, token, viewMode, swipeController,
-                                            onOpen = { onOpenDetail(item.id) },
+                                        ShelfTile(item, serverUrl, token, viewMode, swipeController, coverWidthPx, coverHeightPx,
+                                            onOpen = { openMedia(item) },
+                                            onDetail = { swipeController.close(); onOpenDetail(item.id) },
                                             onAction = { runQuickAction(item, it) })
                                     }
                                 }
@@ -1316,4 +843,3 @@ private fun LibraryContent(
         }
     }
 }
-

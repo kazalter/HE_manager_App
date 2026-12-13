@@ -36,7 +36,7 @@ class PlayerPlaybackActivityTest {
     private var host: Activity? = null
     private var activity: PlayerActivity? = null
 
-    @Test fun videoKeepsPlayingAcrossFullscreenAndPictureInPicture() = runBlocking {
+    @Test fun videoKeepsPlayingFullscreenAcrossPictureInPicture() = runBlocking {
         check(context.packageName == "com.hemanager.mobile.uitest") { "Playback tests must never use the real app" }
         val api = NativeApi("http://127.0.0.1:18010", "qa-token")
         val original = api.get("/media/55")
@@ -63,16 +63,34 @@ class PlayerPlaybackActivityTest {
                 engine = viewModel().player
                 engine.isPlaying && engine.currentPosition > 500
             }
-            if (device.hasObject(By.desc(FULLSCREEN))) { tap("退出全屏"); layout(EMBEDDED) } else layout(EMBEDDED)
+            layout(FULLSCREEN)
+            if (device.hasObject(By.desc(EMBEDDED))) failUi("Embedded video layout is still visible")
             var before = 0L
             instrumentation.runOnMainSync { before = engine.currentPosition }
-            tap("全屏"); layout(FULLSCREEN)
-            tap("退出全屏"); layout(EMBEDDED)
-            awaitMain("Fullscreen transition reset or paused playback") {
+            awaitMain("Fullscreen playback stopped") {
                 assertSame(engine, viewModel().player)
                 engine.isPlaying && engine.currentPosition > before + 250
             }
 
+            if (!device.hasObject(By.desc("暂停"))) device.click(device.displayWidth/3, device.displayHeight/3)
+            val pause = device.wait(Until.findObject(By.desc("暂停")), 2500) ?: failUi("Pause control missing")
+            val playBounds = pause.visibleBounds
+            device.click(playBounds.centerX(), playBounds.centerY())
+            awaitMain("Pause control did not pause the video") { !engine.isPlaying }
+            SystemClock.sleep(450)
+            device.takeScreenshot(java.io.File(context.filesDir, "player-controls.png"))
+            val seek = device.wait(Until.findObject(By.desc("视频进度")), 3000)?.visibleBounds
+                ?: failUi("Video seek control missing")
+            device.swipe(seek.left + seek.width()/12, seek.centerY(), seek.centerX(), seek.centerY(), 28)
+            awaitMain("Scrubbing did not seek to halfway and leave preview state") {
+                !viewModel().uiState.value.scrubbing && !engine.isPlaying &&
+                    kotlin.math.abs(engine.currentPosition - engine.duration / 2) < 1000L
+            }
+            SystemClock.sleep(500) // The seek briefly swaps buffering and paused semantics.
+            if (!device.wait(Until.hasObject(By.desc("播放")), 2500)) failUi("Play control missing")
+            device.click(playBounds.centerX(), playBounds.centerY())
+            awaitMain("Play control did not resume the video") { engine.isPlaying }
+            if (!device.wait(Until.gone(By.desc("视频进度")), 6000)) failUi("Controls did not hide during playback")
             val supportsPip = Build.VERSION.SDK_INT >= 26 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
             assumeTrue("Playback and fullscreen passed; this device does not support PiP", supportsPip)
             val appOps = context.getSystemService(AppOpsManager::class.java)
@@ -96,7 +114,7 @@ class PlayerPlaybackActivityTest {
                 disablePhysicalSensor() // Exiting PiP re-enables the real listener in the host.
                 engine.isPlaying && engine.currentPosition > before + 250
             }
-            layout(EMBEDDED)
+            layout(FULLSCREEN)
         } finally {
             try {
                 instrumentation.runOnMainSync { activity?.finish(); host?.finish() }
@@ -134,17 +152,6 @@ class PlayerPlaybackActivityTest {
             SystemClock.sleep(100)
         } while (SystemClock.uptimeMillis() < deadline)
         failUi(message)
-    }
-
-    private fun tap(label: String) {
-        var control = device.wait(Until.findObject(By.desc(label)), 500)
-        if (control == null) {
-            val full = device.findObject(By.desc(FULLSCREEN))?.visibleBounds
-            val bounds = full ?: device.findObject(By.desc(EMBEDDED))?.visibleBounds ?: failUi("Video layout missing")
-            device.click(bounds.centerX(), if (full != null) bounds.centerY() else bounds.top + minOf(bounds.height() / 4, bounds.width() * 9 / 32))
-            control = device.wait(Until.findObject(By.desc(label)), 3_000)
-        }
-        (control ?: failUi("Player control missing: $label")).click()
     }
 
     private fun layout(description: String) {

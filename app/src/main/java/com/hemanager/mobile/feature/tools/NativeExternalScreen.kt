@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,58 +42,20 @@ import org.json.JSONObject
 @Composable
 internal fun NativeExternalScreen(server: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
     var source by rememberSaveable { mutableStateOf("") }
+    val back = { source = "" }
     when (source) {
-        "x" -> NativeXScreen(server, token, { source = "" }, onLogout)
-        "wnacg", "asmr" -> key(source) { NativeSourceScreen(server, token, source, { source = "" }, onLogout) }
-        else -> ToolPage("外部收藏与下载", onBack, subtitle = "// DATA SOURCES & INGESTION") { p ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(p)
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(1.5.dp)).background(Color(0xFF29B6F6)))
-                    Text(
-                        "选择数据源",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = ToolPalette.text,
-                        fontFamily = NotoSansSC
-                    )
-                }
-
-                ToolCard(
-                    title = "WNACG",
-                    subtitle = "漫画收藏同步、批量下载和自动同步",
-                    icon = Icons.Default.CloudDownload,
-                    accentColor = Color(0xFF29B6F6),
-                    tag = "// MANGA",
-                    onClick = { source = "wnacg" }
-                )
-
-                ToolCard(
-                    title = "X",
-                    subtitle = "归档导入、喜欢同步和原生任务管理",
-                    icon = Icons.Default.AlternateEmail,
-                    accentColor = ToolPalette.text,
-                    tag = "// SOCIAL",
-                    onClick = { source = "x" }
-                )
-
-                ToolCard(
-                    title = "ASMR",
-                    subtitle = "作品同步、格式筛选和批量下载",
-                    icon = Icons.Default.Headphones,
-                    accentColor = ToolPalette.accent,
-                    tag = "// AUDIO",
-                    onClick = { source = "asmr" }
-                )
+        "x" -> NativeXScreen(server, token, back, onLogout)
+        "wnacg", "asmr" -> key(source) { NativeSourceScreen(server, token, source, back, onLogout) }
+        "pawchive" -> NativePawchiveScreen(server, token, back, onLogout)
+        "live2d" -> LiveGallery(server, token, back)
+        "bd2" -> Bd2WebGallery(server, token, back)
+        else -> ToolPage("外部收藏与下载", onBack) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                CollectionHeading("收藏来源")
+                CatalogGroup(externalSources) { source = it }
+                CollectionHeading("动态图鉴")
+                CatalogGroup(galleries) { source = it }
             }
         }
     }
@@ -194,9 +158,6 @@ internal fun NativeSourceScreen(server: String, token: String, type: String, onB
         }
     }
 
-    LaunchedEffect(page, applied, source?.optInt("id")) {
-        if (source != null) state.run { loadItems() }
-    }
 
     NativePoll(job?.text("job_id"), activeJob(job)) {
         try {
@@ -215,223 +176,26 @@ internal fun NativeSourceScreen(server: String, token: String, type: String, onB
         return
     }
 
-    NativeScene(
-        if (type == "wnacg") "WNACG 收藏" else "ASMR 收藏",
-        state,
-        onBack,
-        { state.run { refresh() } },
-        subtitle = "// EXTERNAL INGESTION"
-    ) {
-        item {
-            NativeSection("数据源") {
-                if (sources.isEmpty()) Text("首次同步后会创建数据源", color = ToolPalette.secondaryText)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    sources.forEach { s ->
-                        val isSelected = s.optInt("id") == source?.optInt("id")
-                        OutlinedButton(
-                            onClick = { useSource(s) },
-                            enabled = !state.busy,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (isSelected) ToolPalette.accent else ToolPalette.text
-                            ),
-                            border = ButtonDefaults.outlinedButtonBorder.copy(
-                                brush = androidx.compose.ui.graphics.SolidColor(if (isSelected) ToolPalette.accent else ToolPalette.border)
-                            )
-                        ) {
-                            Text("${if (isSelected) "✓ " else ""}${s.text("name")} · ${statusName(s.text("status"))}")
-                        }
-                    }
-                }
-
-                source?.let {
-                    Text("上次同步：${it.text("last_synced_at", "尚未同步")}", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
-                    if (it.text("last_error").isNotBlank()) Text(it.text("last_error"), color = MaterialTheme.colorScheme.error)
-                }
-
-                TextButton(onClick = { configuration = !configuration }) {
-                    Text(if (configuration) "收起同步设置" else "同步设置", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
-                }
-
-                if (configuration) {
-                    NativeField(if (type == "wnacg") "收藏页地址" else "API 地址", url, { url = it }, enabled = !state.busy)
-                    if (type == "wnacg") {
-                        NativeField("Cookie（留空沿用已保存值）", cookie, { cookie = it }, secret = true, enabled = !state.busy)
-                    } else {
-                        NativeField("用户名（首次登录）", username, { username = it }, enabled = !state.busy)
-                        NativeField("密码（留空沿用会话）", password, { password = it }, secret = true, enabled = !state.busy)
-                        NativeField("镜像地址，每行一个", mirrors, { mirrors = it }, enabled = !state.busy, multiline = true)
-                        OutlinedButton(
-                            onClick = {
-                                state.run {
-                                    val results = state.api.send(
-                                        "/external/asmr/mirrors/ping",
-                                        obj("api_base" to url, "api_mirrors" to mirrors)
-                                    ).optJSONArray("results").objects()
-                                    state.message = results.joinToString("\n") {
-                                        "${it.text("base")} · ${if (it.optBoolean("ok")) "${it.optInt("latency_ms")} ms" else it.text("error", "无法连接")}"
-                                    }
-                                }
-                            },
-                            enabled = !state.busy,
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("检测镜像连通性")
-                        }
-                        NativeField("播放列表网址（可选）", playlist, { playlist = it }, enabled = !state.busy)
-                        NativeChoice("音频格式", format, listOf("all" to "全部", "no_wav" to "排除 WAV", "mp3_only" to "仅 MP3"), !state.busy) { format = it }
-                        NativeChoice("音效版本", version, listOf("all" to "全部", "no_se" to "无音效", "se_only" to "仅音效版"), !state.busy) { version = it }
-                    }
-                    NativeField("同步页数（1–30）", pageLimit, { pageLimit = it }, enabled = !state.busy)
-                    Button(
-                        onClick = {
-                            state.run {
-                                val n = pageLimit.toIntOrNull()
-                                require(n != null && n in 1..30) { "同步页数必须为 1–30" }
-                                val body = if (type == "wnacg") {
-                                    obj("name" to "WNACG", "favorites_url" to url.trim(), "cookie" to cookie.trim().ifBlank { null }, "page_limit" to n)
-                                } else {
-                                    obj(
-                                        "name" to "ASMR",
-                                        "api_base" to url.trim(),
-                                        "api_mirrors" to mirrors,
-                                        "playlist_url" to playlist,
-                                        "username" to username.ifBlank { null },
-                                        "password" to password.ifBlank { null },
-                                        "page_limit" to n,
-                                        "audio_format_filter" to format,
-                                        "audio_version_filter" to version
-                                    )
-                                }
-                                source?.let { body.put("source_id", it.optInt("id")) }
-                                val result = state.api.send("/external/$type/sync", body)
-                                source = result.optJSONObject("source")
-                                saveAsmrSettings()
-                                cookie = ""
-                                password = ""
-                                refresh()
-                                state.message = "同步完成：${result.optInt("synced_count")} 个作品"
-                            }
-                        },
-                        enabled = !state.busy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ToolPalette.accent,
-                            contentColor = ToolPalette.onAccent
-                        ),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("同步收藏", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+    var manage by rememberSaveable { mutableStateOf(false) }
+    var grid by rememberSaveable { mutableStateOf(true) }
+    val list = rememberLazyListState()
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    fun submit() {
+        focus.clearFocus()
+        state.run {
+            page = 0
+            applied = search.trim()
+            loadItems()
+            list.scrollToItem(0)
         }
-
-        item {
-            NativeSection("下载设置") {
-                NativeField("服务器下载目录", root, { root = it }, enabled = !state.busy)
-                OutlinedButton(
-                    onClick = {
-                        state.run {
-                            require(root.isNotBlank()) { "请填写下载目录" }
-                            require(source != null) { "请先同步创建数据源" }
-                            val body = obj("download_root_path" to root.trim())
-                            if (type == "asmr") {
-                                body.put("audio_format_filter", format)
-                                body.put("audio_version_filter", version)
-                                body.put("playlist_url", playlist)
-                                body.put("api_mirrors", mirrors)
-                            }
-                            source = state.api.send("/external/sources/${source!!.optInt("id")}", body, "PATCH")
-                            saveAsmrSettings()
-                            state.message = "下载设置已保存"
-                        }
-                    },
-                    enabled = !state.busy && source != null,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("保存下载设置")
-                }
-            }
-        }
-
-        if (type == "wnacg" && source != null) {
-            item { NativeAutoSync(state, "wnacg", source!!) { source = it } }
-        }
-
-        item { JobStatus(job) }
-
-        job?.let { j ->
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (activeJob(j)) {
-                        OutlinedButton(
-                            onClick = {
-                                state.confirm("取消当前下载任务？") {
-                                    job = state.api.send("/external/downloads/${encoded(j.text("job_id"))}/cancel")
-                                }
-                            },
-                            enabled = !state.busy,
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("取消任务")
-                        }
-                    }
-                    if (!activeJob(j) && j.optInt("failed") > 0) {
-                        Button(
-                            onClick = {
-                                state.run {
-                                    val ids = j.optJSONArray("tasks").objects()
-                                        .filter { it.text("status") in setOf("failed", "error") }
-                                        .map { it.optInt("item_id") }
-                                        .filter { it > 0 }
-                                    require(ids.isNotEmpty()) { "没有可重试的失败任务" }
-                                    job = state.api.send("/external/$type/downloads", obj("item_ids" to JSONArray(ids), "download_root_path" to root))
-                                    store.set("external:$type", job!!.text("job_id"))
-                                }
-                            },
-                            enabled = !state.busy,
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("重试失败项")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            NativeSection("作品 · 共 $total 个") {
-                NativeField("搜索标题或分类", search, { search = it }, enabled = !state.busy)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Button(
-                        onClick = { page = 0; applied = search.trim(); state.run { loadItems() } },
-                        enabled = !state.busy,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("搜索", fontWeight = FontWeight.Bold)
-                    }
-
-                    Text("已选择 ${selected.size} 个未入库作品", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
-                }
-
-                OutlinedButton(
-                    onClick = { selected = records.filter { it.optInt("local_media_id") == 0 }.map { it.optInt("id") }.toSet() },
-                    enabled = !state.busy,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("选择本页未入库作品")
-                }
-
-                if (selected.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = if (grid) maxWidth.columns(142) else 1
+        NativeScene(if (type == "wnacg") "WNACG 收藏" else "ASMR 收藏", state, onBack,
+            { state.run { refresh() } }, listState = list, footer = {
+                if (selected.isNotEmpty()) Surface(color = ToolPalette.surface) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
@@ -471,103 +235,268 @@ internal fun NativeSourceScreen(server: String, token: String, type: String, onB
                         }
                     }
                 }
-            }
-        }
-
-        items(records, key = { it.optInt("id") }) { item ->
-            val cardShape = RoundedCornerShape(16.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(ToolPalette.panel)
-                    .border(1.dp, ToolPalette.outline, cardShape)
-                    .padding(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = item.text("title"),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ToolPalette.text,
-                        fontFamily = NotoSansSC,
-                        fontSize = 15.sp
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ToolPalette.inset)
-                            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data("$server/external/favorites/${item.optInt("id")}/cover")
-                                .addHeader("Authorization", "Bearer $token")
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
+            }) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CollectionSearch(search, "搜索标题或分类", { search = it }, Modifier.weight(1f), !state.busy, ::submit)
+                        TextButton(onClick = ::submit, enabled = !state.busy) { Text("搜索") }
                     }
+                    CollectionHeading("已同步作品", total) {
+                        TextButton(onClick = { manage = !manage }) {
+                            Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (manage) "收起" else "同步与下载")
+                        }
+                        LayoutToggle(grid) { grid = !grid }
+                    }
+                }
+            }
+            if (manage || (sources.isEmpty() && !state.busy)) {
+                item {
+                    NativeSection("数据源") {
+                        if (sources.isEmpty()) Text("首次同步后会创建数据源", color = ToolPalette.secondaryText)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            sources.forEach { s ->
+                                val isSelected = s.optInt("id") == source?.optInt("id")
+                                OutlinedButton(
+                                    onClick = { state.run { useSource(s); loadItems() } },
+                                    enabled = !state.busy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = if (isSelected) ToolPalette.accent else ToolPalette.text
+                                    ),
+                                    border = ButtonDefaults.outlinedButtonBorder.copy(
+                                        brush = androidx.compose.ui.graphics.SolidColor(if (isSelected) ToolPalette.accent else ToolPalette.border)
+                                    )
+                                ) {
+                                    Text("${if (isSelected) "✓ " else ""}${s.text("name")} · ${statusName(s.text("status"))}")
+                                }
+                            }
+                        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = item.text("category_name"),
-                            color = ToolPalette.secondaryText,
-                            fontSize = 12.5.sp,
-                            fontFamily = NotoSansSC
-                        )
+                        source?.let {
+                            Text("上次同步：${it.text("last_synced_at", "尚未同步")}", color = ToolPalette.secondaryText, fontSize = 12.5.sp)
+                            if (it.text("last_error").isNotBlank()) Text(it.text("last_error"), color = MaterialTheme.colorScheme.error)
+                        }
 
-                        if (item.optInt("local_media_id") > 0) {
+                        TextButton(onClick = { configuration = !configuration }) {
+                            Text(if (configuration) "收起同步设置" else "同步设置", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
+                        }
+
+                        if (configuration) {
+                            NativeField(if (type == "wnacg") "收藏页地址" else "API 地址", url, { url = it }, enabled = !state.busy)
+                            if (type == "wnacg") {
+                                NativeField("Cookie（留空沿用已保存值）", cookie, { cookie = it }, secret = true, enabled = !state.busy)
+                            } else {
+                                NativeField("用户名（首次登录）", username, { username = it }, enabled = !state.busy)
+                                NativeField("密码（留空沿用会话）", password, { password = it }, secret = true, enabled = !state.busy)
+                                NativeField("镜像地址，每行一个", mirrors, { mirrors = it }, enabled = !state.busy, multiline = true)
+                                OutlinedButton(
+                                    onClick = {
+                                        state.run {
+                                            val results = state.api.send(
+                                                "/external/asmr/mirrors/ping",
+                                                obj("api_base" to url, "api_mirrors" to mirrors)
+                                            ).optJSONArray("results").objects()
+                                            state.message = results.joinToString("\n") {
+                                                "${it.text("base")} · ${if (it.optBoolean("ok")) "${it.optInt("latency_ms")} ms" else it.text("error", "无法连接")}"
+                                            }
+                                        }
+                                    },
+                                    enabled = !state.busy,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("检测镜像连通性")
+                                }
+                                NativeField("播放列表网址（可选）", playlist, { playlist = it }, enabled = !state.busy)
+                                NativeChoice("音频格式", format, listOf("all" to "全部", "no_wav" to "排除 WAV", "mp3_only" to "仅 MP3"), !state.busy) { format = it }
+                                NativeChoice("音效版本", version, listOf("all" to "全部", "no_se" to "无音效", "se_only" to "仅音效版"), !state.busy) { version = it }
+                            }
+                            NativeField("同步页数（1–30）", pageLimit, { pageLimit = it }, enabled = !state.busy)
                             Button(
-                                onClick = { detail = item.optInt("local_media_id") },
+                                onClick = {
+                                    state.run {
+                                        val n = pageLimit.toIntOrNull()
+                                        require(n != null && n in 1..30) { "同步页数必须为 1–30" }
+                                        val body = if (type == "wnacg") {
+                                            obj("name" to "WNACG", "favorites_url" to url.trim(), "cookie" to cookie.trim().ifBlank { null }, "page_limit" to n)
+                                        } else {
+                                            obj(
+                                                "name" to "ASMR",
+                                                "api_base" to url.trim(),
+                                                "api_mirrors" to mirrors,
+                                                "playlist_url" to playlist,
+                                                "username" to username.ifBlank { null },
+                                                "password" to password.ifBlank { null },
+                                                "page_limit" to n,
+                                                "audio_format_filter" to format,
+                                                "audio_version_filter" to version
+                                            )
+                                        }
+                                        source?.let { body.put("source_id", it.optInt("id")) }
+                                        val result = state.api.send("/external/$type/sync", body)
+                                        source = result.optJSONObject("source")
+                                        saveAsmrSettings()
+                                        cookie = ""
+                                        password = ""
+                                        refresh()
+                                        state.message = "同步完成：${result.optInt("synced_count")} 个作品"
+                                    }
+                                },
+                                enabled = !state.busy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ToolPalette.accent,
+                                    contentColor = ToolPalette.onAccent
+                                ),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("同步收藏", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    NativeSection("下载设置") {
+                        NativeField("服务器下载目录", root, { root = it }, enabled = !state.busy)
+                        OutlinedButton(
+                            onClick = {
+                                state.run {
+                                    require(root.isNotBlank()) { "请填写下载目录" }
+                                    require(source != null) { "请先同步创建数据源" }
+                                    val body = obj("download_root_path" to root.trim())
+                                    if (type == "asmr") {
+                                        body.put("audio_format_filter", format)
+                                        body.put("audio_version_filter", version)
+                                        body.put("playlist_url", playlist)
+                                        body.put("api_mirrors", mirrors)
+                                    }
+                                    source = state.api.send("/external/sources/${source!!.optInt("id")}", body, "PATCH")
+                                    saveAsmrSettings()
+                                    state.message = "下载设置已保存"
+                                }
+                            },
+                            enabled = !state.busy && source != null,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("保存下载设置")
+                        }
+                    }
+                }
+
+                if (type == "wnacg" && source != null) {
+                    item { NativeAutoSync(state, "wnacg", source!!) { source = it } }
+                }
+            }
+            if (job != null) item { JobStatus(job) }
+
+            job?.let { j ->
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (activeJob(j)) {
+                            OutlinedButton(
+                                onClick = {
+                                    state.confirm("取消当前下载任务？") {
+                                        job = state.api.send("/external/downloads/${encoded(j.text("job_id"))}/cancel")
+                                    }
+                                },
                                 enabled = !state.busy,
                                 shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("查看已入库作品")
+                                Text("取消任务")
                             }
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = !state.busy) {
-                                        val yes = item.optInt("id") !in selected
-                                        selected = if (yes) selected + item.optInt("id") else selected - item.optInt("id")
+                        }
+                        if (!activeJob(j) && j.optInt("failed") > 0) {
+                            Button(
+                                onClick = {
+                                    state.run {
+                                        val ids = j.optJSONArray("tasks").objects()
+                                            .filter { it.text("status") in setOf("failed", "error") }
+                                            .map { it.optInt("item_id") }
+                                            .filter { it > 0 }
+                                        require(ids.isNotEmpty()) { "没有可重试的失败任务" }
+                                        job = state.api.send("/external/$type/downloads", obj("item_ids" to JSONArray(ids), "download_root_path" to root))
+                                        store.set("external:$type", job!!.text("job_id"))
                                     }
-                                    .padding(vertical = 4.dp)
+                                },
+                                enabled = !state.busy,
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Checkbox(
-                                    checked = item.optInt("id") in selected,
-                                    onCheckedChange = { yes ->
-                                        selected = if (yes) selected + item.optInt("id") else selected - item.optInt("id")
-                                    },
-                                    enabled = !state.busy,
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = ToolPalette.accent,
-                                        checkmarkColor = ToolPalette.onAccent
-                                    )
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("加入下载选择", color = ToolPalette.text, fontSize = 13.sp)
+                                Text("重试失败项")
                             }
                         }
                     }
                 }
             }
-        }
 
-        item {
-            NativePagination(page, total, 24, !state.busy) { page = it }
+            if (records.isEmpty() && !state.busy && state.error.isBlank()) item {
+                CollectionEmpty(if (applied.isBlank()) "暂无同步作品" else "没有匹配的作品",
+                    if (type == "wnacg") Catalog.Manga.icon else Catalog.Audio.icon)
+            }
+            if (records.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selected = records.filter { it.optInt("local_media_id") == 0 }.map { it.optInt("id") }.toSet()
+                    }, enabled = !state.busy) { Text("选择本页未入库作品") }
+                    Spacer(Modifier.weight(1f))
+                    Text("已选 ${selected.size}", style = MaterialTheme.typography.bodySmall, color = ToolPalette.secondaryText)
+                }
+            }
+            collectionRows(records, columns, { "work:${it.optInt("id")}" }) { entry ->
+                val id = entry.optInt("id")
+                val local = entry.optInt("local_media_id")
+                val checked = id in selected
+                Surface(onClick = {
+                    if (local > 0) detail = local
+                    else selected = if (checked) selected - id else selected + id
+                }, enabled = !state.busy, shape = RoundedCornerShape(16.dp),
+                    color = if (checked) ToolPalette.accentSurface else ToolPalette.surface) {
+                    val cover: @Composable (Modifier) -> Unit = { modifier ->
+                        Box(modifier.background(ToolPalette.inset), contentAlignment = Alignment.Center) {
+                            Icon(if (type == "wnacg") Catalog.Manga.icon else Catalog.Audio.icon, null,
+                                tint = ToolPalette.secondaryText)
+                            CollectionImage(state.api, "/external/favorites/$id/cover", Modifier.matchParentSize())
+                        }
+                    }
+                    val info: @Composable (Modifier) -> Unit = { modifier ->
+                        Column(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(entry.text("title"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            if (entry.text("category_name").isNotBlank()) Text(entry.text("category_name"),
+                                color = ToolPalette.secondaryText, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(when { local > 0 -> Icons.Default.LibraryAddCheck
+                                    checked -> Icons.Default.CheckCircle
+                                    else -> Icons.Default.RadioButtonUnchecked }, null, Modifier.size(18.dp), tint = ToolPalette.accent)
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (local > 0) "查看已入库作品" else if (checked) "已选择" else "加入下载选择",
+                                    color = ToolPalette.accent, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    if (grid) Column {
+                        cover(Modifier.fillMaxWidth().aspectRatio(if (type == "wnacg") .76f else 1f))
+                        info(Modifier.fillMaxWidth())
+                    } else Row(verticalAlignment = Alignment.CenterVertically) {
+                        cover(Modifier.size(96.dp))
+                        info(Modifier.weight(1f))
+                    }
+                }
+            }
+            if (total > 24) item {
+                NativePagination(page, total, 24, !state.busy) { next ->
+                    state.run {
+                        val previous = page
+                        page = next
+                        try { loadItems() } catch (e: Exception) { page = previous; throw e }
+                        list.scrollToItem(0)
+                    }
+                }
+            }
         }
     }
 }
@@ -729,114 +658,126 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
         }
     }
 
-    NativeScene("X 归档与同步", state, onBack, { state.run { refresh() } }, subtitle = "// TWITTER / X ARCHIVE") {
+    var manage by rememberSaveable { mutableStateOf(false) }
+    NativeScene("X 收藏", state, onBack, { state.run { refresh() } }) {
         item {
-            NativeSection("来源与下载目录") {
-                Text(source?.text("name") ?: "正在读取来源", fontWeight = FontWeight.Bold, color = ToolPalette.text)
-                NativeField("服务器下载目录", root, { root = it }, enabled = !state.busy)
-                NativeField("Cookie（留空沿用已保存值）", cookie, { cookie = it }, secret = true, enabled = !state.busy)
-                Text(
-                    text = if (source?.optBoolean("cookie_saved") == true) "服务器已保存 Cookie" else "尚未保存 Cookie",
-                    color = ToolPalette.secondaryText,
-                    fontSize = 12.5.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
+            CollectionHeading("喜欢的帖子", stats?.optInt("total_posts")) {
+                TextButton(onClick = { manage = !manage }) {
+                    Icon(Icons.Default.Tune, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (manage) "收起" else "归档与同步")
+                }
+            }
+        }
+        if (manage || (posts.isEmpty() && !state.busy)) {
+            item {
+                NativeSection("来源与下载目录") {
+                    Text(source?.text("name") ?: "正在读取来源", fontWeight = FontWeight.Bold, color = ToolPalette.text)
+                    NativeField("服务器下载目录", root, { root = it }, enabled = !state.busy)
+                    NativeField("Cookie（留空沿用已保存值）", cookie, { cookie = it }, secret = true, enabled = !state.busy)
+                    Text(
+                        text = if (source?.optBoolean("cookie_saved") == true) "服务器已保存 Cookie" else "尚未保存 Cookie",
+                        color = ToolPalette.secondaryText,
+                        fontSize = 12.5.sp
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                state.run {
+                                    require(source != null && root.isNotBlank()) { "请填写下载目录" }
+                                    source = state.api.send(
+                                        "/x/sources/${source!!.optInt("id")}",
+                                        obj("download_root_path" to root.trim(), "cookie" to cookie.trim().ifBlank { null }),
+                                        "PATCH"
+                                    )
+                                    cookie = ""
+                                    state.message = "设置已保存"
+                                }
+                            },
+                            enabled = !state.busy && source != null,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("保存设置", fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = { upload.launch(arrayOf("*/*")) },
+                            enabled = !state.busy && source != null && !activeJob(job),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("选择并导入归档文件")
+                        }
+                    }
+
+                    OutlinedButton(
                         onClick = {
-                            state.run {
-                                require(source != null && root.isNotBlank()) { "请填写下载目录" }
-                                source = state.api.send(
-                                    "/x/sources/${source!!.optInt("id")}",
-                                    obj("download_root_path" to root.trim(), "cookie" to cookie.trim().ifBlank { null }),
-                                    "PATCH"
-                                )
-                                cookie = ""
-                                state.message = "设置已保存"
+                            state.confirm("开始同步 X 喜欢列表？") {
+                                sync = state.api.send("/x/sources/${source!!.optInt("id")}/sync")
                             }
                         },
-                        enabled = !state.busy && source != null,
+                        enabled = !state.busy && source != null && !activeJob(sync),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("保存设置", fontWeight = FontWeight.Bold)
+                        Text("同步喜欢列表")
                     }
-
-                    Button(
-                        onClick = { upload.launch(arrayOf("*/*")) },
-                        enabled = !state.busy && source != null && !activeJob(job),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text("选择并导入归档文件")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        state.confirm("开始同步 X 喜欢列表？") {
-                            sync = state.api.send("/x/sources/${source!!.optInt("id")}/sync")
-                        }
-                    },
-                    enabled = !state.busy && source != null && !activeJob(sync),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("同步喜欢列表")
                 }
             }
-        }
 
-        stats?.let { s ->
-            item {
-                NativeSection("导入概况") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ToolPalette.inset.copy(alpha = 0.5f))
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "帖子 ${s.optInt("total_posts")} · 已完成 ${s.optInt("completed_posts")} · 失败 ${s.optInt("failed_posts")} · 跳过 ${s.optInt("skipped_posts")}",
-                            fontFamily = GeistMono,
-                            fontSize = 12.sp,
-                            color = ToolPalette.text
-                        )
-                    }
+            stats?.let { s ->
+                item {
+                    NativeSection("导入概况") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.5f))
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "帖子 ${s.optInt("total_posts")} · 已完成 ${s.optInt("completed_posts")} · 失败 ${s.optInt("failed_posts")} · 跳过 ${s.optInt("skipped_posts")}",
+                                fontFamily = GeistMono,
+                                fontSize = 12.sp,
+                                color = ToolPalette.text
+                            )
+                        }
 
-                    Text("媒体 ${s.optInt("downloaded_media")} / ${s.optInt("total_media")}", fontFamily = GeistMono, color = ToolPalette.accent)
+                        Text("媒体 ${s.optInt("downloaded_media")} / ${s.optInt("total_media")}", fontFamily = GeistMono, color = ToolPalette.accent)
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("" to "开始下载", "failed" to "重试失败", "skipped" to "重试跳过").forEach { (mode, label) ->
-                            Button(
-                                onClick = {
-                                    state.confirm("$label？文件将保存到服务器。") {
-                                        job = state.api.send(
-                                            "/x/imports",
-                                            obj(
-                                                "source_id" to source!!.optInt("id"),
-                                                "retry_failed_only" to (mode == "failed"),
-                                                "retry_skipped_only" to (mode == "skipped")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("" to "开始下载", "failed" to "重试失败", "skipped" to "重试跳过").forEach { (mode, label) ->
+                                Button(
+                                    onClick = {
+                                        state.confirm("$label？文件将保存到服务器。") {
+                                            job = state.api.send(
+                                                "/x/imports",
+                                                obj(
+                                                    "source_id" to source!!.optInt("id"),
+                                                    "retry_failed_only" to (mode == "failed"),
+                                                    "retry_skipped_only" to (mode == "skipped")
+                                                )
                                             )
-                                        )
-                                    }
-                                },
-                                enabled = !state.busy && source != null && !activeJob(job),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(label)
+                                        }
+                                    },
+                                    enabled = !state.busy && source != null && !activeJob(job),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(label)
+                                }
                             }
                         }
                     }
                 }
             }
+            source?.let { s -> item { NativeAutoSync(state, "x", s) { source = it } } }
         }
-
-        item { JobStatus(job) }
+        if (job != null) item { JobStatus(job) }
 
         job?.let { j ->
             item {
@@ -870,7 +811,7 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
             }
         }
 
-        item { JobStatus(sync) }
+        if (sync != null) item { JobStatus(sync) }
 
         if (activeJob(sync)) {
             item {
@@ -888,8 +829,9 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
             }
         }
 
-        source?.let { s -> item { NativeAutoSync(state, "x", s) { source = it } } }
-
+        if (posts.isEmpty() && !state.busy && state.error.isBlank()) item {
+            CollectionEmpty("暂无喜欢的帖子", Catalog.Social.icon)
+        }
         items(posts) { p ->
             val shape = RoundedCornerShape(14.dp)
             Box(
@@ -897,7 +839,7 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
                     .fillMaxWidth()
                     .clip(shape)
                     .background(ToolPalette.panel)
-                    .border(1.dp, ToolPalette.outline, shape)
+
                     .padding(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -906,7 +848,10 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(Icons.Default.AlternateEmail, null, Modifier.padding(end = 10.dp)
+                            .background(Catalog.Social.gradient, CircleShape).padding(8.dp).size(18.dp), tint = Color.White)
                         Text(
+                            modifier = Modifier.weight(1f),
                             text = p.text("author_name", p.text("author_screen_name")),
                             fontWeight = FontWeight.Bold,
                             color = ToolPalette.text,
@@ -929,8 +874,8 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
                     Text(
                         text = p.text("full_text", p.text("tweet_id", "帖子")),
                         color = ToolPalette.secondaryText,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
+                        fontSize = 15.sp,
+                        lineHeight = 23.sp
                     )
                     if (p.text("error_message").isNotBlank()) {
                         Text(p.text("error_message"), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)

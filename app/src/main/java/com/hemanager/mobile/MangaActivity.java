@@ -1,10 +1,13 @@
 package com.hemanager.mobile;
 
-import android.app.Activity;
+import android.view.Window;
+import androidx.activity.ComponentActivity;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -15,7 +18,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.davemorrissey.labs.subscaleview.ImageSource;
@@ -38,7 +40,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -46,10 +47,14 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.viewpager2.widget.ViewPager2;
 import android.view.ViewGroup;
 
-public class MangaActivity extends Activity {
+public class MangaActivity extends ComponentActivity {
     private static final int COLOR_BG = Color.BLACK;
     private static final int MODE_PAGE = 0;
     private static final int MODE_SCROLL = 1;
+    private static final String READER_PAGE = "reader_page";
+    private String readingModePreference() {
+        return "image".equals(mediaType) ? "photo_viewer_mode" : PREF_READING_MODE;
+    }
     private static final String PREF_READING_MODE = "viewer_reading_mode";
 
     private String serverUrl;
@@ -65,11 +70,7 @@ public class MangaActivity extends Activity {
     private boolean restartFromBeginning = false;
     private boolean progressReady = false;
     private boolean restoringScroll = false;
-    private static final int MANGA_PREFETCH_AHEAD = 6;
-    private static final int MANGA_PREFETCH_BEHIND = 2;
-    private static final int IMAGE_PREFETCH_AHEAD = 2;
-    private static final int IMAGE_PREFETCH_BEHIND = 1;
-    private static final int IMAGE_PREFETCH_MAX_IN_FLIGHT = 3;
+    private static final int PREFETCH_MAX_IN_FLIGHT = 3;
     private static final float SCROLL_HIGH_QUALITY_ZOOM = 2.15f;
     private static final int SCROLL_MAX_DECODE_WIDTH = 3200;
     /**
@@ -90,7 +91,6 @@ public class MangaActivity extends Activity {
     private static final String PREFS_PAGE_SIZES = "he_manager_page_sizes";
 
     private final Set<Integer> prefetchInFlight = new HashSet<>();
-    private final Set<Future<?>> prefetchTasks = new HashSet<>();
     private final Map<Integer, Object> pageDownloadLocks = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> bitmapDecodeWidths = new ConcurrentHashMap<>();
     private LruCache<Integer, Bitmap> bitmapCache;
@@ -122,43 +122,27 @@ public class MangaActivity extends Activity {
     private WebtoonZoomLayout zoomLayout;
     private RecyclerView continuousRecycler;
     private ContinuousAdapter continuousAdapter;
-    private TextView pageIndicator;
-    private TextView settingsButton;
-    private LinearLayout modePanel;
-    private TextView pageModeButton;
-    private TextView scrollModeButton;
-    private final Runnable hideControls = () -> {
-        if (pageIndicator == null) return;
-        pageIndicator.animate()
-                .alpha(0f)
-                .setDuration(220)
-                .withEndAction(() -> {
-                    if (pageIndicator != null) pageIndicator.setVisibility(View.GONE);
-                })
-                .start();
-        if (settingsButton != null) {
-            settingsButton.animate()
-                    .alpha(0f)
-                    .setDuration(220)
-                    .withEndAction(() -> {
-                        if (settingsButton != null) settingsButton.setVisibility(View.GONE);
-                    })
-                    .start();
-        }
-        if (modePanel != null) {
-            modePanel.animate()
-                    .alpha(0f)
-                    .setDuration(160)
-                    .withEndAction(() -> {
-                        if (modePanel != null) modePanel.setVisibility(View.GONE);
-                    })
-                    .start();
-        }
-    };
+    private ReaderControls controls;
+    private boolean readerReady;
+    private int scrollRequest;
+    private int lastPrefetchCenter = RecyclerView.NO_POSITION;
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) enterFullscreen();
+    }
+
+    private void enterFullscreen() {
+        Window window = getWindow();
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, window.getDecorView());
+        bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        bars.hide(WindowInsetsCompat.Type.systemBars());
+    }
 
     @Override
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(COLOR_BG);
         getWindow().setNavigationBarColor(COLOR_BG);
 
@@ -181,7 +165,7 @@ public class MangaActivity extends Activity {
         mediaType = getIntent().getStringExtra("media_type");
         playlistIds = getIntent().getIntArrayExtra("playlist_ids");
         setTitle(getIntent().getStringExtra("title"));
-        readingMode = getSharedPreferences("he_manager", MODE_PRIVATE).getInt(PREF_READING_MODE, MODE_PAGE);
+        readingMode = getSharedPreferences("he_manager", MODE_PRIVATE).getInt(readingModePreference(), MODE_PAGE);
         page = Math.max(0, getIntent().getIntExtra("progress", 0));
         lastSavedServerProgress = page;
 
@@ -197,19 +181,19 @@ public class MangaActivity extends Activity {
 
         pager = new ViewPager2(this);
         pager.setBackgroundColor(COLOR_BG);
-        pager.setAdapter(new MangaPagerAdapter());
-        pager.setOffscreenPageLimit(2);
+        pager.setOffscreenPageLimit(1);
         pager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
+                if (!readerReady || readingMode != MODE_PAGE) return;
                 if (page != position) {
                     page = position;
                     saveProgressToServer(false);
-                    if (pageIndicator != null && pageIndicator.getVisibility() == View.VISIBLE) {
-                        pageIndicator.setText((page + 1) + " / " + totalPages);
-                    }
+                    syncControls();
+                    pager.post(() -> {
+                        if (readerReady && readingMode == MODE_PAGE && page == position) prefetchPagesAround(position);
+                    });
                 }
-                prefetchPagesAround(position);
             }
         });
 
@@ -220,11 +204,12 @@ public class MangaActivity extends Activity {
         continuousRecycler.setLayoutManager(continuousLayout);
         continuousRecycler.setOverScrollMode(View.OVER_SCROLL_NEVER);
         continuousRecycler.setItemAnimator(null);
-        continuousRecycler.setItemViewCacheSize(8);
+        continuousRecycler.setItemViewCacheSize(2);
         continuousRecycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (Math.abs(dy) > 2) dismissControls();
+                if (readingMode != MODE_SCROLL || !readerReady) return;
+                if (Math.abs(dy) > 2 && rv.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) controls.hide();
                 updatePageFromScroll();
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
                 if (lm != null) {
@@ -244,6 +229,8 @@ public class MangaActivity extends Activity {
             showControls();
         });
         zoomLayout.setOnZoomSettledListener(scale -> {
+            updatePageFromScroll();
+            syncControls();
             if (readingMode == MODE_SCROLL && scale >= SCROLL_HIGH_QUALITY_ZOOM) {
                 refreshVisibleContinuousPagesForZoom();
             }
@@ -262,85 +249,32 @@ public class MangaActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        pageIndicator = new TextView(this);
-        pageIndicator.setTextColor(Color.WHITE);
-        pageIndicator.setTextSize(15f);
-        pageIndicator.setGravity(Gravity.CENTER);
-        pageIndicator.setPadding(dp(14), dp(7), dp(14), dp(7));
-        pageIndicator.setAlpha(0f);
-        pageIndicator.setVisibility(View.GONE);
-
-        GradientDrawable indicatorBackground = new GradientDrawable();
-        indicatorBackground.setColor(0xCC111318);
-        indicatorBackground.setCornerRadius(dp(18));
-        pageIndicator.setBackground(indicatorBackground);
-
-        FrameLayout.LayoutParams indicatorParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        indicatorParams.topMargin = dp(28);
-        root.addView(pageIndicator, indicatorParams);
-
-        settingsButton = new TextView(this);
-        settingsButton.setText("设置");
-        settingsButton.setTextColor(Color.WHITE);
-        settingsButton.setTextSize(13f);
-        settingsButton.setGravity(Gravity.CENTER);
-        settingsButton.setPadding(dp(12), dp(7), dp(12), dp(7));
-        settingsButton.setAlpha(0f);
-        settingsButton.setVisibility(View.GONE);
-        GradientDrawable settingsBackground = new GradientDrawable();
-        settingsBackground.setColor(0xCC111318);
-        settingsBackground.setCornerRadius(dp(18));
-        settingsButton.setBackground(settingsBackground);
-        settingsButton.setOnClickListener(view -> toggleModePanel());
-        FrameLayout.LayoutParams settingsParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.RIGHT);
-        settingsParams.topMargin = dp(28);
-        settingsParams.rightMargin = dp(18);
-        root.addView(settingsButton, settingsParams);
-
-        modePanel = new LinearLayout(this);
-        modePanel.setOrientation(LinearLayout.VERTICAL);
-        modePanel.setPadding(dp(8), dp(8), dp(8), dp(8));
-        modePanel.setAlpha(0f);
-        modePanel.setVisibility(View.GONE);
-        GradientDrawable panelBackground = new GradientDrawable();
-        panelBackground.setColor(0xF012151C);
-        panelBackground.setCornerRadius(dp(8));
-        panelBackground.setStroke(dp(1), 0x33FFFFFF);
-        modePanel.setBackground(panelBackground);
-
-        pageModeButton = modeButton("翻页阅读", MODE_PAGE);
-        scrollModeButton = modeButton("纵向连续", MODE_SCROLL);
-        modePanel.addView(pageModeButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams scrollButtonParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        scrollButtonParams.topMargin = dp(6);
-        modePanel.addView(scrollModeButton, scrollButtonParams);
-
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(136),
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.RIGHT);
-        panelParams.topMargin = dp(70);
-        panelParams.rightMargin = dp(18);
-        root.addView(modePanel, panelParams);
-
+        controls = new ReaderControls(getTitle() == null ? "" : getTitle().toString(), new ReaderControls.Actions() {
+            @Override public void back() { finish(); }
+            @Override public void mode(boolean continuous) { setReadingMode(continuous ? MODE_SCROLL : MODE_PAGE); }
+            @Override public void jump(int index) { jumpToPage(index); }
+            @Override public void resetZoom() { zoomLayout.resetZoom(true); }
+        });
+        root.addView(controls.create(this), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        enterFullscreen();
         trimImageDiskCache();
-        loadPageCount();
+        loadPageCount(bundle);
     }
 
-    private void loadPageCount() {
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (readerReady) {
+            updatePageFromScroll();
+            state.putInt(READER_PAGE, page);
+        }
+    }
+
+    private void loadPageCount(Bundle state) {
         if (!"manga".equals(mediaType)) {
             totalPages = 1;
+            page = 0;
             if (playlistIds != null && playlistIds.length > 0) {
                 totalPages = playlistIds.length;
                 for (int i = 0; i < playlistIds.length; i++) {
@@ -350,79 +284,78 @@ public class MangaActivity extends Activity {
                     }
                 }
             }
-            if (pager != null && pager.getAdapter() != null) {
-                pager.getAdapter().notifyDataSetChanged();
+            if (state != null && state.containsKey(READER_PAGE)) {
+                page = Math.max(0, Math.min(totalPages - 1, state.getInt(READER_PAGE)));
             }
             renderReadingMode();
             return;
         }
-        final int fallbackPage = page;
+        final boolean restoring = state != null && state.containsKey(READER_PAGE);
+        final int fallbackPage = restoring ? state.getInt(READER_PAGE) : page;
+        TextView status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setTextColor(0xFFDFDCF6);
+        status.setText("正在打开漫画…");
+        root.addView(status);
         ioExecutor.execute(() -> {
-            final JSONObject result = new JSONObject();
+            ApiClient client = new ApiClient(serverUrl, token);
+            int pages = 0;
+            int start = fallbackPage;
             try {
-                ApiClient client = new ApiClient(serverUrl, token);
-                if (!restartFromBeginning) {
-                    JSONObject media = client.getJsonObject("/mobile/media/" + id);
-                    result.put("progress", Math.max(0, media.optInt("progress", fallbackPage)));
+                pages = client.getJsonObject("/mobile/manga/" + id + "/pages").optInt("total_pages", 0);
+                if (pages > 0 && !restartFromBeginning && !restoring) {
+                    start = client.getJsonObject("/mobile/media/" + id).optInt("progress", fallbackPage);
                 }
-                JSONObject pages = client.getJsonObject("/mobile/manga/" + id + "/pages");
-                result.put("total_pages", Math.max(1, pages.optInt("total_pages", 1)));
-            } catch (Exception e) {
-                try {
-                    result.put("total_pages", 1);
-                    result.put("progress", fallbackPage);
-                } catch (Exception ignored) {
-                }
+            } catch (Exception ignored) {
+                // A failed progress lookup should not prevent reading downloaded pages.
             }
+            int count = pages;
+            int initial = start;
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
-                totalPages = Math.max(1, result.optInt("total_pages", 1));
-                if (!restartFromBeginning) {
-                    page = Math.max(0, result.optInt("progress", page));
-                    lastSavedServerProgress = page;
+                if (count <= 0) {
+                    // Don't overwrite the saved position with page zero after a network failure.
+                    status.setText("无法获取漫画页数，点按重试");
+                    status.setOnClickListener(v -> {
+                        root.removeView(status);
+                        loadPageCount(state);
+                    });
+                    return;
                 }
-                if (page >= totalPages) {
-                    page = Math.max(0, totalPages - 1);
-                }
-                if (page < 0) page = 0;
+                root.removeView(status);
+                totalPages = count;
+                page = Math.max(0, Math.min(count - 1, initial));
                 progressReady = true;
-                if (pager != null && pager.getAdapter() != null) {
-                    pager.getAdapter().notifyDataSetChanged();
-                }
+                if (!restartFromBeginning || restoring) lastSavedServerProgress = page;
                 renderReadingMode();
-                if (restartFromBeginning) {
-                    saveProgressToServer(true);
-                }
+                if (restartFromBeginning && !restoring) saveProgressToServer(true);
             });
         });
     }
 
-    private String pageUrl(int pageIndex, boolean trackProgress) {
+    private String pageUrl(int pageIndex) {
         String path;
         if ("manga".equals(mediaType)) {
             path = "/mobile/manga/" + id + "/page/" + pageIndex;
         } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length) 
+            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
                     ? playlistIds[pageIndex] : id;
             path = "/mobile/stream/" + targetId;
         }
         String url = serverUrl + path + "?" + ApiClient.tokenQuery(token);
-        if ("manga".equals(mediaType) && trackProgress) {
-            url += "&track_progress=true";
-        }
         return url;
     }
 
     private File cachedImageFile(String url, int pageIndex) throws Exception {
         File dir = new File(getCacheDir(), "viewer-images");
-        if (!dir.exists() && !dir.mkdirs()) {
+        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new RuntimeException("Cannot create image cache");
         }
         String key;
         if ("manga".equals(mediaType)) {
             key = "media_" + id + "_page_" + pageIndex + ".img";
         } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length) 
+            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
                     ? playlistIds[pageIndex] : id;
             key = "media_" + targetId + "_image.img";
         }
@@ -475,24 +408,38 @@ public class MangaActivity extends Activity {
     }
 
     private void renderReadingMode() {
-        dismissControls();
-        updateModeButtons();
+        boolean firstOpen = !readerReady;
+        readerReady = false;
+        lastPrefetchCenter = RecyclerView.NO_POSITION;
+        int target = page;
         if (readingMode == MODE_SCROLL) {
             pager.setVisibility(View.GONE);
+            pager.setAdapter(null);
             zoomLayout.setVisibility(View.VISIBLE);
-            loadContinuousPages();
+            loadGeneration++;
+            zoomLayout.resetZoom(false);
+            continuousAdapter = new ContinuousAdapter();
+            continuousRecycler.setAdapter(continuousAdapter);
+            scrollToPage(target);
         } else {
+            loadGeneration++;
+            scrollRequest++;
+            restoringScroll = false;
+            zoomLayout.stopMotion();
+            continuousRecycler.setAdapter(null);
+            continuousAdapter = null;
             zoomLayout.setVisibility(View.GONE);
             pager.setVisibility(View.VISIBLE);
-            pager.setOrientation(ViewPager2.ORIENTATION_HORIZONTAL);
-            pager.setCurrentItem(page, false);
+            pager.setAdapter(new MangaPagerAdapter());
+            pager.setCurrentItem(target, false);
         }
-        prefetchPagesAround(page);
+        readerReady = true;
+        syncControls();
+        if (firstOpen && "manga".equals(mediaType)) controls.show();
     }
 
     private void setReadingMode(int mode) {
         if (readingMode == mode) {
-            dismissControls();
             return;
         }
         if (mode == MODE_PAGE) {
@@ -501,52 +448,43 @@ public class MangaActivity extends Activity {
         readingMode = mode;
         getSharedPreferences("he_manager", MODE_PRIVATE)
                 .edit()
-                .putInt(PREF_READING_MODE, readingMode)
+                .putInt(readingModePreference(), readingMode)
                 .apply();
         renderReadingMode();
     }
 
-    private void loadContinuousPages() {
-        loadGeneration++;
-        zoomLayout.resetZoom(false);
-        continuousAdapter = new ContinuousAdapter();
-        continuousRecycler.setAdapter(continuousAdapter);
-        final int targetPage = Math.max(0, Math.min(page, Math.max(0, totalPages - 1)));
+    private void scrollToPage(int target) {
+        LinearLayoutManager lm = (LinearLayoutManager) continuousRecycler.getLayoutManager();
+        if (lm == null) return;
+        zoomLayout.stopMotion();
         restoringScroll = true;
-        continuousRecycler.post(() -> {
-            if (readingMode != MODE_SCROLL) return;
-            LinearLayoutManager lm = (LinearLayoutManager) continuousRecycler.getLayoutManager();
-            if (lm != null) lm.scrollToPositionWithOffset(targetPage, 0);
-            continuousRecycler.postDelayed(() -> restoringScroll = false, 700);
+        int request = ++scrollRequest;
+        lm.scrollToPositionWithOffset(target, 0);
+        continuousRecycler.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                continuousRecycler.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (request == scrollRequest) restoringScroll = false;
+                return true;
+            }
         });
     }
 
     private void updatePageFromScroll() {
-        if (continuousRecycler == null || readingMode != MODE_SCROLL) return;
-        if (restoringScroll) return;
-        LinearLayoutManager lm = (LinearLayoutManager) continuousRecycler.getLayoutManager();
-        if (lm == null) return;
-        int first = lm.findFirstVisibleItemPosition();
-        int last = lm.findLastVisibleItemPosition();
-        if (first == RecyclerView.NO_POSITION) return;
-
-        int viewportCenter = continuousRecycler.getHeight() / 2;
-        int bestPage = first;
-        int minDist = Integer.MAX_VALUE;
-        for (int i = first; i <= last; i++) {
-            View child = lm.findViewByPosition(i);
-            if (child == null) continue;
-            int childCenter = (child.getTop() + child.getBottom()) / 2;
-            int dist = Math.abs(childCenter - viewportCenter);
-            if (dist < minDist) {
-                minDist = dist;
-                bestPage = i;
-            }
+        if (!readerReady || readingMode != MODE_SCROLL || restoringScroll) return;
+        // RecyclerView coordinates are unscaled. A short neighbouring strip can
+        // have a closer centre than the tall page covering the centre of the screen.
+        float middle = continuousRecycler.getHeight() / (2f * zoomLayout.getCurrentScale());
+        View child = continuousRecycler.findChildViewUnder(continuousRecycler.getWidth() / 2f, middle);
+        if (child == null) return;
+        int position = continuousRecycler.getChildAdapterPosition(child);
+        if (position == RecyclerView.NO_POSITION) return;
+        if (!continuousRecycler.canScrollVertically(1) && continuousRecycler.canScrollVertically(-1)) {
+            position = totalPages - 1;
         }
-        int nextPage = Math.max(0, Math.min(bestPage, totalPages - 1));
-        if (nextPage != page) {
-            page = nextPage;
+        if (position != page) {
+            page = position;
             saveProgressToServer(false);
+            syncControls();
         }
     }
 
@@ -557,113 +495,35 @@ public class MangaActivity extends Activity {
         int first = lm.findFirstVisibleItemPosition();
         int last = lm.findLastVisibleItemPosition();
         if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return;
-        first = Math.max(0, first - 1);
-        last = Math.min(totalPages - 1, last + 1);
-        int viewportWidth = Math.max(1, getResources().getDisplayMetrics().widthPixels);
-        int desiredWidth = targetScrollDecodeWidth(viewportWidth, zoomLayout == null ? 1f : zoomLayout.getCurrentScale());
+        int desiredWidth = targetScrollDecodeWidth(readerViewportWidth(), zoomLayout.getCurrentScale());
         for (int i = first; i <= last; i++) {
             Integer cachedWidth = bitmapDecodeWidths.get(i);
             if (cachedWidth == null || cachedWidth < desiredWidth * 0.90f) {
-                continuousAdapter.notifyItemRangeChanged(first, last - first + 1, "zoom-quality");
-                return;
+                continuousAdapter.notifyItemChanged(i, "zoom-quality");
             }
         }
     }
 
-    private TextView modeButton(String label, int mode) {
-        TextView button = new TextView(this);
-        button.setText(label);
-        button.setTextSize(14f);
-        button.setGravity(Gravity.CENTER);
-        button.setPadding(dp(10), dp(9), dp(10), dp(9));
-        button.setOnClickListener(view -> setReadingMode(mode));
-        return button;
-    }
-
-    private void updateModeButtons() {
-        styleModeButton(pageModeButton, readingMode == MODE_PAGE);
-        styleModeButton(scrollModeButton, readingMode == MODE_SCROLL);
-    }
-
-    private void styleModeButton(TextView button, boolean selected) {
-        if (button == null) return;
-        button.setTextColor(selected ? Color.BLACK : Color.WHITE);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(selected ? 0xFF8EA7FF : 0x22111318);
-        background.setCornerRadius(dp(8));
-        background.setStroke(dp(1), selected ? 0x668EA7FF : 0x22FFFFFF);
-        button.setBackground(background);
+    private void syncControls() {
+        if (readerReady) controls.update(page, totalPages, readingMode == MODE_SCROLL, zoomLayout.getCurrentScale());
     }
 
     private void showControls() {
-        if (pageIndicator == null) return;
-        if (readingMode == MODE_SCROLL) {
-            updatePageFromScroll();
-        }
-        
-        pageIndicator.removeCallbacks(hideControls);
-        pageIndicator.animate().cancel();
-        pageIndicator.setText((page + 1) + " / " + totalPages);
-        updateModeButtons();
-
-        if (pageIndicator.getVisibility() != View.VISIBLE) {
-            pageIndicator.setAlpha(0f);
-            pageIndicator.setVisibility(View.VISIBLE);
-        }
-        pageIndicator.animate()
-                .alpha(1f)
-                .setDuration(160)
-                .withEndAction(() -> pageIndicator.postDelayed(hideControls, 2500))
-                .start();
-
-        if (settingsButton != null) {
-            settingsButton.animate().cancel();
-            if (settingsButton.getVisibility() != View.VISIBLE) {
-                settingsButton.setAlpha(0f);
-                settingsButton.setVisibility(View.VISIBLE);
-            }
-            settingsButton.animate().alpha(1f).setDuration(160).start();
-        }
+        if (!readerReady) return;
+        syncControls();
+        controls.toggle();
     }
 
-    private void toggleModePanel() {
-        if (modePanel == null) return;
-        pageIndicator.removeCallbacks(hideControls);
-        updateModeButtons();
-        if (modePanel.getVisibility() == View.VISIBLE) {
-            modePanel.animate()
-                    .alpha(0f)
-                    .setDuration(140)
-                    .withEndAction(() -> modePanel.setVisibility(View.GONE))
-                    .start();
-            pageIndicator.postDelayed(hideControls, 1200);
-            return;
-        }
-        modePanel.animate().cancel();
-        modePanel.setAlpha(0f);
-        modePanel.setVisibility(View.VISIBLE);
-        modePanel.animate()
-                .alpha(1f)
-                .setDuration(150)
-                .withEndAction(() -> pageIndicator.postDelayed(hideControls, 2500))
-                .start();
-    }
-
-    private void dismissControls() {
-        if (pageIndicator == null) return;
-        pageIndicator.removeCallbacks(hideControls);
-        pageIndicator.animate().cancel();
-        pageIndicator.setAlpha(0f);
-        pageIndicator.setVisibility(View.GONE);
-        if (settingsButton != null) {
-            settingsButton.animate().cancel();
-            settingsButton.setAlpha(0f);
-            settingsButton.setVisibility(View.GONE);
-        }
-        if (modePanel != null) {
-            modePanel.animate().cancel();
-            modePanel.setAlpha(0f);
-            modePanel.setVisibility(View.GONE);
+    private void jumpToPage(int index) {
+        if (!readerReady) return;
+        int target = Math.max(0, Math.min(index, totalPages - 1));
+        if (readingMode == MODE_PAGE) {
+            pager.setCurrentItem(target, false);
+        } else {
+            page = target;
+            scrollToPage(target);
+            syncControls();
+            saveProgressToServer(false);
         }
     }
 
@@ -674,6 +534,7 @@ public class MangaActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        updatePageFromScroll();
         // 防抖中的那一次要立刻落盘，别等窗口过期。
         mainHandler.removeCallbacks(progressSaveTask);
         saveProgressToServer(true);
@@ -681,19 +542,10 @@ public class MangaActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        mainHandler.removeCallbacks(progressSaveTask);
-        if (pageIndicator != null) {
-            pageIndicator.removeCallbacks(hideControls);
-            pageIndicator.animate().cancel();
-        }
-        if (settingsButton != null) settingsButton.animate().cancel();
-        if (modePanel != null) modePanel.animate().cancel();
-        synchronized (prefetchTasks) {
-            for (Future<?> task : prefetchTasks) {
-                task.cancel(true);
-            }
-            prefetchTasks.clear();
-        }
+        readerReady = false;
+        progressReady = false;
+        loadGeneration++;
+        mainHandler.removeCallbacksAndMessages(null);
         synchronized (prefetchInFlight) {
             prefetchInFlight.clear();
         }
@@ -777,21 +629,20 @@ public class MangaActivity extends Activity {
 
     private String pageHeightKey(int pageIndex) {
         if ("manga".equals(mediaType)) {
-            return "page_height_" + id + "_" + pageIndex;
+            return "page_height_" + readerViewportWidth() + "_" + id + "_" + pageIndex;
         } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length) 
+            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
                     ? playlistIds[pageIndex] : id;
-            return "page_height_image_" + targetId;
+            return "page_height_image_" + readerViewportWidth() + "_" + targetId;
         }
     }
 
     private void prefetchPagesAround(int center) {
-        if (totalPages <= 1) return;
-        int ahead = "manga".equals(mediaType) ? MANGA_PREFETCH_AHEAD : IMAGE_PREFETCH_AHEAD;
-        int behind = "manga".equals(mediaType) ? MANGA_PREFETCH_BEHIND : IMAGE_PREFETCH_BEHIND;
-        int from = Math.max(0, center - behind);
-        int to = Math.min(totalPages - 1, center + ahead);
-        for (int p = center; p <= to; p++) prefetchPage(p);
+        if (totalPages <= 1 || isFinishing() || isDestroyed() || center == lastPrefetchCenter) return;
+        lastPrefetchCenter = center;
+        int from = Math.max(0, center - 1);
+        int to = Math.min(totalPages - 1, center + 2);
+        for (int p = center + 1; p <= to; p++) prefetchPage(p);
         for (int p = center - 1; p >= from; p--) prefetchPage(p);
     }
 
@@ -800,35 +651,19 @@ public class MangaActivity extends Activity {
         if (bitmapCache != null && bitmapCache.get(pageIndex) != null) return;
         synchronized (prefetchInFlight) {
             if (prefetchInFlight.contains(pageIndex)) return;
-            if (!"manga".equals(mediaType) && prefetchInFlight.size() >= IMAGE_PREFETCH_MAX_IN_FLIGHT) return;
+            if (prefetchInFlight.size() >= PREFETCH_MAX_IN_FLIGHT) return;
             prefetchInFlight.add(pageIndex);
         }
-        final String url = pageUrl(pageIndex, false);
-        final int viewportWidth = readerViewportWidth();
-        // 预取一律按"常规质量"解码。放大到高清阈值以上时只重解可见的那几页
-        // （refreshVisibleContinuousPagesForZoom），不要让 8 页预取都吃 3 倍内存。
-        final int decodeWidth = targetScrollDecodeWidth(viewportWidth, 1f);
-        final Future<?>[] holder = new Future<?>[1];
-        Future<?> task = ioExecutor.submit(() -> {
+        final String url = pageUrl(pageIndex);
+        // Prefetch the compressed file only. Decode when bound at the current zoom.
+        ioExecutor.execute(() -> {
             try {
-                File file = cachedImageFile(url, pageIndex);
-                if (Thread.currentThread().isInterrupted()) return;
-                if (readingMode == MODE_SCROLL && bitmapCache != null
-                        && bitmapCache.get(pageIndex) == null) {
-                    Bitmap bm = decodeBitmapForPage(file, decodeWidth);
-                    if (bm != null) {
-                        bitmapCache.put(pageIndex, bm);
-                        bitmapDecodeWidths.put(pageIndex, decodeWidth);
-                    }
-                }
+                cachedImageFile(url, pageIndex);
             } catch (Exception ignored) {
             } finally {
                 synchronized (prefetchInFlight) { prefetchInFlight.remove(pageIndex); }
-                synchronized (prefetchTasks) { prefetchTasks.remove(holder[0]); }
             }
         });
-        holder[0] = task;
-        synchronized (prefetchTasks) { prefetchTasks.add(task); }
     }
 
     /** 阅读区实际宽度（px）。横屏 / 分屏下和屏幕宽度不是一回事。 */
@@ -855,7 +690,12 @@ public class MangaActivity extends Activity {
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
             int sample = 1;
-            while (bounds.outWidth > 0 && bounds.outWidth / sample > targetWidth) {
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            // Keep near-native widths sharp, but bound the pixel count and texture
+            // height of unusually long strips even when the user zooms to 6x.
+            while (bounds.outWidth / sample >= 2 * targetWidth
+                    || Math.max(bounds.outHeight, bounds.outWidth) / sample > 8192
+                    || (long) (bounds.outHeight / sample) * (bounds.outWidth / sample) > 12_000_000L) {
                 sample *= 2;
             }
             BitmapFactory.Options opts = new BitmapFactory.Options();
@@ -910,9 +750,10 @@ public class MangaActivity extends Activity {
 
         @Override
         public void onBindViewHolder(@NonNull PageHolder holder, int position) {
+            holder.statusText.setOnClickListener(null);
+            holder.statusText.setClickable(false);
             holder.bindGen++;
             final int thisGen = holder.bindGen;
-            prefetchPagesAround(position);
 
             final int viewportWidth = readerViewportWidth();
             final int decodeWidth = targetScrollDecodeWidth(viewportWidth, zoomLayout == null ? 1f : zoomLayout.getCurrentScale());
@@ -943,32 +784,32 @@ public class MangaActivity extends Activity {
                 holder.statusText.setText((position + 1) + " / " + totalPages);
             }
 
-            final String url = pageUrl(position, false);
+            final String url = pageUrl(position);
             final boolean hadCachedBitmap = showingCachedBitmap;
             ioExecutor.execute(() -> {
-                String error = null;
                 Bitmap bm = null;
                 try {
                     File file = cachedImageFile(url, position);
+                    if (Thread.currentThread().isInterrupted()) return;
                     bm = decodeBitmapForPage(file, decodeWidth);
-                    if (bm != null && bitmapCache != null) {
-                        bitmapCache.put(position, bm);
-                        bitmapDecodeWidths.put(position, decodeWidth);
-                    }
-                } catch (Exception e) {
-                    error = e.getMessage();
+                    if (bm == null) file.delete();
+                } catch (Exception ignored) {
                 }
                 final Bitmap result = bm;
-                final String errorText = error;
                 mainHandler.post(() -> {
                     if (holder.bindGen != thisGen) return;
                     if (generation != loadGeneration) return;
                     if (result == null) {
                         if (!hadCachedBitmap) {
-                            holder.statusText.setText(errorText == null ? "加载失败" : errorText);
+                            holder.statusText.setText("加载失败，点按重试");
+                            holder.statusText.setOnClickListener(v -> {
+                                if (holder.getBindingAdapterPosition() == position) notifyItemChanged(position);
+                            });
                         }
                         return;
                     }
+                    bitmapDecodeWidths.put(position, decodeWidth);
+                    bitmapCache.put(position, result);
                     holder.statusText.setVisibility(View.GONE);
                     holder.imageView.setVisibility(View.VISIBLE);
                     holder.imageView.setImageBitmap(result);
@@ -977,12 +818,19 @@ public class MangaActivity extends Activity {
             });
         }
 
+        @Override public void onViewRecycled(@NonNull PageHolder holder) {
+            holder.bindGen++;
+            holder.imageView.setImageDrawable(null);
+            holder.statusText.setOnClickListener(null);
+            super.onViewRecycled(holder);
+        }
+
         private void adjustHeightForBitmap(PageHolder holder, int position, Bitmap bm) {
             int iw = bm.getWidth();
             int ih = bm.getHeight();
             if (iw <= 0 || ih <= 0) return;
             int targetWidth = readerViewportWidth();
-            int targetHeight = Math.max(dp(120), Math.round(targetWidth * (ih / (float) iw)));
+            int targetHeight = Math.max(1, Math.round(targetWidth * (ih / (float) iw)));
             ViewGroup.LayoutParams lp = holder.itemView.getLayoutParams();
             if (lp.height != targetHeight) {
                 lp.height = targetHeight;
@@ -1010,6 +858,9 @@ public class MangaActivity extends Activity {
                 imageView = new SubsamplingScaleImageView(MangaActivity.this);
                 imageView.setBackgroundColor(COLOR_BG);
                 imageView.setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE);
+                if ("image".equals(mediaType)) {
+                    imageView.setOrientation(SubsamplingScaleImageView.ORIENTATION_USE_EXIF);
+                }
                 imageView.setDoubleTapZoomStyle(SubsamplingScaleImageView.ZOOM_FOCUS_CENTER);
                 imageView.setDoubleTapZoomScale(2.5f);
                 imageView.setDoubleTapZoomDuration(220);
@@ -1056,35 +907,46 @@ public class MangaActivity extends Activity {
 
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+            holder.statusText.setOnClickListener(null);
+            holder.statusText.setClickable(false);
             holder.loadGen++;
             final int currentGen = holder.loadGen;
-            prefetchPagesAround(position);
             holder.imageView.setVisibility(View.GONE);
             holder.statusText.setVisibility(View.VISIBLE);
             holder.statusText.setText("\u52a0\u8f7d\u4e2d...");
 
-            final String url = pageUrl(position, true);
+            final String url = pageUrl(position);
             // 关键修复：原来这里是 AsyncTask.execute()，走的是**全局串行**执行器。
             // 一页下载卡住，后面所有页面（以及进度上报）全部排队等待，表现为
             // "翻了好几页都停在加载中"。改用本 Activity 自己的线程池并行下载。
             ioExecutor.execute(() -> {
-                String error = null;
                 File file = null;
                 try {
                     file = cachedImageFile(url, position);
                 } catch (Exception e) {
-                    error = e.getMessage();
                 }
                 final File result = file;
-                final String errorText = error;
+                final Bitmap backdrop = result != null && "image".equals(mediaType)
+                        ? PhotoActivity.backdrop(result) : null;
                 mainHandler.post(() -> {
-                    if (holder.loadGen != currentGen) return;
+                    if (holder.loadGen != currentGen || isDestroyed() || isFinishing()) return;
                     if (result == null) {
-                        holder.statusText.setText(errorText == null ? "加载失败" : errorText);
+                        holder.statusText.setText("加载失败，点按重试");
+                        holder.statusText.setOnClickListener(v -> {
+                            if (holder.getBindingAdapterPosition() == position) notifyItemChanged(position);
+                        });
                         return;
                     }
                     holder.statusText.setVisibility(View.GONE);
                     holder.imageView.setVisibility(View.VISIBLE);
+                    if (backdrop != null) {
+                        android.graphics.drawable.BitmapDrawable colors =
+                                new android.graphics.drawable.BitmapDrawable(getResources(), backdrop);
+                        colors.setFilterBitmap(true);
+                        holder.imageView.setBackground(colors);
+                    } else {
+                        holder.imageView.setBackgroundColor(COLOR_BG);
+                    }
                     holder.imageView.setImage(ImageSource.uri(result.getAbsolutePath()));
                 });
             });
@@ -1097,6 +959,7 @@ public class MangaActivity extends Activity {
             // 长条漫画很容易把内存吃满。
             holder.loadGen++;
             holder.imageView.recycle();
+            holder.imageView.setBackgroundColor(COLOR_BG);
             holder.imageView.setVisibility(View.GONE);
             super.onViewRecycled(holder);
         }

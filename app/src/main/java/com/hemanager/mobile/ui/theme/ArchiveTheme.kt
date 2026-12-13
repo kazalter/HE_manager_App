@@ -20,7 +20,10 @@ private val day = lightColorScheme(
     background = Color(0xFFF5F4F8), onBackground = Color(0xFF201D29),
     surface = Color.White, onSurface = Color(0xFF201D29),
     surfaceVariant = Color(0xFFF0EEF5), onSurfaceVariant = Color(0xFF655F70),
-    outlineVariant = Color(0xFFDFDBE5),
+    outlineVariant = Color(0xFFDFDBE5), outline = Color(0xFF797283),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFBF9FF),
+    surfaceContainer = Color(0xFFF2EFF9), surfaceContainerHigh = Color(0xFFECE9F5),
+    surfaceContainerHighest = Color(0xFFE7E4F0), surfaceTint = Color(0xFF5946B9),
 )
 private val night = darkColorScheme(
     primary = Color(0xFFC4B6FF), onPrimary = Color(0xFF312459),
@@ -28,7 +31,10 @@ private val night = darkColorScheme(
     background = Color(0xFF131218), onBackground = Color(0xFFF4F0FA),
     surface = Color(0xFF211F29), onSurface = Color(0xFFF4F0FA),
     surfaceVariant = Color(0xFF302D39), onSurfaceVariant = Color(0xFFC4BDCF),
-    outlineVariant = Color(0xFF423D4C),
+    outlineVariant = Color(0xFF423D4C), outline = Color(0xFF938D9F),
+    surfaceContainerLowest = Color(0xFF100F14), surfaceContainerLow = Color(0xFF1C1A22),
+    surfaceContainer = Color(0xFF24212C), surfaceContainerHigh = Color(0xFF2C2935),
+    surfaceContainerHighest = Color(0xFF373340), surfaceTint = Color(0xFFC4B6FF),
 )
 @Composable
 internal fun ArchiveTheme(

@@ -1,17 +1,9 @@
 package com.hemanager.mobile.player
 
-import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,7 +38,6 @@ import com.hemanager.mobile.player.ui.ErrorOverlay
 import com.hemanager.mobile.player.ui.GestureFeedback
 import com.hemanager.mobile.player.ui.LockOverlay
 import com.hemanager.mobile.player.ui.PlayerControlsOverlay
-import com.hemanager.mobile.player.ui.PortraitInfoSection
 import com.hemanager.mobile.player.ui.ResumeDialog
 import com.hemanager.mobile.player.ui.SeekIndicator
 import com.hemanager.mobile.player.ui.SpeedSheet
@@ -59,8 +49,7 @@ import kotlinx.coroutines.launch
 /**
  * Top-level player screen.
  *
- * - Embedded: 16:9 video on top, scrolling info section below.
- * - Fullscreen: full-bleed video with overlay controls, independently of window rotation.
+ * The video fills one stable surface across aspect changes, rotation and PiP.
  *
  * Owns the gesture feedback transient state (seek bubble, brightness/volume bars,
  * 2x indicator). The VM owns the player state; the screen owns "what is currently
@@ -74,16 +63,9 @@ fun PlayerScreen(
     viewModel: PlayerViewModel,
     systemControls: SystemControls,
     onBack: () -> Unit,
-    onToggleFullscreen: () -> Unit,
-    fullscreen: Boolean? = null,
+    onRotate: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    // Large-screen devices may ignore orientation requests; the user's display mode still applies.
-    val effectiveFullscreen = fullscreen ?: isLandscape
-    val scope = rememberCoroutineScope()
-
     val resumeAsk = remember { ResumeAskTracker() }
     LaunchedEffect(state.media?.id, state.durationMs, state.inPictureInPicture) {
         val media = state.media ?: return@LaunchedEffect
@@ -110,49 +92,15 @@ fun PlayerScreen(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // 画中画小窗：整窗只画视频，不要竖屏那套 16:9 + 信息区布局。
-        if (effectiveFullscreen || state.inPictureInPicture) {
-            VideoFrame(
-                viewModel = viewModel,
-                systemControls = systemControls,
-                state = state,
-                isFullscreen = effectiveFullscreen || state.inPictureInPicture,
-                onBack = onBack,
-                onToggleFullscreen = onToggleFullscreen,
-                modifier = Modifier.fillMaxSize().semantics { contentDescription = "视频全屏" },
-            )
-        } else {
-            // Keep information visible after leaving fullscreen even in a wide tablet window.
-            val embeddedVideoHeight = minOf(maxWidth * (9f / 16f), maxHeight * 0.55f)
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .navigationBarsPadding().semantics { contentDescription = "视频与作品信息" }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(embeddedVideoHeight)
-                        .background(Color.Black),
-                ) {
-                    VideoFrame(
-                        viewModel = viewModel,
-                        systemControls = systemControls,
-                        state = state,
-                        isFullscreen = effectiveFullscreen,
-                        onBack = onBack,
-                        onToggleFullscreen = onToggleFullscreen,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                PortraitInfoSection(
-                    state = state,
-                    onToggleFavorite = { scope.launch { viewModel.toggleFavorite() } },
-                    onToggleWatched = { scope.launch { viewModel.toggleWatched() } },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF070A12)),
-                )
-            }
-        }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        VideoFrame(
+            viewModel = viewModel,
+            systemControls = systemControls,
+            state = state,
+            onBack = onBack,
+            onRotate = onRotate,
+            modifier = Modifier.fillMaxSize().semantics { contentDescription = "视频全屏" },
+        )
 
         if (!state.inPictureInPicture) {
             resumeAsk.pending?.let { resumeAt ->
@@ -178,9 +126,8 @@ private fun VideoFrame(
     viewModel: PlayerViewModel,
     systemControls: SystemControls,
     state: PlayerUiState,
-    isFullscreen: Boolean,
     onBack: () -> Unit,
-    onToggleFullscreen: () -> Unit,
+    onRotate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -385,7 +332,6 @@ private fun VideoFrame(
             )
             else -> PlayerControlsOverlay(
                 state = state,
-                isFullscreen = isFullscreen,
                 onBack = onBack,
                 // 全屏顶栏的收藏按钮以前是空实现，点了毫无反应。接到 VM 上。
                 onToggleFavorite = { coroutineScope.launch { viewModel.toggleFavorite() } },
@@ -393,6 +339,7 @@ private fun VideoFrame(
                 onRewind = { viewModel.seekBy(-10_000L) },
                 onForward = { viewModel.seekBy(10_000L) },
                 onScrubStart = { viewModel.setScrubbing(true) },
+                onScrubCancel = { viewModel.setScrubbing(false) },
                 onScrubMove = { fraction ->
                     val target = (fraction * state.durationMs).toLong()
                     viewModel.previewScrubPosition(target)
@@ -418,7 +365,7 @@ private fun VideoFrame(
                     // controls hidden — the user can tap the empty area to reveal them.
                     if (nowLocked) viewModel.setControlsVisible(false)
                 },
-                onToggleFullscreen = onToggleFullscreen,
+                onRotate = onRotate,
                 // 任何面板（倍速 / 比例 / 音轨）打开时冻结 3s 自动隐藏，
                 // 否则面板还开着，底下的控制条已经淡出，关掉面板就是一片空白。
                 autoHideEnabled = !showSpeedSheet && !showAspectSheet && !showTracksSheet,

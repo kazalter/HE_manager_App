@@ -118,7 +118,8 @@ class PlayerViewModel(
                     isPlaying = isPlaying,
                     playWhenReady = player.playWhenReady,
                     status = if (isPlaying) PlayerStatus.Playing
-                    else if (it.status is PlayerStatus.Error) it.status
+                    else if (it.status is PlayerStatus.Error || it.status is PlayerStatus.Ended) it.status
+                    else if (player.playbackState == Player.STATE_BUFFERING) PlayerStatus.Buffering
                     else PlayerStatus.Paused,
                 )
             }
@@ -221,6 +222,7 @@ class PlayerViewModel(
     fun togglePlayPause() {
         if (player.isPlaying) {
             player.pause()
+            syncPositionFromPlayer()
             viewModelScope.launch { saver.flushNow() }
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
@@ -247,6 +249,7 @@ class PlayerViewModel(
 
     fun setScrubbing(active: Boolean) {
         _uiState.update { it.copy(scrubbing = active) }
+        if (!active) syncPositionFromPlayer()
     }
 
     fun setControlsVisible(visible: Boolean) {

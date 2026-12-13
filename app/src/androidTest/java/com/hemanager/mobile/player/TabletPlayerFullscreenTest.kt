@@ -61,7 +61,7 @@ class TabletPlayerFullscreenTest {
         }
         player = awaitPlayer(previous)
         disablePhysicalSensor(checkNotNull(player))
-        ensureEmbedded()
+        awaitFullscreen()
     }
 
     @After fun finishIsolatedPlayer() {
@@ -73,88 +73,25 @@ class TabletPlayerFullscreenTest {
         }
     }
 
-    @Test fun tabletButtonsAndBackExitLogicalFullscreenBeforeClosingPlayer() {
-        val initial = checkNotNull(player)
-        tapControl("全屏")
-        awaitLayout(fullscreen = true)
-        tapControl("退出全屏")
-        awaitLayout(fullscreen = false)
-        assertRetained(initial)
-
-        tapControl("全屏")
-        awaitLayout(fullscreen = true)
+    @Test fun oneBackReturnsToLibrary() {
         device.pressBack()
-        awaitLayout(fullscreen = false)
-        instrumentation.runOnMainSync {
-            assertFalse("First Back finished the player instead of exiting fullscreen", initial.isFinishing)
-        }
-        assertRetained(initial)
-        device.pressBack()
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        do {
-            var resumed: PlayerActivity? = null
-            instrumentation.runOnMainSync { resumed = resumedPlayer() }
-            if (resumed == null) return
-            SystemClock.sleep(100)
-        } while (SystemClock.uptimeMillis() < deadline)
-        failUi("Second Back did not close the embedded tablet player")
+        assertSame(launchHost, awaitMainActivity(null))
     }
 
-    @Test fun embeddedAndFullscreenLayoutsSurviveActivityRecreation() {
-        awaitLayout(fullscreen = false)
+    @Test fun recreatedPlayerStaysFullscreenAndToolbarReturnsToLibrary() {
         recreatePlayer()
-        awaitLayout(fullscreen = false)
-
-        tapControl("全屏")
-        awaitLayout(fullscreen = true)
-        recreatePlayer()
-        awaitLayout(fullscreen = true)
-        tapControl("退出全屏")
-        awaitLayout(fullscreen = false)
+        awaitFullscreen()
+        SystemClock.sleep(750) // Wait for the recreated window to finish entering.
+        val back = device.wait(Until.findObject(By.desc("返回")), 2_500)
+            ?: device.wait(Until.findObject(By.text("返回")), 2_500)
+            ?: failUi("Return control missing")
+        back.click()
+        assertSame(launchHost, awaitMainActivity(null))
     }
 
-    private fun ensureEmbedded() {
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        do {
-            if (device.hasObject(By.desc(EMBEDDED))) return
-            if (device.hasObject(By.desc(FULLSCREEN))) {
-                tapControl("退出全屏")
-                awaitLayout(fullscreen = false)
-                return
-            }
-            SystemClock.sleep(100)
-        } while (SystemClock.uptimeMillis() < deadline)
-        failUi("Tablet player did not expose either logical layout")
-    }
-
-    private fun awaitLayout(fullscreen: Boolean) {
-        val expected = if (fullscreen) FULLSCREEN else EMBEDDED
-        val unwanted = if (fullscreen) EMBEDDED else FULLSCREEN
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        do {
-            if (device.hasObject(By.desc(expected)) && !device.hasObject(By.desc(unwanted))) return
-            SystemClock.sleep(100)
-        } while (SystemClock.uptimeMillis() < deadline)
-        failUi("Tablet player did not switch to $expected")
-    }
-
-    private fun tapControl(description: String) {
-        var control = device.wait(Until.findObject(By.desc(description)), 2_000)
-        if (control == null) {
-            // Reveal controls in the video area without depending on the requested display axis.
-            val full = device.findObject(By.desc(FULLSCREEN))?.visibleBounds
-            val embedded = device.findObject(By.desc(EMBEDDED))?.visibleBounds
-            val bounds = full ?: embedded ?: failUi("Video layout missing before $description")
-            val y = if (full != null) bounds.centerY()
-                else bounds.top + minOf(bounds.height() / 4, bounds.width() * 9 / 32)
-            device.click(bounds.centerX(), y)
-            control = device.wait(Until.findObject(By.desc(description)), 5_000)
-        }
-        try {
-            (control ?: failUi("Tablet player control missing: $description")).click()
-        } catch (_: StaleObjectException) {
-            (device.wait(Until.findObject(By.desc(description)), 2_000)
-                ?: failUi("Tablet player control disappeared: $description")).click()
+    private fun awaitFullscreen() {
+        if (!device.wait(Until.hasObject(By.desc(FULLSCREEN)), 5_000) || device.hasObject(By.desc(EMBEDDED))) {
+            failUi("Expected a fullscreen video without a detail pane")
         }
     }
 
@@ -193,12 +130,6 @@ class TabletPlayerFullscreenTest {
             (field.get(activity) as? OrientationEventListener)?.disable()
             // Clear any sample delivered during launch; this suite tests buttons, not desk orientation.
             activity.onPhysicalOrientation(OrientationEventListener.ORIENTATION_UNKNOWN)
-        }
-    }
-
-    private fun assertRetained(expected: PlayerActivity) {
-        instrumentation.runOnMainSync {
-            assertSame("Logical fullscreen recreated the player", expected, resumedPlayer())
         }
     }
 

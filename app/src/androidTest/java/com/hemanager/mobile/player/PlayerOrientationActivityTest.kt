@@ -70,27 +70,27 @@ class PlayerOrientationActivityTest {
         }
     }
 
-    @Test fun fullscreenDoesNotReverseWhenThePhoneCatchesUp() {
-        tapFullscreen("全屏")
+    @Test fun manualRotationDoesNotReverseWhenThePhoneCatchesUp() {
+        tapRotation("切换横屏")
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         sampleAndSettle(90)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         sampleAndSettle(0)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
-        tapFullscreen("全屏")
+        tapRotation("切换横屏")
         sampleAndSettle(90)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-        device.pressBack()
+        tapRotation("切换竖屏")
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         assertRetainedActivity()
     }
 
-    @Test fun exitingFullscreenWaitsForPortraitAndRespectsSystemRotationLock() {
-        tapFullscreen("全屏")
+    @Test fun manualPortraitWaitsForPortraitAndRespectsSystemRotationLock() {
+        tapRotation("切换横屏")
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         sampleAndSettle(90)
 
-        tapFullscreen("退出全屏")
+        tapRotation("切换竖屏")
         sampleAndSettle(90)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         // Manual portrait wins while the user is still holding the phone sideways.
@@ -101,7 +101,7 @@ class PlayerOrientationActivityTest {
         setAutoRotate(false)
         sampleAndSettle(0)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-        tapFullscreen("退出全屏")
+        tapRotation("切换竖屏")
         sampleAndSettle(90)
         assertAxis(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         assertRetainedActivity()
@@ -118,14 +118,14 @@ class PlayerOrientationActivityTest {
         SystemClock.sleep(400) // Exercise the Activity's actual 300 ms Handler, not a fake clock.
     }
 
-    private fun tapFullscreen(description: String) {
+    private fun tapRotation(description: String) {
         var button = device.wait(Until.findObject(By.desc(description)), 2_000)
         if (button == null) {
             val portrait = device.displayHeight > device.displayWidth
             device.click(device.displayWidth / 2, if (portrait) device.displayWidth * 9 / 32 else device.displayHeight / 2)
             button = device.wait(Until.findObject(By.desc(description)), 5_000)
         }
-        checkNotNull(button) { "Fullscreen control missing: $description" }.click()
+        checkNotNull(button) { "Rotation control missing: $description" }.click()
         device.waitForIdle(500)
     }
 

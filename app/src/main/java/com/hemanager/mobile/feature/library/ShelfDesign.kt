@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import com.hemanager.mobile.MediaItem
-import com.hemanager.mobile.ui.theme.ArchiveMark
 
 @Composable
 internal fun ShelfHeader(
@@ -50,11 +49,11 @@ internal fun ShelfHeader(
     Surface(color = colors.surface, shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { focus.clearFocus(); onMenu() }) { Icon(Icons.Outlined.Menu, "媒体库菜单", Modifier.size(28.dp)) }
                 Text(if (favorites) "收藏" else "媒体库", Modifier.weight(1f),
                     style = if (short) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
                 IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "刷新") }
-                IconButton(onClick = { focus.clearFocus(); onMenu() }) { ArchiveMark(Modifier.size(34.dp).semantics { contentDescription = "媒体库菜单" }) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
@@ -104,12 +103,22 @@ private fun typeIcon(type: String) = when (type) {
 }
 
 @Composable
-internal fun ShelfCover(item: MediaItem, server: String, token: String, modifier: Modifier, large: Boolean = false) {
+internal fun ShelfCover(item: MediaItem, server: String, token: String, modifier: Modifier, large: Boolean = false, width: Int = 0, height: Int = 0) {
     val stops = when (item.mediaType) {
         "video" -> listOf(Color(0xFF576686), Color(0xFF28324E))
         "audio" -> listOf(Color(0xFF9F736F), Color(0xFF513E57))
         "image" -> listOf(Color(0xFF548583), Color(0xFF2F4B60))
         else -> listOf(Color(0xFF83769E), Color(0xFF4B4165))
+    }
+    if (width > 0 && height > 0) {
+        // The shelf already knows its cell size. Avoid a subcomposition for every cover.
+        val url = remember(server, item.coverPath) { coverUrl(server, item) }
+        Box(modifier.background(stops.last()), contentAlignment = Alignment.Center) {
+            Icon(typeIcon(item.mediaType), null, Modifier.size(32.dp), tint = Color.White.copy(alpha = .7f))
+            CoilCoverImage(url, token, item.title, width, height, crossfadeMillis = 0,
+                modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        }
+        return
     }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.background(Brush.linearGradient(stops)), contentAlignment = Alignment.Center) {
@@ -144,7 +153,7 @@ internal fun ShelfSpotlight(item: MediaItem, server: String, token: String, onOp
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: LibraryViewMode,
-    controller: SwipeRevealController, onOpen: () -> Unit, onAction: (String) -> Unit) {
+    controller: SwipeRevealController, coverWidthPx: Int, coverHeightPx: Int, onOpen: () -> Unit, onDetail: () -> Unit, onAction: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     val colors = MaterialTheme.colorScheme
@@ -152,10 +161,10 @@ internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: Lib
         actions = { slide -> QuickActionsPaneV2(item, onAction, slide) }) {
         Box(Modifier.fillMaxWidth().background(colors.background)
             .combinedClickable(onClick = { if (controller.openKey != null) controller.close() else onOpen() },
-                onLongClick = { menu = true })) {
+                onLongClickLabel = "作品操作", onLongClick = { controller.close(); menu = true })) {
             val cover: @Composable (Modifier) -> Unit = { modifier ->
                 Box(modifier.clip(shape)) {
-                    ShelfCover(item, server, token, Modifier.matchParentSize())
+                    ShelfCover(item, server, token, Modifier.matchParentSize(), width = coverWidthPx, height = coverHeightPx)
                     if (item.favorite) Icon(Icons.Outlined.Favorite, "已收藏", Modifier.align(Alignment.TopEnd)
                         .padding(7.dp).background(Color.Black.copy(alpha = .55f), CircleShape).padding(4.dp).size(16.dp),
                         tint = Color(0xFFFFB2C4))
@@ -165,11 +174,18 @@ internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: Lib
                 }
             }
             val caption: @Composable () -> Unit = {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                        minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(metaInlineV2(item), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(metaInlineV2(item), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (item.mediaType == "video" || item.mediaType == "image") {
+                        IconButton(onClick = onDetail, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Outlined.Info, "作品详情：${item.title}", Modifier.size(21.dp), tint = colors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             if (mode == LibraryViewMode.Detail) {
@@ -181,12 +197,15 @@ internal fun ShelfTile(item: MediaItem, server: String, token: String, mode: Lib
                     Column(Modifier.weight(1f)) { caption() }
                 }
             } else Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                cover(Modifier.fillMaxWidth().aspectRatio(3f / 4f)
+                // Weighted columns can differ by one pixel. Round the shared 3:4 height only once.
+                cover(Modifier.fillMaxWidth().height(with(LocalDensity.current) { coverHeightPx.toDp() })
                     .semantics(mergeDescendants = true) {}
                     .clearAndSetSemantics { contentDescription = "封面：${item.title}" })
                 caption()
             }
-            DropdownMenu(menu, { menu = false }) {
+            if (menu) DropdownMenu(true, { menu = false }) {
+                DropdownMenuItem(text = { Text("作品详情") }, leadingIcon = { Icon(Icons.Outlined.Info, null) },
+                    onClick = { menu = false; onDetail() })
                 listOf("favorite" to if (item.favorite) "取消收藏" else "收藏", "tag" to "管理标签", "remove" to "移除作品").forEach { (action,label) ->
                     DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onAction(action) })
                 }

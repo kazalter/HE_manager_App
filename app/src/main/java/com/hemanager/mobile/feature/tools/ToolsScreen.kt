@@ -2,17 +2,27 @@ package com.hemanager.mobile.feature.tools
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import com.hemanager.mobile.ui.host.SidebarHeading
+import com.hemanager.mobile.ui.host.SidebarRow
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -50,9 +60,15 @@ internal fun ToolsScreen(
     val admin = account?.optBoolean("is_admin") == true
     val scroll = rememberLazyGridState()
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val split = maxWidth >= 820.dp && destination.isNotEmpty()
+        val split = maxWidth >= 820.dp && destination.isNotEmpty() &&
+            !com.hemanager.mobile.ui.host.LocalStageFullscreen.current.value
+        val sidebarWidth = if (maxWidth >= 1060.dp) 282.dp else 254.dp
         Row(Modifier.fillMaxSize()) {
-            if (destination.isEmpty() || split) Box(if (split) Modifier.width(306.dp) else Modifier.weight(1f)) {
+            if (split) {
+                ToolSidebar(discover, admin, destination, account?.optString("username"),
+                    width = sidebarWidth,
+                    back = back, open = { chosenTitle = ""; chosenSource = 0; onOpen(it) })
+            } else if (destination.isEmpty()) Box(Modifier.weight(1f)) {
                 Directory(discover, account, serverUrl, token, onLogout, accountError, retry, scroll,
                     open = { chosenTitle = ""; chosenSource = 0; onOpen(it) },
                     openRecord = { type, record ->
@@ -82,7 +98,8 @@ internal fun ToolsScreen(
                             "external" -> NativeExternalScreen(serverUrl, token, back, onLogout)
                             "pawchive" -> NativePawchiveScreen(serverUrl, token, back, onLogout)
                             "recommend" -> NativeRecommendScreen(serverUrl, token, admin, back, onLogout)
-                            "bd2" -> NativeBd2Screen(serverUrl, token, admin, back, onLogout)
+                            "live2d" -> LiveGallery(serverUrl, token, back)
+                            "bd2" -> Bd2WebGallery(serverUrl, token, back)
                             "dedup" -> NativeDedupScreen(serverUrl, token, back, onLogout)
                             "server" -> NativeServerScreen(serverUrl, token, back, onLogout)
                             "users" -> NativeUsersScreen(serverUrl, token, back, onLogout)
@@ -96,13 +113,10 @@ internal fun ToolsScreen(
 
 private data class Entry(val key: String, val name: String, val icon: ImageVector)
 private val restricted = setOf("wnacg","asmr","x","external","pawchive","dedup","server","users")
-private val sources = listOf(
-    Entry("wnacg","WNACG",Icons.Outlined.MenuBook), Entry("x","X 收藏",Icons.Outlined.Bookmarks),
-    Entry("asmr","ASMR",Icons.Outlined.Headphones), Entry("pawchive","Pawchive",Icons.Outlined.Collections))
 private val groups = listOf(
     "我的媒体库" to listOf(Entry("creators","创作者",Icons.Outlined.People), Entry("stats","统计看板",Icons.Outlined.Insights),
         Entry("tags","标签管理",Icons.AutoMirrored.Filled.Label), Entry("media","媒体管理",Icons.Outlined.VideoLibrary)),
-    "图鉴" to listOf(Entry("bd2","BD2 动态",Icons.Outlined.Animation)),
+    "图鉴" to galleries.map { Entry(it.route, it.title, it.icon) },
     "管理" to listOf(Entry("external","外部收藏与下载",Icons.Outlined.CloudDownload), Entry("dedup","重复管理",Icons.Outlined.ContentCopy),
         Entry("server","服务器设置",Icons.Outlined.Dns), Entry("users","用户管理",Icons.Outlined.ManageAccounts)),
     "设备与连接" to listOf(Entry("settings","连接设置",Icons.Outlined.Settings))
@@ -128,19 +142,10 @@ private fun Directory(discover: Boolean, account: JSONObject?, server: String, t
             if (discover) {
                 if (admin) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("收藏来源") }
-                    itemsIndexed(sources, key = { _, e -> e.key }) { i, e ->
-                        val accents = listOf(Color(0xFF7255AD), Color(0xFF434354), Color(0xFF2B746E), Color(0xFF995164))
-                        val color = accents[i]
-                        Surface(onClick = { open(e.key) }, color = color, contentColor = Color.White,
-                            shape = RoundedCornerShape(20.dp)) {
-                            Column(Modifier.heightIn(min = 116.dp).padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                                Icon(e.icon, null, Modifier.size(28.dp))
-                                Text(e.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) { CatalogGroup(externalSources, open) }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("按兴趣探索") }
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("动态图鉴") }
+                item(span = { GridItemSpan(maxLineSpan) }) { CatalogGroup(galleries, open) }
                 item(span = { GridItemSpan(maxLineSpan) }) { EntryGroup(listOf(Entry("recommend","漫画推荐",Icons.Outlined.AutoAwesome)), open) }
                 if (admin) item(span = { GridItemSpan(maxLineSpan) }) {
                     SyncedFavorites(server, token, onLogout, openRecord)
@@ -174,8 +179,8 @@ private fun Directory(discover: Boolean, account: JSONObject?, server: String, t
 
 @Composable
 private fun SectionHeading(title: String) {
-    Text(title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+    Text(title, Modifier.padding(start = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -201,6 +206,7 @@ private fun EntryGroup(entries: List<Entry>, open: (String) -> Unit) {
 @Composable
 private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit, open: (String, JSONObject) -> Unit) {
     var type by rememberSaveable { mutableStateOf("wnacg") }
+    var grid by rememberSaveable { mutableStateOf(true) }
     var retry by remember { mutableIntStateOf(0) }
     val api = remember(server, token) { NativeApi(server, token) }
     var rows by remember(type) { mutableStateOf<List<JSONObject>?>(null) }
@@ -217,7 +223,7 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeading("已同步收藏")
+        CollectionHeading("已同步收藏") { LayoutToggle(grid) { grid = !grid } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("wnacg" to "漫画", "asmr" to "音声").forEach { (value, title) ->
                 FilterChip(selected = value == type, onClick = { type = value }, label = { Text(title) })
@@ -229,7 +235,24 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
             rows.isNullOrEmpty() -> Text("暂无同步记录", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 val records = rows.orEmpty()
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                if (grid) {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(records.size) { i ->
+                            val row = records[i]
+                            Column(Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
+                                .clickable { open(type, row) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(if (type == "wnacg") .76f else 1f)
+                                    .clip(RoundedCornerShape(14.dp)).background(ToolPalette.inset),
+                                    contentAlignment = Alignment.Center) {
+                                    Icon(if (type == "wnacg") Catalog.Manga.icon else Catalog.Audio.icon, null)
+                                    CollectionImage(api, "/external/favorites/${row.optInt("id")}/cover", Modifier.fillMaxSize())
+                                }
+                                Text(row.text("title"), maxLines = 2, style = MaterialTheme.typography.bodyMedium,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                } else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
                     Column {
                         records.forEachIndexed { index, row ->
                             Row(Modifier.fillMaxWidth().clickable { open(type, row) }.padding(12.dp),
@@ -237,15 +260,8 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
                                 Surface(Modifier.size(44.dp), shape = RoundedCornerShape(8.dp),
                                     color = MaterialTheme.colorScheme.surfaceVariant) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(if (type == "wnacg") Icons.Outlined.MenuBook else Icons.Outlined.Headphones, null)
-                                        val context = androidx.compose.ui.platform.LocalContext.current
-                                        val id = row.optInt("id")
-                                        coil.compose.AsyncImage(model = remember(context, server, token, id) {
-                                            coil.request.ImageRequest.Builder(context)
-                                                .data("$server/external/favorites/$id/cover")
-                                                .addHeader("Authorization", "Bearer $token").build()
-                                        }, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize())
+                                        Icon(if (type == "wnacg") Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.Headphones, null)
+                                        CollectionImage(api, "/external/favorites/${row.optInt("id")}/cover", Modifier.fillMaxSize())
                                     }
                                 }
                                 Text(row.optString("title"), Modifier.weight(1f), maxLines = 2,
@@ -253,6 +269,69 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
                                 Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (index < records.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolSidebar(
+    discover: Boolean,
+    admin: Boolean,
+    current: String,
+    username: String?,
+    width: androidx.compose.ui.unit.Dp,
+    back: () -> Unit,
+    open: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.width(width).fillMaxHeight().background(colors.surface)
+        .safeDrawingPadding().padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 14.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (discover) "发现" else "更多", Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (!discover && !username.isNullOrBlank()) {
+                    Text(username, color = colors.onSurfaceVariant, fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            IconButton(onClick = back) {
+                Icon(Icons.Outlined.GridView, "返回目录", tint = colors.primary)
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = colors.outlineVariant)
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+            .selectableGroup().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (discover) {
+                if (admin) {
+                    SidebarHeading("收藏来源")
+                    externalSources.forEach { source ->
+                        SidebarRow(source.title, source.icon, current == source.route,
+                            { open(source.route) }, iconBrush = source.gradient, revealSelected = true)
+                    }
+                }
+                SidebarHeading("动态图鉴")
+                galleries.forEach { source ->
+                    SidebarRow(source.title, source.icon, current == source.route,
+                        { open(source.route) }, iconBrush = source.gradient, revealSelected = true)
+                }
+                SidebarHeading("推荐")
+                SidebarRow("漫画推荐", Icons.Outlined.AutoAwesome, current == "recommend",
+                    { open("recommend") }, revealSelected = true)
+            } else {
+                groups.forEach { (title, entries) ->
+                    val visible = entries.filter { it.key !in restricted || admin }
+                    if (visible.isNotEmpty()) {
+                        SidebarHeading(title, compact = true)
+                        visible.forEach { entry ->
+                            SidebarRow(entry.name, entry.icon, current == entry.key, { open(entry.key) },
+                                iconBrush = galleries.firstOrNull { it.route == entry.key }?.gradient,
+                                revealSelected = true, compact = true)
                         }
                     }
                 }

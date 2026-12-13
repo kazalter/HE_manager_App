@@ -1,152 +1,96 @@
 package com.hemanager.mobile.player.ui
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
+import com.hemanager.mobile.ui.theme.HeColors
 
-/**
- * Custom horizontal seek bar with three layered tracks (background / buffered / progress).
- *
- * Phase 1 features: tap-to-seek, drag-to-seek, drag scaling (3 dp idle → 5 dp dragging),
- * thumb appears on drag, callbacks for start/move/end so the parent can suppress the
- * controls auto-hide and update the time bubble while dragging.
- *
- * Drag callbacks are intentionally separate from the [progress]/[buffered] params: this
- * widget doesn't own the position — the ViewModel does. Parent feeds the latest values
- * and reacts to drag events. This keeps state ownership clean across configChanges.
- */
+/** One input stream for taps and drags, with the same end points for touch and drawing. */
 @Composable
 fun PlayerSeekBar(
     progress: Float,
     buffered: Float,
     modifier: Modifier = Modifier,
-    onScrubStart: () -> Unit = {},
-    onScrubMove: (Float) -> Unit = {},
-    onScrubEnd: (Float) -> Unit = {},
+    onScrubStart: () -> Unit,
+    onScrubMove: (Float) -> Unit,
+    onScrubEnd: (Float) -> Unit,
+    onScrubCancel: () -> Unit,
+    enabled: Boolean,
 ) {
-    var width by remember { mutableStateOf(0) }
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-
-    // pointerInput(Unit) 里的协程不会因为重组而重启，捕获的 lambda 会停在协程启动
-    // 那一刻的版本。这些回调内部读的是 state.durationMs：切下一集之后时长变了，
-    // 旧 lambda 还按上一集的时长换算，拖动就会跳到错误的位置。用
-    // rememberUpdatedState 持有稳定引用，手势里现读最新回调。
-    val scrubStart by rememberUpdatedState(onScrubStart)
-    val scrubMove by rememberUpdatedState(onScrubMove)
-    val scrubEnd by rememberUpdatedState(onScrubEnd)
-
-    val effectiveProgress = if (dragging) dragFraction else progress.coerceIn(0f, 1f)
-    val trackHeight by animateFloatAsState(
-        targetValue = if (dragging) 6f else 3f,
-        label = "trackHeight",
-    )
-    val thumbSize by animateFloatAsState(
-        targetValue = if (dragging) 14f else 0f,
-        label = "thumbSize",
-    )
-    val density = LocalDensity.current
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .onSizeChanged { width = it.width }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        if (width <= 0) return@detectTapGestures
-                        val fraction = (offset.x / width).coerceIn(0f, 1f)
-                        scrubEnd(fraction)
-                    },
-                )
+    var preview by remember { mutableStateOf<Float?>(null) }
+    val start by rememberUpdatedState(onScrubStart)
+    val move by rememberUpdatedState(onScrubMove)
+    val end by rememberUpdatedState(onScrubEnd)
+    val cancel by rememberUpdatedState(onScrubCancel)
+    val fraction = preview ?: progress.coerceIn(0f, 1f)
+    val emphasis by animateFloatAsState(if (preview != null) 1f else 0f, label = "scrub")
+    val inset = 9.dp
+    Canvas(
+        modifier.fillMaxWidth().height(48.dp)
+            .semantics {
+                contentDescription = "视频进度"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                if (enabled) setProgress { end(it.coerceIn(0f, 1f)); true } else disabled()
             }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        if (width <= 0) return@detectDragGestures
-                        dragging = true
-                        dragFraction = (offset.x / width).coerceIn(0f, 1f)
-                        scrubStart()
-                        scrubMove(dragFraction)
-                    },
-                    onDrag = { change, _ ->
-                        if (width <= 0) return@detectDragGestures
-                        dragFraction = (change.position.x / width).coerceIn(0f, 1f)
-                        scrubMove(dragFraction)
-                        change.consume()
-                    },
-                    onDragEnd = {
-                        scrubEnd(dragFraction)
-                        dragging = false
-                    },
-                    onDragCancel = {
-                        dragging = false
-                    },
-                )
-            },
-        contentAlignment = Alignment.CenterStart,
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val edge = inset.toPx()
+                    val length = (size.width - 2 * edge).coerceAtLeast(1f)
+                    fun value(x: Float) = ((x - edge) / length).coerceIn(0f, 1f)
+                    down.consume()
+                    start()
+                    var committed = false
+                    try {
+                        preview = value(down.position.x)
+                        move(value(down.position.x))
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val touch = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (touch.isConsumed || event.changes.size > 1) break
+                            touch.consume()
+                            val next = value(touch.position.x)
+                            if (!touch.pressed) {
+                                committed = true
+                                end(next)
+                                break
+                            }
+                            preview = next
+                            move(next)
+                        }
+                    } finally {
+                        preview = null
+                        if (!committed) cancel()
+                    }
+                }
+            }
     ) {
-        // Background (un-buffered) track.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(trackHeight.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x33FFFFFF)),
-        )
-        // Buffered track.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(buffered.coerceIn(0f, 1f))
-                .height(trackHeight.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x66FFFFFF)),
-        )
-        // Played-progress track.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(effectiveProgress)
-                .height(trackHeight.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(PlayerColors.Primary),
-        )
-        // Thumb.
-        if (thumbSize > 0f && width > 0) {
-            val xPx = (effectiveProgress * width).roundToInt()
-            val halfPx = with(density) { (thumbSize / 2f).dp.toPx() }.roundToInt()
-            Box(
-                modifier = Modifier
-                    .offset { IntOffset(xPx - halfPx, 0) }
-                    .size(thumbSize.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
+        val edge = inset.toPx()
+        val width = (size.width - 2 * edge).coerceAtLeast(1f)
+        val origin = Offset(edge, center.y)
+        val knob = Offset(edge + fraction * width, center.y)
+        val thickness = (4 + 3 * emphasis).dp.toPx()
+        fun track(color: Color, to: Float) {
+            if (to > 0f) drawLine(color, origin, Offset(edge + to * width, center.y), thickness, StrokeCap.Round)
+        }
+        track(Color(0x38FFFFFF), 1f)
+        track(Color(0x66FFFFFF), buffered.coerceIn(0f, 1f))
+        track(HeColors.Yellow, fraction)
+        if (enabled) {
+            drawCircle(HeColors.Yellow.copy(alpha = 0.24f), (9 + emphasis * 5).dp.toPx(), knob)
+            drawCircle(Color.White, (5 + emphasis * 3).dp.toPx(), knob)
         }
     }
 }

@@ -139,6 +139,7 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
     refresh: () -> Unit,
     subtitle: String? = null,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    footer: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit
 ) {
     BackHandler { if(onBack != null && !state.backLocked) onBack() }
@@ -148,52 +149,48 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
         subtitle = subtitle,
         actions = {
             if (state.busy) {
-                Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.5.dp, color = ToolPalette.accent)
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = ToolPalette.accent)
                 }
             } else {
                 IconButton(onClick = refresh) { Icon(Icons.Default.Refresh, "刷新", tint = ToolPalette.accent) }
             }
         }
     ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (state.busy) item {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp),
-                    color = ToolPalette.accent,
-                    trackColor = ToolPalette.inset
-                )
-            }
-            if (state.error.isNotBlank()) item { ToolError(state.error, refresh) }
-            if (state.message.isNotBlank()) item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ToolPalette.teal.copy(alpha = 0.12f))
-                        .border(1.dp, ToolPalette.teal.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (state.error.isNotBlank()) item { ToolError(state.error, refresh) }
+                if (state.message.isNotBlank()) item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ToolPalette.teal.copy(alpha = 0.12f))
+                            .border(1.dp, ToolPalette.teal.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.teal))
-                        Text(
-                            text = state.message,
-                            color = ToolPalette.teal,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(ToolPalette.teal))
+                            Text(
+                                text = state.message,
+                                color = ToolPalette.teal,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
+                content()
             }
-            content()
+            footer()
         }
     }
     state.confirmation?.let { (message, action) ->
@@ -239,13 +236,12 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val sectionShape = RoundedCornerShape(16.dp)
+    val sectionShape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(sectionShape)
             .background(ToolPalette.panel)
-            .border(1.dp, ToolPalette.outline, sectionShape)
             .padding(16.dp)
     ) {
         Column(
@@ -256,13 +252,6 @@ internal class NativeActions(val api: NativeApi, private val scope: CoroutineSco
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    Modifier
-                        .width(3.5.dp)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(ToolPalette.accent)
-                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,

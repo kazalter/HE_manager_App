@@ -9,7 +9,6 @@ import kotlin.math.sqrt
 /** Keeps the native gesture alive when AndroidView updates its Compose callbacks. */
 internal class GalleryPinchTouchListener(
     recyclerView: RecyclerView,
-    private val onActiveChanged: (Boolean) -> Unit,
 ) : RecyclerView.OnItemTouchListener {
     private val view = WeakReference(recyclerView)
     private var pinching = false
@@ -17,7 +16,6 @@ internal class GalleryPinchTouchListener(
     private var onStart: (Offset) -> Unit = {}
     private var onScale: (Float, Offset) -> Unit = { _, _ -> }
     private var onEnd: () -> Unit = {}
-    val isActive: Boolean get() = pinching
 
     fun updateCallbacks(start: (Offset) -> Unit, scale: (Float, Offset) -> Unit, end: () -> Unit) {
         onStart = start
@@ -28,7 +26,6 @@ internal class GalleryPinchTouchListener(
     fun cancel() {
         if (!pinching) return
         pinching = false
-        onActiveChanged(false)
         view.get()?.parent?.requestDisallowInterceptTouchEvent(false)
         onEnd()
     }
@@ -47,7 +44,6 @@ internal class GalleryPinchTouchListener(
     private fun start(event: MotionEvent, distance: Float) {
         pinching = true
         startDistance = distance
-        onActiveChanged(true)
         view.get()?.parent?.requestDisallowInterceptTouchEvent(true)
         onStart(focal(event))
     }

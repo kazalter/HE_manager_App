@@ -1,0 +1,73 @@
+<script>
+(() => {
+  // Vue's auth bootstrap expects a token. Only expose a per-document marker.
+  const key = 'he_manager_token'
+  for (const method of ['getItem', 'setItem', 'removeItem']) {
+    const original = Storage.prototype[method]
+    Storage.prototype[method] = function (name, ...args) {
+      if (name === key) return method === 'getItem' ? 'native-session' : undefined
+      return original.call(this, name, ...args)
+    }
+  }
+  // The website uses port 8010, even behind a reverse proxy. Keep XHR on
+  // this origin so the WebView can serve API responses without preflights.
+  const {open, send} = XMLHttpRequest.prototype
+  XMLHttpRequest.prototype.open = function (method, raw, ...rest) {
+    const u = new URL(raw, location.href)
+    const local = u.hostname === location.hostname &&
+      /^\/(auth\/(me|status)$|bd2\/spine(\/|$))/.test(u.pathname)
+    this.hePost = local && method.toUpperCase() === 'POST'
+    return open.call(this, method, local ? u.pathname + u.search : raw, ...rest)
+  }
+  XMLHttpRequest.prototype.send = function (body) {
+    if (this.hePost) this.setRequestHeader('X-He-Body', encodeURIComponent(body || '{}'))
+    return send.call(this, body)
+  }
+})()
+</script>
+<style>
+  /* Keep the web controls, asset list and renderer mounted at every viewport size. */
+  #app main.main-scroll-container { overflow-y: auto !important; overscroll-behavior: contain }
+  main > div:has(.bd2-spine-host) { padding: 10px !important; min-height: 0 !important }
+  main > div:has(.bd2-spine-host) header:has(input) > div:first-child { display: none }
+  main > div:has(.bd2-spine-host) header:has(input) > div:last-child { max-width: none !important }
+  main .grid:has(> aside + section .bd2-spine-host) {
+    grid-template-columns: clamp(218px, 29%, 320px) minmax(0,1fr) !important;
+    gap: 12px !important; margin-top: 12px !important
+  }
+  main aside:has(+ section .bd2-spine-host) { display: flex; flex-direction: column; height: calc(100dvh - 106px) }
+  main aside:has(+ section .bd2-spine-host) > div:last-child { max-height: none; flex: 1; min-height: 0 }
+  main section:has(.bd2-spine-host) { display: flex; flex-direction: column; height: calc(100dvh - 106px) }
+  main section:has(.bd2-spine-host) > div:first-child { padding: 10px 14px; gap: 8px }
+  main div:has(> .bd2-spine-host) { min-height: 220px !important; flex: 1 }
+  @media (max-width: 680px) {
+    main .grid:has(> aside + section .bd2-spine-host) { display: flex; flex-direction: column-reverse }
+    main section:has(.bd2-spine-host) { height: max(320px, 52dvh) }
+    main aside:has(+ section .bd2-spine-host) { height: 62dvh }
+  }
+  .he-full main.main-scroll-container { contain: none !important; overflow: hidden !important }
+  .he-full main .bd2-spine-host {
+    position: fixed !important; inset: 0 !important; z-index: 9999;
+    background: #101216; width: 100vw !important; height: 100dvh !important
+  }
+  .he-full main section:has(.bd2-spine-host) { overflow: visible !important }
+  /* Current viewer uses an interactive stage with playback controls. Keep these
+     controls inside the viewport and clear its top-right camera buttons. */
+  .he-full #app :has(.bd2-stage-panel) {
+    contain: none !important; transform: none !important; overflow: visible !important;
+    backdrop-filter: none !important; filter: none !important
+  }
+  .he-full .bd2-stage-panel {
+    position: fixed !important; inset: 0 !important; z-index: 9999;
+    width: 100vw !important; height: 100dvh !important;
+    display: flex; flex-direction: column; background: #101216
+  }
+  .he-full .bd2-stage-panel .bd2-stage { flex: 1; min-height: 0; height: auto }
+  .he-full .bd2-camera-controls { right: 72px !important }
+  .he-full .bd2-camera-controls button[aria-label="全屏"],
+  .he-full .bd2-camera-controls button[aria-label="退出全屏"] { display: none }
+  .he-full .bd2-stage-panel:not(:fullscreen) .bd2-playback {
+    position: absolute; inset: auto 0 0; z-index: 10;
+    background: #0c121bb8; color: #f6f8fc
+  }
+</style>

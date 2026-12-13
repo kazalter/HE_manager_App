@@ -85,6 +85,8 @@ class HePrefs(context: Context) {
         }
 
     /** 主媒体库每行封面数；手机提供 1..4，宽屏最多 6 列。 */
+    val hasLibraryGridColumns: Boolean get() = prefs.contains(KEY_LIBRARY_GRID_COLUMNS)
+
     var libraryGridColumns: Int
         get() = prefs.getInt(KEY_LIBRARY_GRID_COLUMNS, DEFAULT_LIBRARY_GRID_COLUMNS).coerceIn(1, 6)
         set(value) {

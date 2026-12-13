@@ -121,10 +121,11 @@ internal fun openItem(
     val isVideo = item.mediaType == "video"
     val isAudio = item.mediaType == "audio"
     // 音频走独立的 ASMR 播放器（Media3 service-based 后台播放）；视频走 PlayerActivity；
-    // 其他（漫画/图片）走 MangaActivity（图片借用漫画查看器的翻页能力）。
+    // 图片沿用翻页和缩放逻辑，使用跟随窗口方向的独立 Activity。
     val target = when {
         isVideo -> com.hemanager.mobile.player.PlayerActivity::class.java
         isAudio -> com.hemanager.mobile.audio.AudioPlayerActivity::class.java
+        item.mediaType == "image" -> com.hemanager.mobile.PhotoActivity::class.java
         else -> MangaActivity::class.java
     }
     context.startActivity(Intent(context, target).apply {

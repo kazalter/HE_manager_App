@@ -71,6 +71,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -342,7 +347,7 @@ internal fun SwipeRevealCard(
     // External transitions: another card opened, list scrolled, tap-outside.
     // Skipped while a finger is on the card — the gesture owns the offset.
     LaunchedEffect(externallyOpen, openPx) {
-        if (controller.isDragging) return@LaunchedEffect
+        if (stateRef.value == SwipeState.Dragging) return@LaunchedEffect
         val target = if (externallyOpen) -openPx else 0f
         if (offsetState.floatValue != target) {
             settleTo(target, 0f)
@@ -357,12 +362,110 @@ internal fun SwipeRevealCard(
         { ((-offsetState.floatValue) / openPx).coerceIn(0f, 1f) }
     }
 
-    Box(modifier = Modifier.fillMaxWidth().clip(shape)) {
+    val revealing by remember(itemKey) {
+        androidx.compose.runtime.derivedStateOf { offsetState.floatValue != 0f }
+    }
+    // The fixed hit area includes the three exposed buttons. A right drag closes
+    // the same row even when it starts on a button. Only taps reach the action.
+    Box(modifier = Modifier.fillMaxWidth()
+        .pointerInput(itemKey, openPx) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val velocityTracker = VelocityTracker()
+                velocityTracker.addPosition(down.uptimeMillis, down.position)
+                val pointerId = down.id
+
+                var totalDx = 0f
+                var totalDy = 0f
+                var startOffset = offsetState.floatValue
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.singleOrNull()
+                    if (change == null || change.id != pointerId || change.isConsumed && change.pressed) {
+                        if (stateRef.value == SwipeState.Dragging) {
+                            controller.endDrag()
+                            settleTo(if (controller.openKey == itemKey) -openPx else 0f, 0f)
+                        }
+                        break
+                    }
+
+                    // Accumulate motion FIRST — including on the up event,
+                    // which on a fast flick carries the largest positional jump
+                    // and is therefore the most informative velocity sample.
+                    val dx = change.position.x - change.previousPosition.x
+                    val dy = change.position.y - change.previousPosition.y
+                    totalDx += dx
+                    totalDy += dy
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                    val isDragging = stateRef.value == SwipeState.Dragging
+
+                    if (!isDragging) {
+                        val absDx = abs(totalDx)
+                        val absDy = abs(totalDy)
+                        if (absDx > touchSlopPx && absDx > absDy * 1.2f) {
+                            // A closed card has no rightward action. Leave edge navigation alone.
+                            if (totalDx > 0f && offsetState.floatValue == 0f) return@awaitEachGesture
+                            settleJob?.cancel()
+                            stateRef.value = SwipeState.Dragging
+                            startOffset = offsetState.floatValue
+                            controller.startDrag()
+                            // Auto-close any other card the moment the user
+                            // commits to dragging this one — single-open invariant.
+                            if (controller.openKey != null && controller.openKey != itemKey) {
+                                controller.close()
+                            }
+                        } else if (absDy > touchSlopPx) {
+                            // Vertical wins. We never consumed an event, so
+                            // LazyColumn's scrollable receives this gesture as
+                            // if this pointerInput weren't installed.
+                            return@awaitEachGesture
+                        }
+                    }
+
+                    val nowDragging = stateRef.value == SwipeState.Dragging
+                    if (nowDragging && change.pressed) {
+                        // Consume so (a) the inner clickable's press is cancelled,
+                        // (b) LazyColumn never sees these as scroll events.
+                        change.consume()
+                        val raw = offsetState.floatValue + dx
+                        // Hard clamp — no rubber-band, no half-stable midpoints.
+                        offsetState.floatValue = raw.coerceIn(-openPx, 0f)
+                    }
+
+                    if (!change.pressed) {
+                        if (nowDragging) {
+                            controller.endDrag()
+                            val velocityPxS = velocityTracker.calculateVelocity().x
+                            val dragDelta = offsetState.floatValue - startOffset
+
+                            val shouldOpen = when {
+                                velocityPxS <= -velocityThresholdPxS -> true   // fast left flick
+                                velocityPxS >= velocityThresholdPxS -> false  // fast right flick
+                                abs(dragDelta) >= distanceThresholdPx -> dragDelta < 0
+                                else -> controller.openKey == itemKey         // hold rest
+                            }
+                            if (shouldOpen) controller.open(itemKey) else controller.close()
+                            settleTo(if (shouldOpen) -openPx else 0f, velocityPxS)
+                        }
+                        // No lock and finger up → it was a tap; we never consumed,
+                        // so the inner clickable will fire its onClick normally.
+                        break
+                    }
+                }
+            }
+        }
+        .then(if (revealing) Modifier.clip(shape) else Modifier)
+    ) {
         // Action layer behind the card. Clipped to the revealed strip so the
         // translucent card body cannot bleed tile colors through when closed.
-        Box(
+        if (revealing) Box(
             modifier = Modifier
                 .matchParentSize()
+                // Once settled the exposed buttons own the accessible hit regions.
+                // During motion the moving cover continues to shield the hidden portion.
+                .zIndex(if (stateRef.value == SwipeState.Opened) 1f else 0f)
                 .drawWithContent {
                     val revealPx = (-offsetState.floatValue).coerceAtLeast(0f)
                     if (revealPx > 0f) {
@@ -385,94 +488,8 @@ internal fun SwipeRevealCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetState.floatValue.roundToInt(), 0) }
-                .pointerInput(itemKey, openPx) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val velocityTracker = VelocityTracker()
-                        velocityTracker.addPosition(down.uptimeMillis, down.position)
-                        val pointerId = down.id
-
-                        // Touching halts any in-flight settle so the finger
-                        // immediately picks up the position the animation was at.
-                        settleJob?.cancel()
-                        // We don't yet know if this is a tap, a horizontal drag,
-                        // or a vertical scroll. State stays at whatever rest it was
-                        // until the direction lock fires.
-
-                        var totalDx = 0f
-                        var totalDy = 0f
-                        var startOffset = offsetState.floatValue
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == pointerId }
-                                ?: break
-
-                            // Accumulate motion FIRST — including on the up event,
-                            // which on a fast flick carries the largest positional jump
-                            // and is therefore the most informative velocity sample.
-                            val dx = change.position.x - change.previousPosition.x
-                            val dy = change.position.y - change.previousPosition.y
-                            totalDx += dx
-                            totalDy += dy
-                            velocityTracker.addPosition(change.uptimeMillis, change.position)
-
-                            val isDragging = stateRef.value == SwipeState.Dragging
-
-                            if (!isDragging) {
-                                val absDx = abs(totalDx)
-                                val absDy = abs(totalDy)
-                                if (absDx > touchSlopPx && absDx > absDy * 1.2f) {
-                                    // Closed/Opened → Dragging. Claim the gesture.
-                                    stateRef.value = SwipeState.Dragging
-                                    startOffset = offsetState.floatValue
-                                    controller.startDrag()
-                                    // Auto-close any other card the moment the user
-                                    // commits to dragging this one — single-open invariant.
-                                    if (controller.openKey != null && controller.openKey != itemKey) {
-                                        controller.close()
-                                    }
-                                } else if (absDy > touchSlopPx && absDy > absDx * 1.2f) {
-                                    // Vertical wins. We never consumed an event, so
-                                    // LazyColumn's scrollable receives this gesture as
-                                    // if this pointerInput weren't installed.
-                                    return@awaitEachGesture
-                                }
-                            }
-
-                            val nowDragging = stateRef.value == SwipeState.Dragging
-                            if (nowDragging && change.pressed) {
-                                // Consume so (a) the inner clickable's press is cancelled,
-                                // (b) LazyColumn never sees these as scroll events.
-                                change.consume()
-                                val raw = offsetState.floatValue + dx
-                                // Hard clamp — no rubber-band, no half-stable midpoints.
-                                offsetState.floatValue = raw.coerceIn(-openPx, 0f)
-                            }
-
-                            if (!change.pressed) {
-                                if (nowDragging) {
-                                    controller.endDrag()
-                                    val velocityPxS = velocityTracker.calculateVelocity().x
-                                    val dragDelta = offsetState.floatValue - startOffset
-
-                                    val shouldOpen = when {
-                                        velocityPxS <= -velocityThresholdPxS -> true   // fast left flick
-                                        velocityPxS >= velocityThresholdPxS -> false  // fast right flick
-                                        abs(dragDelta) >= distanceThresholdPx -> dragDelta < 0
-                                        else -> controller.openKey == itemKey         // hold rest
-                                    }
-                                    if (shouldOpen) controller.open(itemKey) else controller.close()
-                                    settleTo(if (shouldOpen) -openPx else 0f, velocityPxS)
-                                }
-                                // No lock and finger up → it was a tap; we never consumed,
-                                // so the inner clickable will fire its onClick normally.
-                                break
-                            }
-                        }
-                    }
-                }
+                .then(if (stateRef.value == SwipeState.Opened) Modifier.offset(x = -actionsWidth)
+                    else Modifier.offset { IntOffset(offsetState.floatValue.roundToInt(), 0) })
         ) {
             content()
         }
@@ -533,6 +550,8 @@ internal fun QuickActionTileV2(
     progress: () -> Float,
     modifier: Modifier = Modifier
 ) {
+    val accentInk = if (MaterialTheme.colorScheme.surface.luminance() > .5f)
+        androidx.compose.ui.graphics.lerp(accent, Color.Black, .46f) else accent
     Surface(
         modifier = modifier
             .fillMaxHeight()
@@ -547,7 +566,8 @@ internal fun QuickActionTileV2(
                 scaleX = s
                 scaleY = s
             }
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
         shape = RoundedCornerShape(16.dp),
         color = accent.copy(alpha = 0.10f),
         border = BorderStroke(1.dp, accent.copy(alpha = 0.32f))
@@ -567,15 +587,15 @@ internal fun QuickActionTileV2(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         icon,
-                        contentDescription = label,
-                        tint = accent,
+                        contentDescription = null,
+                        tint = accentInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
             Text(
                 label,
-                color = Color.White.copy(alpha = 0.94f),
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1

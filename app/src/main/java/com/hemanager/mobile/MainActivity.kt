@@ -1,7 +1,6 @@
 package com.hemanager.mobile
 
 import android.os.Bundle
-import android.view.MotionEvent
 import android.view.ViewConfiguration
 import coil.ImageLoader
 import coil.disk.DiskCache
@@ -80,29 +79,12 @@ class MainActivity : ComponentActivity(), HostUiController {
     @Volatile
     private var creatorsScreenActive: Boolean = false
 
-    /** 左边缘滑动手势触发时调用的回调；由 LibraryScreen 注册（指向 drawerState.open()）。 */
-    @Volatile
-    private var edgeDrawerOpenRequester: (() -> Unit)? = null
-
-    /** 是否启用左边缘抽屉手势。LibraryScreen 挂载时设 true，图廊全屏时设 false。 */
-    @Volatile
-    private var edgeDrawerGestureEnabled: Boolean = false
-
-    /** 图廊原生 RecyclerView 上 pinch 缩放正在进行中。 */
-    @Volatile
-    private var imageGalleryNativePinching: Boolean = false
+    private var webStageFullscreen = false
 
     /** 图廊每个 RecyclerView 注册的 pinch OnItemTouchListener，WeakHashMap 防止
      *  RecyclerView 被销毁后我们还持有强引用造成内存泄漏。 */
     private val imageGalleryPinchTouchListeners =
         WeakHashMap<RecyclerView, GalleryPinchTouchListener>()
-
-    // -- 边缘手势触摸跟踪（仅 dispatchTouchEvent 内部使用，保持 private）
-    private var edgeDrawerTracking: Boolean = false
-    private var edgeDrawerOpened: Boolean = false
-    private var edgeDrawerStartX: Float = 0f
-    private var edgeDrawerStartY: Float = 0f
-
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,112 +143,27 @@ class MainActivity : ComponentActivity(), HostUiController {
         // 状态栏只在库主页等场景显示；创作者页面进入时由 CreatorsScreen 自己切隐藏。
         // 这里按当前 creatorsScreenActive（默认 false）应用一次初始状态。
         setStatusBarHidden(creatorsScreenActive)
-        // 在左边沿注册系统手势排除区，让 Android 10+ 的返回手势不会吃掉左边缘滑动。
-        applyDrawerEdgeExclusion()
-    }
-
-    // ------------------------------------------------------------------------
-    // 全局触摸分发：左边缘滑动开抽屉
-    // ------------------------------------------------------------------------
-    // 在 ComponentActivity 顶层拦截：从左边缘 56dp 内按下、向右滑超过 32dp 时，
-    // 触发 edgeDrawerOpenRequester 回调（由 LibraryScreen 注入）。
-    //
-    // 谨慎让出：
-    //   - 多指（pinch）：直接放过，让 RecyclerView 自己处理缩放
-    //   - 图廊正在原生 pinch：让出
-    //   - 垂直分量明显大于水平（用户在滚列表）：让出
-    //   - 反向左滑：让出
-    //
-    // 这块逻辑必须在 ComponentActivity 层而不是 Compose 层，因为目标是「跨 composable 全局
-    // 都能从左边沿开抽屉」，不限于 LibraryScreen 内部的可点击区域。
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (!edgeDrawerGestureEnabled || imageGalleryNativePinching || event.pointerCount > 1) {
-            edgeDrawerTracking = false
-            edgeDrawerOpened = false
-            return super.dispatchTouchEvent(event)
-        }
-
-        val density = resources.displayMetrics.density
-        val edgeWidthPx = 56f * density
-        val openDistancePx = 32f * density
-        val touchSlopPx = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
-
-        val action = event.actionMasked
-        if (edgeDrawerOpened) {
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_DOWN) {
-                edgeDrawerOpened = false
-            }
-            if (action != MotionEvent.ACTION_DOWN) {
-                return true
-            }
-        }
-
-        when (action) {
-            MotionEvent.ACTION_DOWN -> {
-                edgeDrawerTracking = event.x <= edgeWidthPx
-                edgeDrawerOpened = false
-                edgeDrawerStartX = event.x
-                edgeDrawerStartY = event.y
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (edgeDrawerTracking) {
-                    val dx = event.x - edgeDrawerStartX
-                    val dy = event.y - edgeDrawerStartY
-                    val absDx = abs(dx)
-                    val absDy = abs(dy)
-
-                    // 仅在 Y 明显主导时才放弃跟踪，保护垂直列表滚动。
-                    if (absDy > absDx * 1.5f && absDy > touchSlopPx * 2) {
-                        edgeDrawerTracking = false
-                    } else if (dx < -touchSlopPx) {
-                        edgeDrawerTracking = false
-                    } else if (dx > openDistancePx && absDx > absDy * 1.1f) {
-                        edgeDrawerTracking = false
-                        edgeDrawerOpened = true
-                        edgeDrawerOpenRequester?.invoke()
-
-                        // Send ACTION_CANCEL to child views to cancel active gestures cleanly
-                        val cancelEvent = MotionEvent.obtain(
-                            event.downTime,
-                            event.eventTime,
-                            MotionEvent.ACTION_CANCEL,
-                            event.x,
-                            event.y,
-                            event.metaState
-                        )
-                        super.dispatchTouchEvent(cancelEvent)
-                        cancelEvent.recycle()
-
-                        return true
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                edgeDrawerTracking = false
-                edgeDrawerOpened = false
-            }
-        }
-
-        return super.dispatchTouchEvent(event)
     }
 
     override fun setCreatorsScreenActive(active: Boolean) {
         creatorsScreenActive = active
-        setStatusBarHidden(active)
+        applySystemBars()
     }
 
-    override fun setEdgeDrawerOpenRequester(requester: (() -> Unit)?) {
-        edgeDrawerOpenRequester = requester
-        applyDrawerEdgeExclusion()
+    override fun setWebStageFullscreen(active: Boolean) {
+        webStageFullscreen = active
+        applySystemBars()
     }
 
-    override fun setEdgeDrawerGestureEnabled(enabled: Boolean) {
-        edgeDrawerGestureEnabled = enabled
-        if (!enabled) {
-            edgeDrawerTracking = false
-            edgeDrawerOpened = false
+    private fun applySystemBars() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (webStageFullscreen) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            setStatusBarHidden(creatorsScreenActive)
         }
-        applyDrawerEdgeExclusion()
     }
 
     /** 显示或隐藏顶部状态栏（仅本 Activity 的 window）。隐藏时支持顶部下滑短暂显示。 */
@@ -283,25 +180,7 @@ class MainActivity : ComponentActivity(), HostUiController {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // 系统在 focus 变化时（旋转、前后台切换）有时会清掉 systemGestureExclusionRects，
-        // 也可能重置状态栏。重新应用一次以保持一致。
-        if (hasFocus) {
-            setStatusBarHidden(creatorsScreenActive)
-            applyDrawerEdgeExclusion()
-        }
-    }
-
-    private fun applyDrawerEdgeExclusion() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return
-        val decor = window.decorView
-        decor.post {
-            val edge = (56f * resources.displayMetrics.density).toInt()
-            val height = decor.height
-            decor.systemGestureExclusionRects =
-                if (edgeDrawerGestureEnabled && edgeDrawerOpenRequester != null && edge > 0 && height > 0) {
-                    listOf(android.graphics.Rect(0, 0, edge, height))
-                } else emptyList()
-        }
+        if (hasFocus) applySystemBars()
     }
 
     // ------------------------------------------------------------------------
@@ -309,10 +188,10 @@ class MainActivity : ComponentActivity(), HostUiController {
     // ------------------------------------------------------------------------
     // 比 Compose 的 awaitEachGesture 修饰符更响应——不走 Compose 的事件管线，
     // 直接在 RecyclerView 层拦截，配合 requestDisallowInterceptTouchEvent 阻止
-    // 父级（包括我们自己的 dispatchTouchEvent 边缘手势）抢走双指。
+    // 父级抢走双指。
     //
     // 该方法被 Gallery 模块通过 (context as MainActivity).setImageGalleryPinchTouchListener(...)
-    // 调用。enabled=false 时移除已注册的监听并复位 imageGalleryNativePinching 标志。
+    // 调用。enabled=false 时移除已注册的监听。
     //
     // 回调语义：
     //   onPinchStart(focal): 第二指落下，传入两指中点（RecyclerView 局部坐标）
@@ -330,11 +209,10 @@ class MainActivity : ComponentActivity(), HostUiController {
                 listener.cancel()
                 recyclerView.removeOnItemTouchListener(listener)
             }
-            imageGalleryNativePinching = imageGalleryPinchTouchListeners.values.any { it.isActive }
             return
         }
         val listener = imageGalleryPinchTouchListeners.getOrPut(recyclerView) {
-            GalleryPinchTouchListener(recyclerView) { active -> imageGalleryNativePinching = active }
+            GalleryPinchTouchListener(recyclerView)
                 .also { recyclerView.addOnItemTouchListener(it) }
         }
         listener.updateCallbacks(onPinchStart, onPinch, onPinchEnd)

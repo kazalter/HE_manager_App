@@ -76,7 +76,10 @@ internal fun WorkDetail(server: String, token: String, id: Int, neighbors: List<
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { openItem(context, work, server, token, false, neighbors) },
+                    Button(onClick = {
+                        openItem(context, work, server, token, false, neighbors)
+                        if (work.mediaType == "video") onBack()
+                    },
                         enabled = !work.missing, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Outlined.PlayArrow, null)
                         Text(if (work.missing) "文件缺失" else if (work.viewStatus == "viewing") "继续浏览" else when (work.mediaType) {

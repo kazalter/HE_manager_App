@@ -67,6 +67,13 @@ class H(BaseHTTPRequestHandler):
   if p=='/events':return self.send(EVENTS)
   if p=='/auth/me':return self.send(USERS[0])
   if p=='/auth/status':return self.send(dict(has_users=True))
+  if p=='/mobile/manga/2/pages':return self.send(dict(total_pages=8))
+  if p.startswith('/mobile/manga/2/page/'):
+   self.send_response(200);self.send_header('Content-Type','image/png');self.end_headers()
+   self.wfile.write(LANDSCAPE if p.endswith(('/2','/5')) else PORTRAIT);return
+  if p in ('/mobile/stream/3','/mobile/stream/4'):
+   self.send_response(200);self.send_header('Content-Type','image/png');self.end_headers()
+   self.wfile.write(PORTRAIT if p.endswith('/3') else LANDSCAPE);return
   if p=='/mobile/stream/55' and VIDEO_BYTES is not None:
    self.send_response(200);self.send_header('Content-Type','video/mp4');self.send_header('Content-Length',str(len(VIDEO_BYTES)))
    self.end_headers();self.wfile.write(VIDEO_BYTES);return
@@ -114,7 +121,47 @@ class H(BaseHTTPRequestHandler):
   if p in ['/recommend/manga-profiles/stats','/recommend/manga-metadata/stats']:return self.send(dict(total_manga=55,profiled=2,missing=53,stale=0))
   if p=='/dedup/summary':return self.send(dict(pending_pairs=1 if PAIR_STATUS=='pending' else 0,queue_size=0,checking=0,strong_duplicate=1))
   if p=='/dedup/candidates-page':return self.send(dict(total=1,items=[dict(id=1,status=PAIR_STATUS,similarity=99,level='strong_duplicate',reason='QA checksum matches',existing=MEDIA[0],candidate=MEDIA[1])]))
-  if p=='/bd2/spine':return self.send(dict(root='/qa/bd2',assets=[]))
+  if p=='/l2d/models/manifest.json':
+   return self.send([dict(id=k,name='QA model '+k,url='/l2d/models/'+k+'.json') for k in ('A','B')])
+  if p in ('/l2d/models/A.json','/l2d/models/B.json'):
+   if self.headers.get('Authorization')!='Bearer qa-token':return self.send({},401)
+   return self.send(dict(title='QA model '+p.split('/')[-1][0]+' ready'))
+  if p=='/theme-init.js':
+   self.send_response(200);self.send_header('Content-Type','application/javascript');self.end_headers()
+   self.wfile.write(b"window.qaThemeReady=true");return
+  if p=='/':
+   self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers()
+   self.wfile.write(b"""<!doctype html><html><head><meta name="viewport" content="width=device-width"><script src="/theme-init.js"></script></head>
+   <body><main><div class="bd2-spine-host"></div></main><script>
+   if(!window.qaThemeReady||location.hash!=='#/bd2-spine?embed=true'||localStorage.getItem('he_manager_token')!=='native-session')
+     throw new Error('Unexpected web route');
+   const req=new XMLHttpRequest();
+   req.open("GET","http://127.0.0.1:8010/bd2/spine");
+   req.onload=()=>{const assets=JSON.parse(req.responseText).assets;
+     const target=document.querySelector('.bd2-spine-host');
+     target.innerHTML='<button style="min-width:120px;height:70px">'+assets[0].title+'</button>';
+     target.firstChild.onclick=()=>target.firstChild.textContent=assets[1].title;};
+   req.send();
+   </script></body></html>""");return
+  if p=='/l2d/':
+   self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers()
+   self.wfile.write(b"""<html><head><meta name="viewport" content="width=device-width"></head>
+   <body><aside class="side-tabs"></aside><div id="model"></div><button class="trigger-tabs">QA trigger</button><script>
+   if (localStorage.getItem('he_manager_token') !== 'native-session') throw new Error('session');
+   fetch('models/session',{method:'POST'}).then(r=>{if(!r.ok) throw new Error('session');return fetch('models/manifest.json')})
+     .then(r=>r.json()).then(models=>{
+       const play=m=>fetch(m.url).then(r=>r.json()).then(a=>document.getElementById('model').textContent=a.title);
+       for(const m of models) {
+         const b=document.createElement('button'); b.textContent=m.name;b.onclick=()=>play(m);
+         b.style='height:54px;width:120px';document.querySelector('.side-tabs').append(b);
+       }
+       play(models[0]);
+     });
+   </script></body>""");return
+  if p=='/bd2/spine' and self.headers.get('Authorization')!='Bearer qa-token':return self.send({},401)
+  if p=='/bd2/spine':return self.send(dict(root='/qa/bd2',assets=[
+   dict(id='char:a',asset_id='a',title='QA character',kind='char'),
+   dict(id='cutscene:b',asset_id='b',title='QA scene',kind='cutscene')]))
   if p=='/bd2/spine/download/status':return self.send(dict(status='idle'))
   key=p.split('/')[-1]
   if key in JOBS:
@@ -134,6 +181,8 @@ class H(BaseHTTPRequestHandler):
   if self.headers.get('Content-Type','').startswith('multipart/'):return {'upload_bytes':len(data)}
   return json.loads(data or b'{}')
  def mutate(self):
+  if self.urlpath()=='/l2d/models/session':
+   return self.send({},200 if self.headers.get('Authorization')=='Bearer qa-token' else 401)
   global PROXY,PAIR_STATUS,PAW_CONNECTED
   p=self.urlpath();b=self.body();EVENTS.append(dict(method=self.command,path=p,body=b))
   if p.startswith('/tags/'):
