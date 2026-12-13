@@ -98,6 +98,12 @@ class H(BaseHTTPRequestHandler):
   if p.endswith('/qa-retry') and PAW_IMAGE_FAIL:return self.send(dict(detail='QA image unavailable'),503)
   if p.startswith('/mobile/thumbnails/') or p.endswith('/cover') or '/pawchive/media/' in p:
    self.send_response(200);self.send_header('Content-Type','image/png');self.end_headers();self.wfile.write(LANDSCAPE if p.endswith('/qa2') else PORTRAIT if p.endswith(('/qa1','/qa-retry')) else PNG);return
+  if p=='/stats/preferences':
+   days=int(q.get('days',['30'])[0])
+   trend=[dict(day='2026-12-%02d'%(i%28+1),video=i*20,manga=10) for i in range(days)]
+   done=dict(id=3,title='QA video',media_type='video',completed_at='2026-12-04T08:30:00')
+   return self.send(dict(views=2,works=2,completions=2,trend=trend,finished=[done],ratings=[],favorites=[],
+      tags=[],authors=[],repeat=[],worth=[],idle=[],idle_count=0,idle_bytes=0))
   if p=='/stats/overview':return self.send(dict(total=55,total_size_bytes=1073741824,favorites=2,average_rating=4.5,total_duration_seconds=7200,by_type=dict(manga=55),view_status=dict(unviewed=55)))
   if p=='/stats/distribution':return self.send(dict(by_source=dict(local=55),rating_histogram={'5':2,'0':53},growth=[dict(month='2026-10',added=55,cumulative=55)]))
   if p=='/stats/activity':return self.send(dict(total=3,max=3,to_date='2026-10-01',buckets=[dict(date='2026-10-01',count=3)],by_type=dict(manga=[dict(date='2026-10-01',count=3)])))

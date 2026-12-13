@@ -40,6 +40,10 @@ import java.util.Locale
 @Composable
 internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
     val state = rememberNativeActions(serverUrl, token, onLogout)
+    var section by rememberSaveable { mutableStateOf("overview") }
+    var days by rememberSaveable { mutableStateOf("30") }
+    var history by rememberSaveable { mutableStateOf("favorites") }
+    var personal by remember(serverUrl, token) { mutableStateOf<JSONObject?>(null) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var distribution by remember { mutableStateOf<JSONObject?>(null) }
     var activity by remember { mutableStateOf<JSONObject?>(null) }
@@ -50,6 +54,10 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
     var activityType by rememberSaveable { mutableStateOf("") }
 
     suspend fun load() {
+        if (section == "personal") {
+            personal = state.api.get("/stats/preferences?days=" + days)
+            return
+        }
         val result = coroutineScope {
             listOf(
                 "/stats/overview",
@@ -66,7 +74,7 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
         highlights = result[4]
     }
 
-    LaunchedEffect(Unit) { state.run { load() } }
+    LaunchedEffect(state) { state.run { load() } }
 
     if (detail > 0) {
         NativeMediaDetail(serverUrl, token, detail, { detail = 0; state.run { load() } }, onLogout)
@@ -89,6 +97,25 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
     }
 
     NativeScene("统计看板", state, onBack, { state.run { load() } }, subtitle = "// ANALYTICS & INSIGHTS") {
+        item {
+            NativeChoice("看板视图", section, listOf("overview" to "媒体库概览", "personal" to "个人偏好"), !state.busy) {
+                section = it
+                state.run { load() }
+            }
+        }
+        if (section == "personal") {
+            item {
+                NativeChoice("统计时间范围", days, listOf("7" to "7 天", "30" to "30 天", "90" to "90 天"), !state.busy) {
+                    days = it
+                    personal = null
+                    state.run { load() }
+                }
+            }
+            personal?.let { snapshot ->
+                preferenceSections(snapshot, history, { history = it }, { detail = it })
+            }
+            return@NativeScene
+        }
         overview?.let { o ->
             item {
                 StatPair(
@@ -466,7 +493,7 @@ private fun NativeHeatmap(toDate: String, rows: List<JSONObject>) {
 }
 
 @Composable
-private fun StatPair(
+internal fun StatPair(
     firstLabel: String, firstValue: String, firstIcon: ImageVector, firstAccent: Color,
     secondLabel: String, secondValue: String, secondIcon: ImageVector, secondAccent: Color
 ) {
@@ -630,7 +657,7 @@ private fun StatBars(
     }
 }
 
-private fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String {
     val unit = listOf("B", "KB", "MB", "GB", "TB")
     var value = bytes.toDouble()
     var i = 0

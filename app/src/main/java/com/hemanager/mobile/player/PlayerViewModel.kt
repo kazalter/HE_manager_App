@@ -76,6 +76,20 @@ class PlayerViewModel(
         .setHandleAudioBecomingNoisy(true)
         .build()
 
+    private var viewing: com.hemanager.mobile.ViewingTracker? = null
+    private var foreground = false
+
+    fun viewingForeground(active: Boolean) {
+        foreground = active
+        if (!active) viewing?.interrupt() else sampleViewing()
+    }
+
+    private fun sampleViewing() {
+        if (foreground && player.isPlaying && !_uiState.value.scrubbing) {
+            viewing?.video(player.currentPosition, player.duration, player.playbackParameters.speed)
+        }
+    }
+
     private val saver = ProgressSaver(viewModelScope, repository)
     private val playlistController = PlaylistController()
 
@@ -112,7 +126,19 @@ class PlayerViewModel(
             }
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            viewing?.interrupt()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                sampleViewing()
+                if (foreground) startPositionTicker()
+            } else {
+                if (foreground && !_uiState.value.scrubbing && (player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_READY))
+                    viewing?.video(player.currentPosition, player.duration, player.playbackParameters.speed)
+                viewing?.interrupt()
+            }
             _uiState.update {
                 it.copy(
                     isPlaying = isPlaying,
@@ -167,6 +193,8 @@ class PlayerViewModel(
             // Re-bind for same media (e.g. activity recreated under us) — don't reset.
             return
         }
+        viewing?.interrupt()
+        viewing = repository.viewing(mediaId)
         currentMediaId = mediaId
         this.initialProgressSeconds = if (restart) 0 else initialProgressSeconds
         hasMarkedWatched = false
@@ -423,11 +451,15 @@ class PlayerViewModel(
     private fun switchToMedia(newMediaId: Int) {
         viewModelScope.launch {
             saver.flushNow()
+            viewing?.interrupt()
+            viewing = null
             currentMediaId = newMediaId
             hasMarkedWatched = false
             saver.bind(newMediaId, 0)
 
             val media = repository.loadMedia(newMediaId)
+            if (currentMediaId != newMediaId) return@launch
+            viewing = repository.viewing(newMediaId)
             val resumeSeconds = (media?.progress ?: 0).coerceAtLeast(0)
 
             _uiState.update {
@@ -493,7 +525,7 @@ class PlayerViewModel(
     }
 
     /**
-     * 进度轮询。播放中 500ms 一拍（进度条平滑），暂停时降到 2s 一拍——暂停时位置
+     * 进度轮询。播放中 250ms 一拍（进度条平滑），暂停时降到 2s 一拍——暂停时位置
      * 不会自己走，高频轮询只是白白唤醒主线程、每拍都发一次 StateFlow 触发重组。
      * seek 类操作会额外调一次 [syncPositionFromPlayer] 立刻把 UI 追平。
      */
@@ -502,7 +534,8 @@ class PlayerViewModel(
         positionTickJob = viewModelScope.launch(Dispatchers.Main) {
             while (isActive) {
                 syncPositionFromPlayer()
-                delay(if (player.isPlaying) 500L else 2_000L)
+                sampleViewing()
+                delay(if (player.isPlaying) 250L else 2_000L)
             }
         }
     }
@@ -530,6 +563,8 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
+        viewing?.interrupt()
+        viewing = null
         positionTickJob?.cancel()
         saver.stop()
         player.removeListener(playerListener)

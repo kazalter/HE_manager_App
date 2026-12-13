@@ -163,6 +163,9 @@ public class MangaActivity extends ComponentActivity {
         token = getIntent().getStringExtra("token");
         id = getIntent().getIntExtra("id", 0);
         mediaType = getIntent().getStringExtra("media_type");
+        if ("manga".equals(mediaType) && id > 0) {
+            viewing = new ViewingTracker(new ApiClient(serverUrl, token), id, true);
+        }
         playlistIds = getIntent().getIntArrayExtra("playlist_ids");
         setTitle(getIntent().getStringExtra("title"));
         readingMode = getSharedPreferences("he_manager", MODE_PRIVATE).getInt(readingModePreference(), MODE_PAGE);
@@ -531,8 +534,47 @@ public class MangaActivity extends ComponentActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    private ViewingTracker viewing;
+    private final Runnable sampleReading = new Runnable() {
+        @Override public void run() {
+            if (viewing == null) return;
+            viewing.page(visibleLoadedPage(), totalPages);
+            mainHandler.postDelayed(this, 500);
+        }
+    };
+
+    private int visibleLoadedPage() {
+        if (!readerReady || restoringScroll || !hasWindowFocus()) return -1;
+        if (readingMode == MODE_SCROLL) {
+            RecyclerView.ViewHolder holder = continuousRecycler.findViewHolderForAdapterPosition(page);
+            if (holder instanceof ContinuousAdapter.PageHolder) {
+                ImageView image = ((ContinuousAdapter.PageHolder) holder).imageView;
+                if (image.isShown() && image.getDrawable() != null && image.getGlobalVisibleRect(new android.graphics.Rect())) return page;
+            }
+        } else if (pager.getScrollState() == ViewPager2.SCROLL_STATE_IDLE && pager.getChildAt(0) instanceof RecyclerView) {
+            RecyclerView.ViewHolder holder = ((RecyclerView) pager.getChildAt(0)).findViewHolderForAdapterPosition(page);
+            if (holder instanceof MangaPagerAdapter.ViewHolder) {
+                SubsamplingScaleImageView image = ((MangaPagerAdapter.ViewHolder) holder).imageView;
+                if (image.isShown() && image.isReady() && image.getGlobalVisibleRect(new android.graphics.Rect())) return page;
+            }
+        }
+        return -1;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (viewing != null) viewing.interact();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (viewing != null) mainHandler.post(sampleReading);
+    }
+
     @Override
     protected void onPause() {
+        mainHandler.removeCallbacks(sampleReading);
+        if (viewing != null) viewing.interrupt();
         super.onPause();
         updatePageFromScroll();
         // 防抖中的那一次要立刻落盘，别等窗口过期。

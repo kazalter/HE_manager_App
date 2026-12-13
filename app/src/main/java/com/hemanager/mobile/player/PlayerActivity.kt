@@ -135,6 +135,7 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        playerViewModel.viewingForeground(true)
         orientationResumed = true
         if (!isInPictureInPictureModeCompat()) {
             orientationSensor?.enable()
@@ -145,6 +146,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        playerViewModel.viewingForeground(false)
         orientationResumed = false
         orientationSensor?.disable()
         orientationHandler.removeCallbacks(settleOrientation)

@@ -36,6 +36,18 @@ class NativeFlowsTest {
         check(device.wait(Until.hasObject(By.text("更多")),15000)) {"Library navigation did not load"}
         navigate("更多", "我的媒体库")
     }
+    @Test fun personalPreferencesJourney() {
+        navigate("统计看板", "媒体总数")
+        navigate("个人偏好", "有效观看")
+        for (range in listOf("7 天", "90 天", "30 天")) {
+            navigate(range, "完成率")
+            assertNotNull(element("100%"))
+        }
+        device.takeScreenshot(java.io.File(context.filesDir, "personal-preferences.png"))
+        tap("看完")
+        assertNotNull(element("QA video"))
+    }
+
     @Test fun libraryFavoriteJourney() {
         tap("媒体库")
         tap("QA media 02")
