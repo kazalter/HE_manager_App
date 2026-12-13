@@ -35,7 +35,7 @@ import com.hemanager.mobile.ui.theme.Oxanium
 import org.json.JSONObject
 
 @Composable
-internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Unit) {
+internal fun NativeMediaRow(item: JSONObject, api: NativeApi, subtitle: String? = null, onClick: () -> Unit) {
     val type = item.text("media_type")
     val typeAccent = ToolPalette.mediaAccent(type)
     val shape = RoundedCornerShape(14.dp)
@@ -192,6 +192,9 @@ internal fun NativeMediaRow(item: JSONObject, api: NativeApi, onClick: () -> Uni
                             )
                         }
                     }
+                }
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ToolPalette.secondaryText)
                 }
             }
         }

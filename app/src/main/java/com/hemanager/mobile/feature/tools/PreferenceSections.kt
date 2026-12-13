@@ -32,6 +32,10 @@ private fun watchTime(seconds: Double): String {
     }
 }
 
+internal fun watchSummary(stats: JSONObject): String =
+    stats.optInt("view_count").toString() + " 次 · " + stats.optInt("watch_days") + " 天 · " +
+        watchTime(stats.optDouble("total_seconds", 0.0))
+
 private fun localTime(raw: String): String {
     val date = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
         timeZone = TimeZone.getTimeZone("UTC")
@@ -97,7 +101,8 @@ private fun Trend(days: List<JSONObject>) {
 }
 
 internal fun LazyListScope.preferenceSections(
-    data: JSONObject, history: String, select: (String) -> Unit, open: (Int) -> Unit
+    data: JSONObject, history: String, select: (String) -> Unit, open: (Int) -> Unit,
+    onBrowseRecommendations: () -> Unit,
 ) {
     val trend = data.optJSONArray("trend").objects()
     val seconds = trend.sumOf { it.optDouble("video") + it.optDouble("manga") }
@@ -151,12 +156,12 @@ internal fun LazyListScope.preferenceSections(
             }
         }
     }
-    for ((key, name) in listOf("repeat" to "反复观看", "worth" to "值得收藏", "idle" to "长期闲置")) {
+    for ((key, name) in listOf("repeat" to "反复观看", "worth" to RecommendedCollectionTitle, "idle" to "长期闲置")) {
         item {
             NativeSection(name) {
                 Caption(when (key) {
                     "repeat" -> "所选期间至少看过 2 次"
-                    "worth" -> "累计至少 3 次、跨 2 天，尚未收藏"
+                    "worth" -> RecommendedCollectionCriteria
                     else -> "入库满 90 天，近 90 天无有效观看 · " + data.optInt("idle_count") + " 部 · " + formatBytes(data.optLong("idle_bytes"))
                 })
                 val rows = data.optJSONArray(key).objects()
@@ -164,8 +169,11 @@ internal fun LazyListScope.preferenceSections(
                 for (row in rows) {
                     val note = if (key == "idle") formatBytes(row.optLong("file_size")) + " · " +
                         (localTime(row.text("last_watched_at")).ifEmpty { "暂无有效记录" })
-                    else row.optInt("view_count").toString() + " 次 · " + row.optInt("watch_days") + " 天 · " + watchTime(row.optDouble("total_seconds"))
+                    else watchSummary(row)
                     HistoryRow(row, note, open)
+                }
+                if (key == "worth" && rows.isNotEmpty()) {
+                    TextButton(onClick = onBrowseRecommendations) { Text("查看全部推荐收藏") }
                 }
             }
         }

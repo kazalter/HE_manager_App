@@ -32,7 +32,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import com.hemanager.mobile.ui.theme.ArchiveMark
-import com.hemanager.mobile.ui.theme.DarkToolTheme
 import com.hemanager.mobile.feature.creators.CreatorsScreen
 import org.json.JSONObject
 
@@ -89,7 +88,8 @@ internal fun ToolsScreen(
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         when (destination) {
                             "settings" -> preferences(back)
-                            "creators" -> DarkToolTheme { CreatorsScreen(serverUrl, token, back, onLogout) }
+                            "creators" -> CreatorsScreen(serverUrl, token, back, onLogout)
+                            "recommended-collection" -> RecommendedCollectionScreen(serverUrl, token, back, onLogout)
                             "wnacg", "asmr" -> NativeSourceScreen(serverUrl, token, destination, back, onLogout, chosenTitle, chosenSource)
                             "x" -> NativeXScreen(serverUrl, token, back, onLogout)
                             "stats" -> StatsScreen(serverUrl, token, back, onLogout)
@@ -114,7 +114,9 @@ internal fun ToolsScreen(
 private data class Entry(val key: String, val name: String, val icon: ImageVector)
 private val restricted = setOf("wnacg","asmr","x","external","pawchive","dedup","server","users")
 private val groups = listOf(
-    "我的媒体库" to listOf(Entry("creators","创作者",Icons.Outlined.People), Entry("stats","统计看板",Icons.Outlined.Insights),
+    "我的媒体库" to listOf(Entry("creators","创作者",Icons.Outlined.People),
+        Entry("recommended-collection", RecommendedCollectionTitle, Icons.Outlined.FavoriteBorder),
+        Entry("stats","统计看板",Icons.Outlined.Insights),
         Entry("tags","标签管理",Icons.AutoMirrored.Filled.Label), Entry("media","媒体管理",Icons.Outlined.VideoLibrary)),
     "图鉴" to galleries.map { Entry(it.route, it.title, it.icon) },
     "管理" to listOf(Entry("external","外部收藏与下载",Icons.Outlined.CloudDownload), Entry("dedup","重复管理",Icons.Outlined.ContentCopy),

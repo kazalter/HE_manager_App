@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,9 +41,11 @@ import java.util.Locale
 @Composable
 internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, onLogout: () -> Unit) {
     val state = rememberNativeActions(serverUrl, token, onLogout)
+    val dashboardListState = rememberLazyListState()
     var section by rememberSaveable { mutableStateOf("overview") }
     var days by rememberSaveable { mutableStateOf("30") }
     var history by rememberSaveable { mutableStateOf("favorites") }
+    var showRecommendedCollection by rememberSaveable { mutableStateOf(false) }
     var personal by remember(serverUrl, token) { mutableStateOf<JSONObject?>(null) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var distribution by remember { mutableStateOf<JSONObject?>(null) }
@@ -76,6 +79,14 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
 
     LaunchedEffect(state) { state.run { load() } }
 
+    if (showRecommendedCollection) {
+        RecommendedCollectionScreen(serverUrl, token, {
+            showRecommendedCollection = false
+            state.run { load() }
+        }, onLogout)
+        return
+    }
+
     if (detail > 0) {
         NativeMediaDetail(serverUrl, token, detail, { detail = 0; state.run { load() } }, onLogout)
         return
@@ -96,7 +107,8 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
         return
     }
 
-    NativeScene("统计看板", state, onBack, { state.run { load() } }, subtitle = "// ANALYTICS & INSIGHTS") {
+    NativeScene("统计看板", state, onBack, { state.run { load() } }, subtitle = "// ANALYTICS & INSIGHTS",
+        listState = dashboardListState) {
         item {
             NativeChoice("看板视图", section, listOf("overview" to "媒体库概览", "personal" to "个人偏好"), !state.busy) {
                 section = it
@@ -112,7 +124,8 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                 }
             }
             personal?.let { snapshot ->
-                preferenceSections(snapshot, history, { history = it }, { detail = it })
+                preferenceSections(snapshot, history, { history = it }, { detail = it },
+                    onBrowseRecommendations = { showRecommendedCollection = true })
             }
             return@NativeScene
         }
