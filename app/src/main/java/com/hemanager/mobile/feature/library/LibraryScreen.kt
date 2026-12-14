@@ -185,6 +185,7 @@ private fun LibraryContent(
     var search by rememberSaveable { mutableStateOf("") }
     var debouncedSearch by rememberSaveable { mutableStateOf(search.trim()) }
     val pagingState by pagingController.state.collectAsState()
+    var savedPage by rememberSaveable { mutableIntStateOf(0) }
     val allItems = pagingState.items
     val loading = pagingState.refreshing
     val error = pagingState.error?.let(::readableError)
@@ -244,29 +245,6 @@ private fun LibraryContent(
             }
         }
     }
-    LaunchedEffect(listState, viewMode, mediaType, pagingController, mediaRows.size) {
-        if (mediaType == "image") return@LaunchedEffect
-        val expectedMediaRows = mediaRows.size
-        snapshotFlow {
-            val layout = listState.layoutInfo
-            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            last to layout.totalItemsCount
-        }
-            .distinctUntilChanged()
-            .collect { (last, total) ->
-                val prefetchRows = if (viewMode == LibraryViewMode.Grid) 4 else 10
-                // LazyColumn briefly reports the old header-only layout on refresh. Waiting
-                // until the loaded media rows are present prevents an eager second-page fetch.
-                if (
-                    expectedMediaRows > 0 &&
-                    total >= expectedMediaRows &&
-                    last >= total - prefetchRows - 1
-                ) {
-                    pagingController.append()
-                }
-            }
-    }
-
     DisposableEffect(imageGalleryRecyclerView, pagingController) {
         val recyclerView = imageGalleryRecyclerView
         if (recyclerView == null) return@DisposableEffect onDispose { }
@@ -276,27 +254,10 @@ private fun LibraryContent(
                 val first = layout.findFirstVisibleItemPosition().coerceAtLeast(0)
                 imageGallerySavedPosition = first
                 imageGallerySavedOffset = layout.findViewByPosition(first)?.top ?: 0
-                val last = layout.findLastVisibleItemPosition()
-                val total = recyclerView.adapter?.itemCount ?: 0
-                val rows = (recyclerView.height * imageGalleryMaxColumns / recyclerView.width.coerceAtLeast(1)) + 2
-                val lookAhead = (rows * imageGalleryMaxColumns / 2).coerceAtLeast(12)
-                if (total > 0 && last >= total - lookAhead) pagingController.append()
             }
         }
         recyclerView.addOnScrollListener(listener)
         onDispose { recyclerView.removeOnScrollListener(listener) }
-    }
-
-    // A portrait tablet at seven columns can show more than one API page.
-    // Fetch enough metadata before the first zoom, even without a scroll event.
-    LaunchedEffect(imageGalleryRecyclerView, allItems.size, mediaType) {
-        val view = imageGalleryRecyclerView ?: return@LaunchedEffect
-        if (mediaType != "image" || allItems.isEmpty() || pagingState.query.mediaType != "image") return@LaunchedEffect
-        withFrameNanos { }
-        if (view.width > 0 && view.height > 0) {
-            val denseRows = view.height * imageGalleryMaxColumns / view.width + 2
-            if (allItems.size < denseRows * imageGalleryMaxColumns) pagingController.append()
-        }
     }
 
     LaunchedEffect(imageGalleryRecyclerView, allItems.size, imageGalleryRestorePending) {
@@ -413,23 +374,35 @@ private fun LibraryContent(
         debouncedSearch = search.trim()
     }
 
-    val serverSort = when (sortFilter) {
-        "name" -> "title"
-        "rating" -> "rating"
-        "opened" -> "opened"
-        else -> "date"
+    val query = MediaQuery(
+        mediaType = mediaType,
+        search = debouncedSearch,
+        sort = when (sortFilter) {
+            "name" -> "title"
+            "rating", "opened" -> sortFilter
+            else -> "date"
+        },
+        favorites = favorites || statusFilter == "favorite",
+        status = statusFilter.takeUnless { it == "favorite" }.orEmpty(),
+        source = sourceFilter.takeUnless { it == "all" }.orEmpty(),
+    )
+    LaunchedEffect(pagingController, query) {
+        pagingController.submitQuery(query, initialPage = savedPage)
     }
-    LaunchedEffect(pagingController, mediaType, debouncedSearch, serverSort, favorites, statusFilter, sourceFilter) {
-        pagingController.submitQuery(
-            MediaQuery(
-                mediaType = mediaType,
-                search = debouncedSearch,
-                sort = serverSort,
-                favorites = favorites || statusFilter == "favorite",
-                status = statusFilter.takeUnless { it == "favorite" }.orEmpty(),
-                source = sourceFilter.takeUnless { it == "all" }.orEmpty(),
-            )
-        )
+    LaunchedEffect(pagingState.pageIndex, pagingState.totalCount, pagingState.refreshing) {
+        if (pagingState.refreshing || pagingState.error != null) return@LaunchedEffect
+        val total = pagingState.totalCount
+        if (total != null && pagingState.pageIndex > 0 && pagingState.pageIndex * pagingController.pageSize >= total) {
+            pagingController.goToPage((total - 1).coerceAtLeast(0) / pagingController.pageSize)
+        } else if (savedPage != pagingState.pageIndex) {
+            savedPage = pagingState.pageIndex
+            swipeController.close()
+            imageGallerySavedPosition = 0
+            imageGallerySavedOffset = 0
+            imageGalleryRestorePending = false
+            imageGalleryRecyclerView?.scrollToPosition(0)
+            listState.scrollToItem(0)
+        }
     }
     LaunchedEffect(pagingState.error) {
         pagingState.error?.let { handleUnauthorized(it) }
@@ -674,19 +647,6 @@ private fun LibraryContent(
                                     },
                                     modifier = Modifier.fillMaxSize()
                                 )
-
-                                // HE OP 浮动列数 pill — 底部居中
-                                if (!imageGalleryPinching) {
-                                    ColsPill(
-                                        currentColumns = imageGalleryStableColumns,
-                                        onColumnsChange = ::selectImageGalleryColumns,
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(bottom = 22.dp),
-                                    )
-                                }
-
-
                             }
                         }
                     }
@@ -717,7 +677,7 @@ private fun LibraryContent(
                                 }
                             } else Modifier
                         ),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if ((pagingState.totalCount ?: 0) > pagingController.pageSize) 56.dp else 28.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (spotlight != null) item(key = "spotlight") {
@@ -774,6 +734,16 @@ private fun LibraryContent(
                         }
                     }
                 }
+                }
+
+                if (!imageGalleryPinching) {
+                    val size = pagingController.pageSize
+                    val total = pagingState.totalCount ?: (pagingState.pageIndex * size + allItems.size +
+                        if (!pagingState.endReached && allItems.isNotEmpty()) 1 else 0)
+                    Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) {
+                        com.hemanager.mobile.ui.host.PageNavigator(pagingState.pageIndex, total, size,
+                            !loading, pagingController::goToPage)
+                    }
                 }
 
                 AnimatedVisibility(

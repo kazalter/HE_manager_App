@@ -213,10 +213,15 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
     val api = remember(server, token) { NativeApi(server, token) }
     var rows by remember(type) { mutableStateOf<List<JSONObject>?>(null) }
     var error by remember(type) { mutableStateOf("") }
-    LaunchedEffect(api, type, retry) {
+    var page by rememberSaveable(type) { mutableIntStateOf(0) }
+    var total by remember(type) { mutableIntStateOf(0) }
+    LaunchedEffect(api, type, retry, page) {
+        rows = null
         error = ""
         try {
-            rows = api.list(query("/external/favorites", "source_type" to type, "limit" to 6, "offset" to 0))
+            val response = api.request(query("/external/favorites", "source_type" to type, "limit" to 6, "offset" to page * 6))
+            rows = (response.value as org.json.JSONArray).objects()
+            total = response.total ?: rows.orEmpty().size
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -231,46 +236,50 @@ private fun SyncedFavorites(server: String, token: String, onLogout: () -> Unit,
                 FilterChip(selected = value == type, onClick = { type = value }, label = { Text(title) })
             }
         }
-        when {
-            error.isNotEmpty() -> TextButton(onClick = { retry++ }) { Text("加载失败 · 重试") }
-            rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            rows.isNullOrEmpty() -> Text("暂无同步记录", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> {
-                val records = rows.orEmpty()
-                if (grid) {
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(records.size) { i ->
-                            val row = records[i]
-                            Column(Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
-                                .clickable { open(type, row) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(if (type == "wnacg") .76f else 1f)
-                                    .clip(RoundedCornerShape(14.dp)).background(ToolPalette.inset),
-                                    contentAlignment = Alignment.Center) {
-                                    Icon(if (type == "wnacg") Catalog.Manga.icon else Catalog.Audio.icon, null)
-                                    CollectionImage(api, "/external/favorites/${row.optInt("id")}/cover", Modifier.fillMaxSize())
-                                }
-                                Text(row.text("title"), maxLines = 2, style = MaterialTheme.typography.bodyMedium,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                } else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
-                    Column {
-                        records.forEachIndexed { index, row ->
-                            Row(Modifier.fillMaxWidth().clickable { open(type, row) }.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Surface(Modifier.size(44.dp), shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(if (type == "wnacg") Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.Headphones, null)
+        com.hemanager.mobile.ui.host.PagedViewport(Modifier.fillMaxWidth(), pagination = {
+            NativePagination(page, total, 6, rows != null || error.isNotBlank()) { page = it }
+        }) {
+            when {
+                error.isNotEmpty() -> TextButton(onClick = { retry++ }) { Text("加载失败 · 重试") }
+                rows == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                rows.isNullOrEmpty() -> Text("暂无同步记录", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else -> {
+                    val records = rows.orEmpty()
+                    if (grid) {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(records.size) { i ->
+                                val row = records[i]
+                                Column(Modifier.width(136.dp).clip(RoundedCornerShape(14.dp))
+                                    .clickable { open(type, row) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.fillMaxWidth().aspectRatio(if (type == "wnacg") .76f else 1f)
+                                        .clip(RoundedCornerShape(14.dp)).background(ToolPalette.inset),
+                                        contentAlignment = Alignment.Center) {
+                                        Icon(if (type == "wnacg") Catalog.Manga.icon else Catalog.Audio.icon, null)
                                         CollectionImage(api, "/external/favorites/${row.optInt("id")}/cover", Modifier.fillMaxSize())
                                     }
+                                    Text(row.text("title"), maxLines = 2, style = MaterialTheme.typography.bodyMedium,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
-                                Text(row.optString("title"), Modifier.weight(1f), maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (index < records.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp))
+                        }
+                    } else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                        Column {
+                            records.forEachIndexed { index, row ->
+                                Row(Modifier.fillMaxWidth().clickable { open(type, row) }.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Surface(Modifier.size(44.dp), shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(if (type == "wnacg") Icons.AutoMirrored.Outlined.MenuBook else Icons.Outlined.Headphones, null)
+                                            CollectionImage(api, "/external/favorites/${row.optInt("id")}/cover", Modifier.fillMaxSize())
+                                        }
+                                    }
+                                    Text(row.optString("title"), Modifier.weight(1f), maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (index < records.lastIndex) HorizontalDivider(Modifier.padding(start = 68.dp))
+                            }
                         }
                     }
                 }

@@ -73,6 +73,9 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
     var type by rememberSaveable { mutableStateOf("all") }
     var posts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var cursor by remember { mutableStateOf("") }
+    // Cursor endpoints cannot seek to unseen pages. Keep loaded ranges for instant backtracking.
+    var postStarts by remember { mutableStateOf(listOf(0)) }
+    var postPage by remember { mutableIntStateOf(0) }
     var more by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     val openedJson = navigation.openedJson
@@ -92,6 +95,10 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
     }
 
     suspend fun browse(append: Boolean = false) {
+        if (!append) {
+            postStarts = listOf(0)
+            postPage = 0
+        }
         if (creatorId.isBlank() && applied.length < 3) {
             posts = emptyList()
             cursor = ""
@@ -113,7 +120,12 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
         )
         if (requestCreator != creatorId || requestQuery != applied) return
         val fresh = response.optJSONArray("items").objects()
-        posts = (if (append) posts + fresh else fresh).distinctBy { it.text("post_key") }
+        val combined = (if (append) posts + fresh else fresh).distinctBy { it.text("post_key") }
+        if (append && combined.size > posts.size && posts.isNotEmpty()) {
+            postStarts = postStarts + posts.size
+            postPage = postStarts.lastIndex
+        }
+        posts = combined
         cursor = response.text("next_cursor")
         more = response.optBoolean("has_more")
         state.message = response.optJSONArray("warnings")?.let { a -> (0 until a.length()).joinToString("\n") { a.optString(it) } }.orEmpty()
@@ -236,6 +248,10 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
         if (remove) state.confirm("从喜欢的作者中移除该作者？", action) else state.run(block = action)
     }
 
+    val authors = com.hemanager.mobile.ui.host.rememberPages(favorites)
+    val tasks = com.hemanager.mobile.ui.host.rememberPages(jobs)
+    val visiblePosts = if (!results || posts.isEmpty()) emptyList() else
+        posts.subList(postStarts[postPage], postStarts.getOrNull(postPage + 1) ?: posts.size)
     if (opened != null) {
         NativePawchivePost(state, navigation, opened, type, navigation::closePost, { p, keys -> download(listOf(selection(p, keys))) })
         return
@@ -244,7 +260,21 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = if (grid) maxWidth.columns(210) else 1
         val scroll = if (isDownloads) jobsScroll else if (results) resultsScroll else authorsScroll
-        NativeScene("Pawchive", state, ::back, { state.run { refresh() } }, listState = scroll, footer = {
+        NativeScene("Pawchive", state, ::back, { state.run { refresh() } }, listState = scroll, pagination = {
+            when {
+                isDownloads -> tasks.Controls(!state.busy) { jobsScroll.requestScrollToItem(0) }
+                !results -> authors.Controls(!state.busy) { authorsScroll.requestScrollToItem(0) }
+                else -> NativePagination(postPage, postStarts.size + (if (more) 1 else 0), 1, !state.busy) { next ->
+                    if (next in postStarts.indices) {
+                        postPage = next
+                        resultsScroll.requestScrollToItem(0)
+                    } else state.run {
+                        browse(true)
+                        resultsScroll.scrollToItem(0)
+                    }
+                }
+            }
+        }, footer = {
             if (selected.isNotEmpty() && !isDownloads) {
                 Surface(color = ToolPalette.surface) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -374,7 +404,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                     }
                 }
                 if (creatorId.isBlank()) {
-                    val creators = if (!results) favorites else posts.distinctBy { it.text("service") + ":" + it.text("creator_id") }
+                    val creators = if (!results) authors.items else visiblePosts.distinctBy { it.text("service") + ":" + it.text("creator_id") }
                     collectionRows(creators, columns, { "creator:${it.text("service")}:${it.text("creator_id")}" }) { c ->
                         val provider = c.text("service")
                         val id = c.text("creator_id")
@@ -401,7 +431,7 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                     CollectionEmpty(if (results) "没有匹配的帖子" else "还没有喜欢的作者", Catalog.Paw.icon,
                         "输入至少 3 个字符，或粘贴作者网址")
                 }
-                collectionRows(posts, columns, { it.text("post_key") }) { post ->
+                collectionRows(visiblePosts, columns, { it.text("post_key") }) { post ->
                     val id = post.text("post_key")
                     PawPost(state.api, post, grid, id in selected, !state.busy, toggle = {
                         when {
@@ -415,21 +445,9 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                         }
                     }
                 }
-                if (more) {
-                    item {
-                        Button(
-                            onClick = { state.run { browse(true) } },
-                            enabled = !state.busy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text("加载更多")
-                        }
-                    }
-                }
             } else {
                 if (jobs.isEmpty() && !state.busy) item { CollectionEmpty("暂无下载任务", Icons.Outlined.Download) }
-                items(jobs, key = { it.text("job_id") }) { j ->
+                items(tasks.items, key = { it.text("job_id") }) { j ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         JobStatus(j)
                         NativeSection("附件状态") {
@@ -444,7 +462,11 @@ internal fun NativePawchiveScreen(server: String, token: String, onBack: () -> U
                             ) {
                                 Text("查看附件状态", color = ToolPalette.accent)
                             }
-                            (if (expandedJob == j.text("job_id")) jobDetail else j)?.optJSONArray("attachments").objects().forEach { a ->
+                            val files = com.hemanager.mobile.ui.host.rememberPages(
+                                (if (expandedJob == j.text("job_id")) jobDetail else j)?.optJSONArray("attachments").objects(),
+                                j.text("job_id"))
+                            files.Controls()
+                            files.items.forEach { a ->
                                 Text(
                                     "${a.text("filename")} · ${statusName(a.text("status"))}${if (a.text("error").isNotBlank()) "\n${a.text("error")}" else ""}",
                                     fontSize = 12.sp,
@@ -500,13 +522,17 @@ private fun NativePawchivePost(
         it.text("availability") == "playable" && (type == "all" || it.text("media_type") == type)
     }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val unavailable = com.hemanager.mobile.ui.host.rememberPages(
+        post.optJSONArray("attachments").objects().filter { it.text("availability") != "playable" }, post.text("post_key"))
     val viewer = navigation.viewerIndex
+    val pages = com.hemanager.mobile.ui.host.rememberPages(attachments, post.text("post_key"))
+    val scroll = rememberLazyListState()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = maxWidth.columns(144)
         NativeScene("帖子附件", state, onBack, { state.run {
             navigation.openPost(state.api.get("/external/pawchive/posts/${encoded(post.text("service"))}/${encoded(post.text("creator_id"))}/${encoded(post.text("post_id"))}").toString())
-        } }) {
+        } }, listState = scroll, pagination = { pages.Controls { scroll.requestScrollToItem(0) } }) {
             item {
                 NativeSection(post.text("title", "帖子")) {
                     Text("${post.text("creator_name")} · ${attachments.size} 个可播放附件",
@@ -528,7 +554,7 @@ private fun NativePawchivePost(
                 }
             }
 
-            items(attachments.chunked(columns), key = { it.first().text("attachment_key") }) { row ->
+            items(pages.items.chunked(columns), key = { it.first().text("attachment_key") }) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { a ->
                         val position = attachments.indexOf(a)
@@ -571,7 +597,8 @@ private fun NativePawchivePost(
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            post.optJSONArray("attachments").objects().filter { it.text("availability") != "playable" }.forEach { a ->
+            if (pages.page == 0 && unavailable.total > 24) item { unavailable.Controls() }
+            if (pages.page == 0) unavailable.items.forEach { a ->
                 item { Text("${a.text("filename")} · 暂不支持预览", color = ToolPalette.secondaryText, fontSize = 12.sp) }
             }
         }

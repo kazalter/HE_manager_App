@@ -137,12 +137,13 @@ internal fun CreatorsScreen(
         if (selected != null) closeCreator() else onBack()
     }
 
+    val creatorPages = com.hemanager.mobile.ui.host.rememberPages(creators, typeFilter)
     val current = selected
     if (current == null) {
         CreatorsListView(
             serverUrl = serverUrl,
             token = token,
-            creators = creators,
+            pages = creatorPages,
             loading = loading,
             error = error,
             onRetry = ::loadList,

@@ -63,6 +63,7 @@ internal fun NativeAttachmentViewer(
     val pager = rememberPagerState(initialPage = index.coerceIn(attachments.indices)) { attachments.size }
     val page = pager.currentPage.coerceIn(attachments.indices)
     val attachment = attachments[page]
+    var choosing by rememberSaveable { mutableStateOf(false) }
     var controls by rememberSaveable { mutableStateOf(true) }
     var autoplay by rememberSaveable { mutableStateOf(false) }
     var interval by rememberSaveable { mutableIntStateOf(5) }
@@ -115,6 +116,7 @@ internal fun NativeAttachmentViewer(
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        if (choosing) com.hemanager.mobile.ui.host.PagePicker(page, attachments.size, { choosing = false }, ::navigate)
         val view = LocalView.current
         DisposableEffect(view) {
             val window = (view.parent as? DialogWindowProvider)?.window
@@ -181,7 +183,8 @@ internal fun NativeAttachmentViewer(
                         Text(if (zoomed) "已放大 · 拖动查看细节" else "左右滑动翻页 · 双击放大",
                             color = HeColors.OpWhiteSoft, fontSize = 12.sp)
                     }
-                    Surface(color = HeColors.Panel, shape = RoundedCornerShape(24.dp)) {
+                    Surface(onClick = { autoplay = false; choosing = true }, enabled = attachments.size > 1,
+                        color = HeColors.Panel, shape = RoundedCornerShape(24.dp)) {
                         Text("${page + 1} / ${attachments.size}", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             fontFamily = GeistMono, color = HeColors.Yellow, fontSize = 13.sp)
                     }

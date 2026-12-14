@@ -63,8 +63,12 @@ internal fun NativeUsersScreen(
 
     LaunchedEffect(Unit) { state.run { load() } }
 
+    val pages = com.hemanager.mobile.ui.host.rememberPages(users)
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
     NativeScene(
         title = "用户管理",
+        listState = scroll,
+        pagination = { pages.Controls(!state.busy) { scroll.requestScrollToItem(0) } },
         state = state,
         onBack = onBack,
         refresh = { state.run { load() } },
@@ -136,7 +140,7 @@ internal fun NativeUsersScreen(
             }
         }
 
-        items(users, key = { it.optInt("id") }) { u ->
+        items(pages.items, key = { it.optInt("id") }) { u ->
             val isMe = u.optInt("id") == me
             val isAdmin = u.optBoolean("is_admin")
             val isActive = u.optBoolean("is_active", true)
@@ -493,8 +497,12 @@ internal fun NativeServerScreen(
         }
     }
 
+    val pages = com.hemanager.mobile.ui.host.rememberPages(folders)
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
     NativeScene(
         title = "服务器设置",
+        listState = scroll,
+        pagination = { pages.Controls(!state.busy) { scroll.requestScrollToItem(0) } },
         state = state,
         onBack = onBack,
         refresh = { state.run { load() } },
@@ -658,7 +666,7 @@ internal fun NativeServerScreen(
             }
         }
 
-        items(folders, key = { it.optInt("id") }) { f ->
+        items(pages.items, key = { it.optInt("id") }) { f ->
             val status = f.text("status")
             val isScanning = status == "scanning"
             val scanMode = f.text("scan_mode", "auto")
@@ -930,8 +938,11 @@ internal fun NativeDedupScreen(
         return
     }
 
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
     NativeScene(
         title = "重复管理",
+        listState = scroll,
+        pagination = { NativePagination(page, total, 12, !state.busy) { page = it; scroll.requestScrollToItem(0) } },
         state = state,
         onBack = onBack,
         refresh = { state.run { load() } },
@@ -1364,8 +1375,5 @@ internal fun NativeDedupScreen(
             }
         }
 
-        item {
-            NativePagination(page, total, 12, !state.busy) { page = it }
-        }
     }
 }

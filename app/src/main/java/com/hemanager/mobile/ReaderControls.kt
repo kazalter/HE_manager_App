@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -72,8 +73,13 @@ class ReaderControls(private val title: String, private val actions: Actions) {
         val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
             4200L, containsIcons = true, containsText = true, containsControls = true
         ) ?: 4200L
-        LaunchedEffect(visible, revision, preview, timeout) {
-            if (visible && preview == null) {
+        var choosing by remember { mutableStateOf(false) }
+        if (choosing) com.hemanager.mobile.ui.host.PagePicker(index, count, {
+            choosing = false
+            show()
+        }, actions::jump)
+        LaunchedEffect(visible, revision, preview, timeout, choosing) {
+            if (visible && preview == null && !choosing) {
                 delay(timeout)
                 hide()
             }
@@ -118,8 +124,13 @@ class ReaderControls(private val title: String, private val actions: Actions) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 val current = ((preview ?: index) + 1).coerceIn(1, count)
-                                Text("$current / $count", color = Color.White, fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { choosing = true }, enabled = count > 1,
+                                    contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                    Text("$current / $count", color = Color.White, fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold)
+                                    if (count > 1) Icon(Icons.Outlined.ArrowDropDown, "选择或输入页码", tint = accent)
+                                }
+                                Spacer(Modifier.weight(1f))
                                 Text(if (preview != null) "松手跳转" else "${(100f * current / count).roundToInt()}%",
                                     color = accent, style = MaterialTheme.typography.labelLarge)
                             }

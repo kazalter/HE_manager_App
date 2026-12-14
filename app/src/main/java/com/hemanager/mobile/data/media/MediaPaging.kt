@@ -58,6 +58,7 @@ fun interface MediaPageLoader {
 }
 
 data class MediaPagingState(
+    val pageIndex: Int = 0,
     val query: MediaQuery = MediaQuery(),
     val items: List<MediaItem> = emptyList(),
     val totalCount: Int? = null,
@@ -76,7 +77,7 @@ data class MediaPagingState(
 class MediaPagingController(
     private val scope: CoroutineScope,
     private val loader: MediaPageLoader,
-    private val pageSize: Int = DEFAULT_MEDIA_PAGE_SIZE,
+    val pageSize: Int = DEFAULT_MEDIA_PAGE_SIZE,
 ) {
     private enum class FailedOperation { Refresh, RefreshLoadedPages, Append }
 
@@ -90,15 +91,17 @@ class MediaPagingController(
     private var failedOperation: FailedOperation? = null
     private var loadedPageCount = 0
     private var nextOffset = 0
+    private var requestedPage = 0
 
     init {
         require(pageSize in 1..200) { "pageSize must be in 1..200" }
     }
 
-    fun submitQuery(query: MediaQuery) {
+    fun submitQuery(query: MediaQuery, initialPage: Int = 0) {
         val normalized = query.normalized()
         if (querySubmitted && normalized == activeQuery) return
 
+        requestedPage = if (querySubmitted) 0 else initialPage.coerceIn(0, Int.MAX_VALUE / pageSize)
         querySubmitted = true
         activeQuery = normalized
         generation += 1
@@ -110,11 +113,14 @@ class MediaPagingController(
             query = normalized,
             refreshing = true,
         )
-        loadPage(activeQuery, offset = 0, append = false, generationAtStart = generation)
+        loadPage(activeQuery, offset = requestedPage * pageSize, append = false, generationAtStart = generation)
     }
 
-    fun refresh() {
-        if (!querySubmitted) return
+    fun refresh() = goToPage(mutableState.value.pageIndex)
+
+    fun goToPage(index: Int) {
+        if (!querySubmitted || index !in 0..Int.MAX_VALUE / pageSize) return
+        requestedPage = index
         generation += 1
         loadJob?.cancel()
         failedOperation = null
@@ -123,12 +129,13 @@ class MediaPagingController(
             appending = false,
             error = null,
         )
-        loadPage(activeQuery, offset = 0, append = false, generationAtStart = generation)
+        loadPage(activeQuery, offset = index * pageSize, append = false, generationAtStart = generation)
     }
 
     /** Refresh the already browsed pages without publishing a truncated first page. */
     fun refreshLoadedPages() {
         if (!querySubmitted) return
+        if (mutableState.value.pageIndex != 0) return refresh()
         val targetPages = loadedPageCount.coerceAtLeast(1)
         val query = activeQuery
         generation += 1
@@ -195,7 +202,8 @@ class MediaPagingController(
         when (failedOperation) {
             FailedOperation.Append -> append()
             FailedOperation.RefreshLoadedPages -> refreshLoadedPages()
-            FailedOperation.Refresh, null -> refresh()
+            FailedOperation.Refresh -> goToPage(requestedPage)
+            null -> refresh()
         }
     }
 
@@ -241,12 +249,21 @@ class MediaPagingController(
                 currentCoroutineContext().ensureActive()
                 if (generationAtStart != generation) return@launch
 
+                // Deletion or a new filter can make a previously valid last page disappear.
+                if (!append && offset > 0 && page.items.isEmpty()) {
+                    val last = ((page.totalCount ?: offset) - 1).coerceAtLeast(0) / pageSize
+                    if (last < offset / pageSize) {
+                        goToPage(last)
+                        return@launch
+                    }
+                }
                 val previous = if (append) mutableState.value.items else emptyList()
                 val merged = (previous + page.items).distinctBy(MediaItem::id)
                 nextOffset = offset + page.items.size
                 loadedPageCount = if (append) loadedPageCount + 1 else 1
                 mutableState.value = mutableState.value.copy(
                     query = query,
+                    pageIndex = if (append) mutableState.value.pageIndex else offset / pageSize,
                     items = merged,
                     totalCount = page.totalCount,
                     refreshing = false,

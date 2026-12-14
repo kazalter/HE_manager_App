@@ -92,21 +92,27 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
         return
     }
 
+    val works = com.hemanager.mobile.ui.host.rememberPages(creator?.optJSONArray("media").objects(), creator)
     if (creator != null) {
+        val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
         NativeScene(
             creator!!.optJSONObject("creator")?.text("display_name", "创作者") ?: "创作者",
             state,
             { creator = null },
             {},
+            listState = scroll, pagination = { works.Controls { scroll.requestScrollToItem(0) } },
             subtitle = "// CREATOR ARCHIVE"
         ) {
-            items(creator!!.optJSONArray("media").objects()) { m ->
+            items(works.items) { m ->
                 NativeMediaRow(m, state.api) { detail = m.optInt("id") }
             }
         }
         return
     }
 
+    val groups = listOf("dusty", "unrated").associateWith {
+        com.hemanager.mobile.ui.host.rememberPages(attention?.optJSONArray(it).objects())
+    }
     NativeScene("统计看板", state, onBack, { state.run { load() } }, subtitle = "// ANALYTICS & INSIGHTS",
         listState = dashboardListState) {
         item {
@@ -309,7 +315,9 @@ internal fun StatsScreen(serverUrl: String, token: String, onBack: () -> Unit, o
                 if (rows.isEmpty()) item {
                     Text("暂无待整理作品", color = ToolPalette.secondaryText, modifier = Modifier.padding(start = 9.dp))
                 }
-                items(rows) { m -> NativeMediaRow(m, state.api) { detail = m.optInt("id") } }
+                val pages = groups.getValue(key)
+                if (rows.size > 24) item { pages.Controls() }
+                items(pages.items) { m -> NativeMediaRow(m, state.api) { detail = m.optInt("id") } }
             }
         }
 

@@ -45,7 +45,7 @@ import com.hemanager.mobile.feature.library.mediaTypeLabelV2
 internal fun CreatorsListView(
     serverUrl: String,
     token: String,
-    creators: List<Creator>,
+    pages: com.hemanager.mobile.ui.host.LocalPages<Creator>,
     loading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -56,6 +56,7 @@ internal fun CreatorsListView(
     onBack: () -> Unit,
     onCreatorClick: (Creator) -> Unit,
 ) {
+    val creators = pages.items
     CreatorPage(onBack) { compact ->
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
@@ -67,26 +68,30 @@ internal fun CreatorsListView(
                 FilterChip(typeFilter == value, { onTypeFilterChange(value) }, { Text(label) })
             }
             if (!loading && error == null) {
-                Text("${creators.size} 位", Modifier.padding(start = 4.dp),
+                Text("${pages.total} 位", Modifier.padding(start = 4.dp),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        when {
-            loading || error != null || creators.isEmpty() -> Box(
-                Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center,
-            ) {
-                CreatorStatus(loading, error, "暂无创作者", onRetry)
-            }
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(if (compact) 174.dp else 144.dp),
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(creators, key = { it.key }) { creator ->
-                    CreatorCard(creator, serverUrl, token, compact) { onCreatorClick(creator) }
+        com.hemanager.mobile.ui.host.PagedViewport(Modifier.weight(1f).fillMaxWidth(), pagination = {
+            if (!loading && error == null) pages.Controls { listState.requestScrollToItem(0) }
+        }) {
+            when {
+                loading || error != null || creators.isEmpty() -> Box(
+                    Modifier.fillMaxSize(), contentAlignment = Alignment.Center,
+                ) {
+                    CreatorStatus(loading, error, "暂无创作者", onRetry)
+                }
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Adaptive(if (compact) 174.dp else 144.dp),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (pages.total > 24) 56.dp else 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(creators, key = { it.key }) { creator ->
+                        CreatorCard(creator, serverUrl, token, compact) { onCreatorClick(creator) }
+                    }
                 }
             }
         }
@@ -106,31 +111,38 @@ internal fun CreatorDetailView(
     onMediaClick: (MediaItem) -> Unit,
 ) {
     val works = detail?.media.orEmpty()
+    val pages = com.hemanager.mobile.ui.host.rememberPages(works, creator.key)
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     val profile = detail?.creator?.takeIf { it.key == creator.key } ?: creator
     CreatorPage(onBack) { compact ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(if (compact) 160.dp else 111.dp),
-            modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                CreatorProfile(profile, works, serverUrl, token, compact, onMediaClick)
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("作品集", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-            }
-            if (detailLoading || detail == null || works.isEmpty()) {
+        com.hemanager.mobile.ui.host.PagedViewport(Modifier.weight(1f).fillMaxWidth(), pagination = {
+            pages.Controls { grid.requestScrollToItem(0) }
+        }) {
+            LazyVerticalGrid(
+                state = grid,
+                columns = GridCells.Adaptive(if (compact) 160.dp else 111.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (pages.total > 24) 56.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
+            ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    CreatorStatus(detailLoading,
-                        detailError ?: if (!detailLoading && detail == null) "加载创作者作品失败" else null,
-                        "暂无作品", onRetry)
+                    CreatorProfile(profile, works, serverUrl, token, compact, onMediaClick)
                 }
-            } else {
-                items(works, key = { it.id }) { work ->
-                    WorkCard(work, serverUrl, token, compact) { onMediaClick(work) }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text("作品集", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold)
+                }
+                if (detailLoading || detail == null || works.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        CreatorStatus(detailLoading,
+                            detailError ?: if (!detailLoading && detail == null) "加载创作者作品失败" else null,
+                            "暂无作品", onRetry)
+                    }
+                } else {
+                    items(pages.items, key = { it.id }) { work ->
+                        WorkCard(work, serverUrl, token, compact) { onMediaClick(work) }
+                    }
                 }
             }
         }

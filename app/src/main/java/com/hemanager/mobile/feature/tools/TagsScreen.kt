@@ -120,6 +120,8 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
         }.thenBy { it.name }
     )
 
+    val pages = com.hemanager.mobile.ui.host.rememberPages(visible, search)
+    val tagList = androidx.compose.foundation.lazy.rememberLazyListState()
     ToolPage(
         title = "标签管理",
         subtitle = "// TAGS & NAMESPACES",
@@ -229,141 +231,145 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                 ToolError(error) { revision++ }
             }
 
-            LazyColumn(
-                Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (!loading && visible.isEmpty()) {
-                    item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(ToolPalette.panel)
-                                .border(1.dp, ToolPalette.outline, RoundedCornerShape(16.dp))
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+            com.hemanager.mobile.ui.host.PagedViewport(Modifier.weight(1f).fillMaxWidth(), pagination = {
+                pages.Controls(!busy) { tagList.requestScrollToItem(0) }
+            }) {
+                LazyColumn(
+                    Modifier.fillMaxSize(), state = tagList,
+                    contentPadding = PaddingValues(bottom = if (pages.total > 24) 56.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!loading && visible.isEmpty()) {
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ToolPalette.panel)
+                                    .border(1.dp, ToolPalette.outline, RoundedCornerShape(16.dp))
+                                    .padding(32.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Label,
-                                    contentDescription = null,
-                                    tint = ToolPalette.secondaryText,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Text(
-                                    text = if (search.isBlank()) "还没有标签" else "没有匹配的标签",
-                                    color = ToolPalette.secondaryText,
-                                    fontFamily = NotoSansSC,
-                                    fontSize = 14.sp
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Label,
+                                        contentDescription = null,
+                                        tint = ToolPalette.secondaryText,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = if (search.isBlank()) "还没有标签" else "没有匹配的标签",
+                                        color = ToolPalette.secondaryText,
+                                        fontFamily = NotoSansSC,
+                                        fontSize = 14.sp
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                items(visible, key = { it.id }) { tag ->
-                    val shape = RoundedCornerShape(14.dp)
-                    val nsAccent = when (tag.namespace) {
-                        "artist" -> ToolPalette.gold
-                        "character" -> ToolPalette.blue
-                        "parody" -> ToolPalette.accent
-                        "source" -> ToolPalette.green
-                        else -> ToolPalette.secondaryText
-                    }
+                    items(pages.items, key = { it.id }) { tag ->
+                        val shape = RoundedCornerShape(14.dp)
+                        val nsAccent = when (tag.namespace) {
+                            "artist" -> ToolPalette.gold
+                            "character" -> ToolPalette.blue
+                            "parody" -> ToolPalette.accent
+                            "source" -> ToolPalette.green
+                            else -> ToolPalette.secondaryText
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shape)
-                            .background(ToolPalette.panel)
-                            .border(1.dp, ToolPalette.outline, shape)
-                            .padding(14.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(ToolPalette.panel)
+                                .border(1.dp, ToolPalette.outline, shape)
+                                .padding(14.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = tag.name,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = ToolPalette.text,
-                                        fontFamily = NotoSansSC,
-                                        fontSize = 15.5.sp
-                                    )
-                                    // Namespace tag
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(nsAccent.copy(alpha = 0.12f))
-                                            .border(1.dp, nsAccent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
                                         Text(
-                                            text = namespaces[tag.namespace] ?: tag.namespace,
-                                            fontFamily = NotoSansSC,
+                                            text = tag.name,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 10.5.sp,
-                                            color = nsAccent
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = ToolPalette.text,
+                                            fontFamily = NotoSansSC,
+                                            fontSize = 15.5.sp
+                                        )
+                                        // Namespace tag
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(nsAccent.copy(alpha = 0.12f))
+                                                .border(1.dp, nsAccent.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = namespaces[tag.namespace] ?: tag.namespace,
+                                                fontFamily = NotoSansSC,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.5.sp,
+                                                color = nsAccent
+                                            )
+                                        }
+                                    }
+
+                                    // Count badge
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(ToolPalette.inset)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "${tag.count} 项媒体",
+                                            fontFamily = GeistMono,
+                                            fontSize = 11.5.sp,
+                                            color = if (tag.count > 0) ToolPalette.accent else ToolPalette.secondaryText
                                         )
                                     }
                                 }
 
-                                // Count badge
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(20.dp))
-                                        .background(ToolPalette.inset)
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                // Card Action bar
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = "${tag.count} 项媒体",
-                                        fontFamily = GeistMono,
-                                        fontSize = 11.5.sp,
-                                        color = if (tag.count > 0) ToolPalette.accent else ToolPalette.secondaryText
-                                    )
-                                }
-                            }
-
-                            // Card Action bar
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                TextButton(
-                                    onClick = { editing = tag; name = tag.name; namespace = tag.namespace; dialogError = "" },
-                                    enabled = !busy
-                                ) {
-                                    Text("编辑", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
-                                }
-                                TextButton(
-                                    onClick = { merging = tag; mergeSearch = ""; mergeTarget = null; dialogError = "" },
-                                    enabled = !busy && tags.size > 1
-                                ) {
-                                    Text("合并", color = ToolPalette.teal, fontWeight = FontWeight.Bold)
-                                }
-                                IconButton(
-                                    onClick = { deleting = tag; dialogError = "" },
-                                    enabled = !busy
-                                ) {
-                                    Icon(
-                                        Icons.Default.DeleteOutline,
-                                        contentDescription = "删除标签 ${tag.name}",
-                                        tint = ToolPalette.error
-                                    )
+                                    TextButton(
+                                        onClick = { editing = tag; name = tag.name; namespace = tag.namespace; dialogError = "" },
+                                        enabled = !busy
+                                    ) {
+                                        Text("编辑", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
+                                    }
+                                    TextButton(
+                                        onClick = { merging = tag; mergeSearch = ""; mergeTarget = null; dialogError = "" },
+                                        enabled = !busy && tags.size > 1
+                                    ) {
+                                        Text("合并", color = ToolPalette.teal, fontWeight = FontWeight.Bold)
+                                    }
+                                    IconButton(
+                                        onClick = { deleting = tag; dialogError = "" },
+                                        enabled = !busy
+                                    ) {
+                                        Icon(
+                                            Icons.Default.DeleteOutline,
+                                            contentDescription = "删除标签 ${tag.name}",
+                                            tint = ToolPalette.error
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -453,43 +459,50 @@ internal fun TagsScreen(serverUrl: String, token: String, onBack: () -> Unit, on
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("选择保留的目标标签。原标签的媒体关联会迁移至目标标签。", color = ToolPalette.secondaryText, fontSize = 13.sp)
                     NativeField("搜索目标标签", mergeSearch, { mergeSearch = it })
-                    LazyColumn(
-                        Modifier
-                            .heightIn(max = 240.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ToolPalette.inset.copy(alpha = 0.4f))
-                            .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
-                    ) {
-                        items(tags.filter { it.id != source.id && it.name.contains(mergeSearch.trim(), true) }, key = { it.id }) { target ->
-                            val isSelected = mergeTarget?.id == target.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = !busy) { mergeTarget = target }
-                                    .background(if (isSelected) ToolPalette.accentSurface else Color.Transparent)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                    val candidates = com.hemanager.mobile.ui.host.rememberPages(
+                        tags.filter { it.id != source.id && it.name.contains(mergeSearch.trim(), true) }, mergeSearch)
+                    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+                    com.hemanager.mobile.ui.host.PagedViewport(Modifier.fillMaxWidth(), pagination = {
+                        candidates.Controls(!busy) { scroll.requestScrollToItem(0) }
+                    }) {
+                        LazyColumn(state = scroll, contentPadding = PaddingValues(bottom = if (candidates.total > 24) 56.dp else 0.dp),
+                            modifier = Modifier
+                                .heightIn(max = 240.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ToolPalette.inset.copy(alpha = 0.4f))
+                                .border(1.dp, ToolPalette.border, RoundedCornerShape(12.dp))
+                        ) {
+                            items(candidates.items, key = { it.id }) { target ->
+                                val isSelected = mergeTarget?.id == target.id
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(enabled = !busy) { mergeTarget = target }
+                                        .background(if (isSelected) ToolPalette.accentSurface else Color.Transparent)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (isSelected) {
-                                        Text("✓", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (isSelected) {
+                                            Text("✓", color = ToolPalette.accent, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(
+                                            target.name,
+                                            color = if (isSelected) ToolPalette.accent else ToolPalette.text,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
                                     }
                                     Text(
-                                        target.name,
-                                        color = if (isSelected) ToolPalette.accent else ToolPalette.text,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        "${namespaces[target.namespace] ?: target.namespace} · (${target.count})",
+                                        color = ToolPalette.secondaryText,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = GeistMono
                                     )
                                 }
-                                Text(
-                                    "${namespaces[target.namespace] ?: target.namespace} · (${target.count})",
-                                    color = ToolPalette.secondaryText,
-                                    fontSize = 11.5.sp,
-                                    fontFamily = GeistMono
-                                )
                             }
                         }
                     }

@@ -259,7 +259,8 @@ internal fun NativeMediaScreen(
         page = next
         scope.launch { listState.scrollToItem(0) }
     }
-    NativeScene("媒体管理", state, onBack, { state.run { load() } }, listState = listState) {
+    NativeScene("媒体管理", state, onBack, { state.run { load() } }, listState = listState,
+        pagination = { NativePagination(page, total, 24, !state.busy, goToPage) }) {
         item {
             NativeSection("筛选与检索") {
                 NativeField("搜索标题", search, { search = it }, enabled = !state.busy)
@@ -353,9 +354,6 @@ internal fun NativeMediaScreen(
         item {
             Text("共 $total 个媒体", color = ToolPalette.secondaryText, style = MaterialTheme.typography.labelLarge)
         }
-        if (total > 24) item {
-            NativePagination(page, total, 24, !state.busy, goToPage)
-        }
 
         if (grid) {
             items(records.chunked(2)) { row ->
@@ -401,75 +399,16 @@ internal fun NativeMediaScreen(
             }
         }
 
-        item {
-            NativePagination(page, total, 24, !state.busy, goToPage)
-        }
     }
 }
 
 @Composable
 internal fun NativePagination(page: Int, total: Int, size: Int, enabled: Boolean, onPage: (Int) -> Unit) {
-    val maxPage = maxOf(1, (total + size - 1) / size)
-    val hasPrev = enabled && page > 0
-    val hasNext = enabled && (page + 1) * size < total
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(ToolPalette.panel)
-            .border(1.dp, ToolPalette.outline, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OutlinedButton(
-            onClick = { onPage(page - 1) },
-            enabled = hasPrev,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = ToolPalette.text,
-                disabledContentColor = ToolPalette.secondaryText
-            ),
-            border = ButtonDefaults.outlinedButtonBorder.copy(
-                brush = androidx.compose.ui.graphics.SolidColor(if (hasPrev) ToolPalette.border else ToolPalette.border)
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            Text("上一页", fontWeight = FontWeight.Bold)
-        }
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(ToolPalette.inset)
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-        ) {
-            Text(
-                text = "${page + 1} / $maxPage",
-                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
-                fontWeight = FontWeight.Bold,
-                color = ToolPalette.accent,
-                fontSize = 13.sp
-            )
-        }
-
-        OutlinedButton(
-            onClick = { onPage(page + 1) },
-            enabled = hasNext,
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = ToolPalette.text,
-                disabledContentColor = ToolPalette.secondaryText
-            ),
-            border = ButtonDefaults.outlinedButtonBorder.copy(
-                brush = androidx.compose.ui.graphics.SolidColor(if (hasNext) ToolPalette.border else ToolPalette.border)
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            Text("下一页", fontWeight = FontWeight.Bold)
-        }
+    val last = com.hemanager.mobile.ui.host.pageCount(total, size) - 1
+    if (enabled && total > 0 && page > last) {
+        LaunchedEffect(last, page) { onPage(last) }
     }
+    com.hemanager.mobile.ui.host.PageNavigator(page, total, size, enabled, onPage)
 }
 
 @Composable

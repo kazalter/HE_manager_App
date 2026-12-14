@@ -192,7 +192,18 @@ internal fun NativeSourceScreen(server: String, token: String, type: String, onB
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = if (grid) maxWidth.columns(142) else 1
         NativeScene(if (type == "wnacg") "WNACG 收藏" else "ASMR 收藏", state, onBack,
-            { state.run { refresh() } }, listState = list, footer = {
+            { state.run { refresh() } }, listState = list, pagination = {
+                if (total > 24) {
+                    NativePagination(page, total, 24, !state.busy) { next ->
+                        state.run {
+                            val previous = page
+                            page = next
+                            try { loadItems() } catch (e: Exception) { page = previous; throw e }
+                            list.scrollToItem(0)
+                        }
+                    }
+                }
+            }, footer = {
                 if (selected.isNotEmpty()) Surface(color = ToolPalette.surface) {
                     FlowRow(
                         modifier = Modifier.fillMaxWidth().padding(8.dp),
@@ -487,16 +498,7 @@ internal fun NativeSourceScreen(server: String, token: String, type: String, onB
                     }
                 }
             }
-            if (total > 24) item {
-                NativePagination(page, total, 24, !state.busy) { next ->
-                    state.run {
-                        val previous = page
-                        page = next
-                        try { loadItems() } catch (e: Exception) { page = previous; throw e }
-                        list.scrollToItem(0)
-                    }
-                }
-            }
+
         }
     }
 }
@@ -659,7 +661,14 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
     }
 
     var manage by rememberSaveable { mutableStateOf(false) }
-    NativeScene("X 收藏", state, onBack, { state.run { refresh() } }) {
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    NativeScene("X 收藏", state, onBack, { state.run { refresh() } }, listState = scroll,
+        pagination = {
+            NativePagination(page, stats?.optInt("total_posts") ?: 0, 24, !state.busy) {
+                page = it
+                scroll.requestScrollToItem(0)
+            }
+        }) {
         item {
             CollectionHeading("喜欢的帖子", stats?.optInt("total_posts")) {
                 TextButton(onClick = { manage = !manage }) {
@@ -884,8 +893,5 @@ internal fun NativeXScreen(server: String, token: String, onBack: () -> Unit, on
             }
         }
 
-        item {
-            NativePagination(page, stats?.optInt("total_posts") ?: 0, 24, !state.busy) { page = it }
-        }
     }
 }

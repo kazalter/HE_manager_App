@@ -101,7 +101,10 @@ internal fun NativeRecommendScreen(
         return
     }
 
-    NativeScene("漫画推荐", state, onBack, { state.run { load() } }, subtitle = "// AI RECOMMENDATION ENGINE") {
+    val pages = com.hemanager.mobile.ui.host.rememberPages(result?.optJSONArray("recommendations").objects(), result)
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    NativeScene("漫画推荐", state, onBack, { state.run { load() } }, subtitle = "// AI RECOMMENDATION ENGINE",
+        listState = scroll, pagination = { pages.Controls(!state.busy) { scroll.requestScrollToItem(0) } }) {
         // AI Status Indicator Box
         item {
             val isAiConfigured = ai?.optBoolean("deepseek_configured") == true
@@ -218,7 +221,7 @@ internal fun NativeRecommendScreen(
                 }
             }
 
-            items(r.optJSONArray("recommendations").objects()) { recommendation ->
+            items(pages.items) { recommendation ->
                 recommendation.optJSONObject("media")?.let { m ->
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),

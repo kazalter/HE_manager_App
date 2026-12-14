@@ -322,6 +322,38 @@ class MediaPagingControllerTest {
         controller.close()
     }
 
+    @Test fun directJumpRetriesAndClampsAfterDeletion() = runBlocking {
+        var count = 10
+        var fail = true
+        val offsets = mutableListOf<Int>()
+        val controller = MediaPagingController(this, MediaPageLoader { _, size, offset ->
+            offsets += offset
+            if (offset == 9 && fail) throw IOException()
+            MediaPage((offset until minOf(offset + size, count)).map(::item), count, offset)
+        }, pageSize = 3)
+        controller.submitQuery(MediaQuery())
+        awaitIdle(controller)
+        controller.goToPage(3)
+        awaitIdle(controller)
+        assertEquals(0, controller.state.value.pageIndex)
+        assertEquals(3, controller.state.value.items.size)
+        fail = false
+        controller.retry()
+        awaitIdle(controller)
+        assertEquals(listOf(9), controller.state.value.items.map { it.id })
+        controller.refreshLoadedPages()
+        awaitIdle(controller)
+        assertEquals(3, controller.state.value.pageIndex)
+        count = 9
+        controller.refresh()
+        awaitIdle(controller)
+        assertEquals(2, controller.state.value.pageIndex)
+        controller.submitQuery(MediaQuery(search = "new"))
+        awaitIdle(controller)
+        assertEquals(0, controller.state.value.pageIndex)
+        assertEquals(listOf(0, 9, 9, 9, 9, 6, 0), offsets)
+    }
+
     private suspend fun awaitIdle(controller: MediaPagingController) {
         repeat(200) {
             val state = controller.state.value
