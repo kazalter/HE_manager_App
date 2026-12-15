@@ -46,13 +46,20 @@ internal class PhotoPlaylist(
         private const val TOTAL = "photo_total"
         private const val OFFSET = "photo_offset"
 
-        fun attach(intent: Intent, state: MediaPagingState) {
-            // A mixed library's total includes non-images and cannot index a photo playlist.
-            if (state.query.mediaType != "image") return
-            val total = state.totalCount ?: return
+        // A wall can hold thousands of photos. Send only the tapped batch across Binder,
+        // with its absolute offset so the reader can fetch neighbors in either direction.
+        fun attach(intent: Intent, state: MediaPagingState, id: Int): Boolean {
+            if (state.query.mediaType != "image") return false
+            val total = state.totalCount ?: return false
+            val index = state.items.indexOfFirst { it.id == id }
+            if (index < 0) return false
+            val start = index - index % DEFAULT_MEDIA_PAGE_SIZE
+            val size = minOf(DEFAULT_MEDIA_PAGE_SIZE, state.items.size - start)
+            intent.putExtra("playlist_ids", IntArray(size) { state.items[start + it].id })
             intent.putExtra(QUERY, state.query)
             intent.putExtra(TOTAL, total)
-            intent.putExtra(OFFSET, state.pageIndex * DEFAULT_MEDIA_PAGE_SIZE)
+            intent.putExtra(OFFSET, state.pageIndex * DEFAULT_MEDIA_PAGE_SIZE + start)
+            return true
         }
 
         @JvmStatic

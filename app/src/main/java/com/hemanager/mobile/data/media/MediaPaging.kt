@@ -101,7 +101,8 @@ class MediaPagingController(
         val normalized = query.normalized()
         if (querySubmitted && normalized == activeQuery) return
 
-        requestedPage = if (querySubmitted) 0 else initialPage.coerceIn(0, Int.MAX_VALUE / pageSize)
+        requestedPage = if (querySubmitted || normalized.mediaType == "image") 0
+            else initialPage.coerceIn(0, Int.MAX_VALUE / pageSize)
         querySubmitted = true
         activeQuery = normalized
         generation += 1
@@ -116,7 +117,10 @@ class MediaPagingController(
         loadPage(activeQuery, offset = requestedPage * pageSize, append = false, generationAtStart = generation)
     }
 
-    fun refresh() = goToPage(mutableState.value.pageIndex)
+    fun refresh() {
+        if (activeQuery.mediaType == "image" && loadedPageCount > 1) refreshLoadedPages()
+        else goToPage(mutableState.value.pageIndex)
+    }
 
     fun goToPage(index: Int) {
         if (!querySubmitted || index !in 0..Int.MAX_VALUE / pageSize) return
@@ -135,7 +139,7 @@ class MediaPagingController(
     /** Refresh the already browsed pages without publishing a truncated first page. */
     fun refreshLoadedPages() {
         if (!querySubmitted) return
-        if (mutableState.value.pageIndex != 0) return refresh()
+        if (mutableState.value.pageIndex != 0) return goToPage(mutableState.value.pageIndex)
         val targetPages = loadedPageCount.coerceAtLeast(1)
         val query = activeQuery
         generation += 1

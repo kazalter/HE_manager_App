@@ -388,6 +388,23 @@ class CoverColumnsTest {
         assertColumnLabel(3)
     }
 
+    @Test fun imageWallScrollsPastFirstBatchWithoutPageControls() = runBlocking<Unit> {
+        for (id in 3..55) changeType(id, "image")
+        launchLibrary()
+        selectImageFilter()
+        assertTrue(device.wait(Until.hasObject(By.desc(originalTitles.getValue(3))), 8000))
+        assertTrue(!device.hasObject(By.desc("下一页")))
+        val last = By.desc(originalTitles.getValue(55))
+        val x = device.displayWidth / 2
+        val height = device.displayHeight
+        for (attempt in 1..16) {
+            if (device.wait(Until.hasObject(last), 400)) break
+            device.swipe(x, height * 4 / 5, x, height / 3, 24)
+        }
+        assertTrue("Photo 53 should be reachable by scrolling", device.wait(Until.hasObject(last), 4000))
+        assertTrue(!device.hasObject(By.desc("下一页")))
+    }
+
     @Test fun wallScrollDoesNotOpenDrawerAndLongPressShowsDetails() = runBlocking<Unit> {
         for (id in 3..22) changeType(id, "image")
         launchLibrary()

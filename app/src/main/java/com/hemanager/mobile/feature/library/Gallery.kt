@@ -562,6 +562,13 @@ internal class NativeImageGalleryAdapterV2(
         val previousItems = items
         if (previousItems == nextItems) return
         cancelWarmup()
+        // Infinite scrolling keeps the old tiles. Avoid diffing their metadata on every append.
+        if (previousItems.isNotEmpty() && nextItems.size > previousItems.size &&
+            previousItems == nextItems.subList(0, previousItems.size)) {
+            items = nextItems
+            notifyItemRangeInserted(fixedHeaderCount + previousItems.size, nextItems.size - previousItems.size)
+            return
+        }
         val previousEmpty = hasEmptyRow()
         val nextEmpty = !loading && error == null && nextItems.isEmpty()
         // Include empty/header rows in the diff so transitions into or out of an

@@ -81,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -232,6 +233,7 @@ private fun LibraryContent(
     }
     val listState = rememberLazyListState()
     var imageGalleryRecyclerView by remember { mutableStateOf<GalleryZoomView?>(null) }
+    var imageGalleryLastVisible by remember(imageGalleryRecyclerView) { mutableIntStateOf(RecyclerView.NO_POSITION) }
     var imageGallerySavedPosition by rememberSaveable { mutableIntStateOf(0) }
     var imageGallerySavedOffset by rememberSaveable { mutableIntStateOf(0) }
     var imageGalleryRestorePending by remember { mutableStateOf(true) }
@@ -251,30 +253,18 @@ private fun LibraryContent(
         val listener = object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 val layout = recyclerView.layoutManager as? GridLayoutManager ?: return
-                val first = layout.findFirstVisibleItemPosition().coerceAtLeast(0)
+                imageGalleryLastVisible = layout.findLastVisibleItemPosition()
+                val first = layout.findFirstVisibleItemPosition()
+                if (imageGalleryRestorePending || first == RecyclerView.NO_POSITION) return
                 imageGallerySavedPosition = first
                 imageGallerySavedOffset = layout.findViewByPosition(first)?.top ?: 0
             }
         }
         recyclerView.addOnScrollListener(listener)
+        listener.onScrolled(recyclerView, 0, 0)
         onDispose { recyclerView.removeOnScrollListener(listener) }
     }
 
-    LaunchedEffect(imageGalleryRecyclerView, allItems.size, imageGalleryRestorePending) {
-        val recyclerView = imageGalleryRecyclerView ?: return@LaunchedEffect
-        if (!imageGalleryRestorePending) return@LaunchedEffect
-        if (imageGallerySavedPosition == 0) {
-            imageGalleryRestorePending = false
-            return@LaunchedEffect
-        }
-        if (allItems.size > imageGallerySavedPosition) {
-            (recyclerView.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(
-                imageGallerySavedPosition,
-                imageGallerySavedOffset,
-            )
-            imageGalleryRestorePending = false
-        }
-    }
     var imageGalleryStableColumns by remember {
         mutableIntStateOf(galleryPrefs.galleryColumns.coerceIn(imageGalleryMinColumns, imageGalleryMaxColumns))
     }
@@ -388,6 +378,31 @@ private fun LibraryContent(
     )
     LaunchedEffect(pagingController, query) {
         pagingController.submitQuery(query, initialPage = savedPage)
+    }
+    // Recheck after each batch and zoom, even if the first batch didn't fill the viewport.
+    LaunchedEffect(imageGalleryRecyclerView, query, pagingState, visibleItems.size,
+        imageGalleryStableColumns, imageGalleryPinching) {
+        val gallery = imageGalleryRecyclerView ?: return@LaunchedEffect
+        if (query.mediaType != "image" || pagingState.query != query || imageGalleryPinching ||
+            pagingState.refreshing || pagingState.appending || pagingState.error != null) return@LaunchedEffect
+
+        if (imageGalleryRestorePending) {
+            if (imageGallerySavedPosition >= visibleItems.size && !pagingState.endReached) {
+                pagingController.append()
+                return@LaunchedEffect
+            }
+            if (visibleItems.isNotEmpty() && (imageGallerySavedPosition > 0 || imageGallerySavedOffset != 0)) {
+                (gallery.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(
+                    imageGallerySavedPosition.coerceAtMost(visibleItems.lastIndex), imageGallerySavedOffset)
+            }
+            imageGalleryRestorePending = false
+        }
+        if (pagingState.endReached) return@LaunchedEffect
+        snapshotFlow { imageGalleryLastVisible }.first { last ->
+            visibleItems.isEmpty() || last in 0..visibleItems.lastIndex &&
+                visibleItems.lastIndex - last <= imageGalleryStableColumns * 3
+        }
+        pagingController.append()
     }
     LaunchedEffect(pagingState.pageIndex, pagingState.totalCount, pagingState.refreshing) {
         if (pagingState.refreshing || pagingState.error != null) return@LaunchedEffect
@@ -736,7 +751,7 @@ private fun LibraryContent(
                 }
                 }
 
-                if (!imageGalleryPinching) {
+                if (mediaType != "image") {
                     val size = pagingController.pageSize
                     val total = pagingState.totalCount ?: (pagingState.pageIndex * size + allItems.size +
                         if (!pagingState.endReached && allItems.isNotEmpty()) 1 else 0)

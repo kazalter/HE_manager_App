@@ -55,6 +55,15 @@ class PhotoPlaylistIntegrationTest {
             assertEquals(51, playlist.idAt(48))
             assertEquals(55, playlist.idAt(52))
             assertEquals(50, playlist.idAt(47))
+
+            val second = ServerMediaPageLoader(server, token).load(query, 48, 48)
+            val wall = state.copy(items = first.items + second.items)
+            openItem(capture, wall.items[48], server, token, playlist = wall.items, libraryPage = wall)
+            assertEquals(5, launch.getIntArrayExtra("playlist_ids")?.size)
+            val later = PhotoPlaylist.fromIntent(launch, 51, server, token)
+            assertEquals(48, later.startIndex(51))
+            assertEquals(51, later.cachedId(48))
+            assertEquals(50, later.idAt(47))
         } finally {
             previous.forEach { (id, type) -> api.send("/media/$id", obj("media_type" to type), "PATCH") }
         }

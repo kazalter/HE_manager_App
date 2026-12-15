@@ -141,12 +141,11 @@ internal fun openItem(
         putExtra("duration", item.duration)
         putExtra("page_count", item.pageCount)
         if (restart) putExtra("restart", true)
-        if ((isVideo || item.mediaType == "image") && playlist.isNotEmpty()) {
+        val pagedPhoto = item.mediaType == "image" && libraryPage != null &&
+            PhotoPlaylist.attach(this, libraryPage, item.id)
+        if (!pagedPhoto && (isVideo || item.mediaType == "image") && playlist.isNotEmpty()) {
             val ids = playlist.filter { it.mediaType == item.mediaType }.map { it.id }.toIntArray()
             if (ids.isNotEmpty()) putExtra("playlist_ids", ids)
-            if (item.mediaType == "image" && libraryPage != null) {
-                PhotoPlaylist.attach(this, libraryPage)
-            }
         }
     })
 }

@@ -12,6 +12,34 @@ import org.junit.Test
 import java.io.IOException
 
 class MediaPagingControllerTest {
+    @Test fun imageWallStartsAtTopAndKeepsAppendedPhotosOnRefresh() = runBlocking {
+        val offsets = mutableListOf<Int>()
+        val controller = MediaPagingController(this, MediaPageLoader { _, size, offset ->
+            offsets += offset
+            MediaPage((offset until minOf(offset + size, 103)).map(::item), 103, offset)
+        })
+        val images = MediaQuery(mediaType = "image", favorites = true)
+        controller.submitQuery(images, initialPage = 2)
+        awaitIdle(controller)
+        controller.append()
+        controller.append()
+        awaitIdle(controller)
+        assertEquals(96, controller.state.value.items.size)
+        controller.refresh()
+        awaitIdle(controller)
+        assertEquals((0..95).toList(), controller.state.value.items.map { it.id })
+        controller.append()
+        awaitIdle(controller)
+        assertTrue(controller.state.value.endReached)
+        controller.append()
+        assertEquals(listOf(0, 48, 0, 48, 96), offsets)
+        assertEquals(103, controller.state.value.items.size)
+        controller.submitQuery(images.copy(search = "new"))
+        awaitIdle(controller)
+        assertEquals(48, controller.state.value.items.size)
+        controller.close()
+    }
+
     @Test
     fun resumeRefreshPreservesTwoPagesAndPublishesThemTogether() = runBlocking {
         var restoring = false
