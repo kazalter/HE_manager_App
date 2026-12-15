@@ -350,6 +350,39 @@ class MediaPagingControllerTest {
         controller.close()
     }
 
+    @Test fun randomRoamingUsesTheSameSeedAcrossBothMediaEndpoints() {
+        val query = MediaQuery(sort = "random", seed = 786123)
+        assertEquals("/mobile/media?limit=48&offset=48&sort=random&seed=786123",
+            ServerMediaPageLoader.buildMediaPath(query, 48, 48))
+        assertEquals("/media?limit=48&offset=0&favorite=true&is_missing=false&sort=random&seed=786123",
+            ServerMediaPageLoader.buildMediaPath(query.copy(favorites = true), 48, 0))
+        assertEquals("/mobile/media?limit=48&offset=0&sort=date",
+            ServerMediaPageLoader.buildMediaPath(query.copy(sort = "date"), 48, 0))
+    }
+
+    @Test fun roamingPersistsOnResumeAndReshufflingStartsAtPageOne() = runBlocking {
+        val calls = mutableListOf<Pair<Int?, Int>>()
+        val controller = MediaPagingController(this, MediaPageLoader { query, size, offset ->
+            calls += query.seed to offset
+            MediaPage((offset until offset + size).map(::item), 120, offset)
+        })
+        val query = MediaQuery(sort = "random", seed = 100001)
+        controller.submitQuery(query)
+        awaitIdle(controller)
+        controller.goToPage(1)
+        awaitIdle(controller)
+        controller.refreshLoadedPages()
+        awaitIdle(controller)
+        controller.submitQuery(query)
+        val next = nextRoamSeed(100001)
+        assertTrue(next in 100000..999999 && next != 100001)
+        controller.submitQuery(query.copy(seed = next))
+        awaitIdle(controller)
+        assertEquals(listOf(100001 to 0, 100001 to 48, 100001 to 48, next to 0), calls)
+        assertEquals(0, controller.state.value.pageIndex)
+        controller.close()
+    }
+
     @Test fun directJumpRetriesAndClampsAfterDeletion() = runBlocking {
         var count = 10
         var fail = true

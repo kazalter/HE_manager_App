@@ -92,6 +92,7 @@ import com.hemanager.mobile.data.HePrefs
 import com.hemanager.mobile.data.image.coverDecodeBucketPx
 import com.hemanager.mobile.data.image.coverImageRequest
 import com.hemanager.mobile.data.media.MediaPagingController
+import com.hemanager.mobile.data.media.nextRoamSeed
 import com.hemanager.mobile.data.media.MediaQuery
 import com.hemanager.mobile.ui.components.LocalCoverImageLoader
 import kotlinx.coroutines.launch
@@ -187,6 +188,7 @@ private fun LibraryContent(
     var statusFilter by rememberSaveable { mutableStateOf("") }
     var sourceFilter by rememberSaveable { mutableStateOf("all") }
     var sortFilter by rememberSaveable { mutableStateOf("added") }
+    var roamSeed by rememberSaveable { mutableIntStateOf(0) }
     var search by rememberSaveable { mutableStateOf("") }
     var debouncedSearch by rememberSaveable { mutableStateOf(search.trim()) }
     val pagingState by pagingController.state.collectAsState()
@@ -368,14 +370,28 @@ private fun LibraryContent(
         debouncedSearch = search.trim()
     }
 
+    fun selectSort(value: String) {
+        sortFilter = value
+        if (value == "random") {
+            roamSeed = nextRoamSeed(roamSeed)
+            swipeController.close()
+            imageGallerySavedPosition = 0
+            imageGallerySavedOffset = 0
+            imageGalleryRestorePending = false
+            imageGalleryRecyclerView?.scrollToPosition(0)
+            listState.requestScrollToItem(0)
+        }
+    }
+
     val query = MediaQuery(
         mediaType = mediaType,
         search = debouncedSearch,
         sort = when (sortFilter) {
             "name" -> "title"
-            "rating", "opened" -> sortFilter
+            "rating", "opened", "random" -> sortFilter
             else -> "date"
         },
+        seed = roamSeed.takeIf { sortFilter == "random" },
         favorites = favorites || statusFilter == "favorite",
         status = statusFilter.takeUnless { it == "favorite" }.orEmpty(),
         source = sourceFilter.takeUnless { it == "all" }.orEmpty(),
@@ -544,6 +560,7 @@ private fun LibraryContent(
                 ShelfHeader(favorites, search, { search = it }, mediaType, mediaFilters, { mediaType = it },
                     viewMode, { viewMode = it }, filterActive = sourceFilter != "all" || statusFilter.isNotBlank() || sortFilter != "added",
                     onFilter = { filterSheetOpen = true }, onRefresh = { load() }, onMenu = ::openDrawer,
+                    onReshuffle = if (sortFilter == "random") ({ selectSort("random") }) else null,
                     columns = if (mediaType == "image") imageGalleryStableColumns else columns,
                     columnOptions = if (mediaType == "image") imageGalleryMinColumns..imageGalleryMaxColumns else 1..maxLibraryColumns,
                     galleryMode = mediaType == "image",
@@ -807,7 +824,7 @@ private fun LibraryContent(
                         sourceFilter = sourceFilter,
                         onSourceSelected = { sourceFilter = it },
                         sortFilter = sortFilter,
-                        onSortSelected = { sortFilter = it },
+                        onSortSelected = ::selectSort,
                         onReset = {
                             mediaType = ""
                             statusFilter = ""

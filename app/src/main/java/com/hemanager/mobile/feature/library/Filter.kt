@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material3.*
@@ -268,6 +269,7 @@ private val FILTER_SORT_OPTS = listOf(
     FilterChipOpt("opened", "最近打开", Icons.Default.History),
     FilterChipOpt("rating", "评分", Icons.Default.Star),
     FilterChipOpt("name", "名称", Icons.AutoMirrored.Filled.List),
+    FilterChipOpt("random", "随机漫游", Icons.Default.Shuffle),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -310,7 +312,11 @@ private fun FilterChoices(title: String, options: List<FilterChipOpt>, value: St
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { opt ->
-                FilterChip(selected = opt.value == value, onClick = { select(opt.value) }, label = { Text(opt.label) })
+                FilterChip(selected = opt.value == value, onClick = { select(opt.value) },
+                    leadingIcon = if (opt.value == "random" && opt.icon != null) {
+                        { Icon(opt.icon, null, Modifier.size(17.dp)) }
+                    } else null,
+                    label = { Text(opt.label) })
             }
         }
     }

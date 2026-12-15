@@ -216,6 +216,7 @@ internal fun NativeMediaScreen(
     var applied by rememberSaveable { mutableStateOf("") }
     var type by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("date") }
+    var roamSeed by rememberSaveable { mutableIntStateOf(0) }
     var tag by rememberSaveable { mutableStateOf("") }
     var tagDraft by rememberSaveable { mutableStateOf("") }
     var source by rememberSaveable { mutableStateOf("") }
@@ -235,6 +236,7 @@ internal fun NativeMediaScreen(
                 "search" to applied,
                 "media_type" to type,
                 "sort" to sort,
+                "seed" to roamSeed.takeIf { sort == "random" },
                 "tag" to tag,
                 "source_site" to source,
                 "view_status" to viewStatus,
@@ -246,7 +248,7 @@ internal fun NativeMediaScreen(
         total = r.total ?: records.size
     }
 
-    LaunchedEffect(page, applied, type, sort, tag, source, filter, viewStatus) { state.run { load() } }
+    LaunchedEffect(page, applied, type, sort, roamSeed, tag, source, filter, viewStatus) { state.run { load() } }
 
     if (detail != 0) {
         NativeMediaDetail(server, token, detail, { detail = 0; state.run { load() } }, onLogout)
@@ -316,9 +318,20 @@ internal fun NativeMediaScreen(
                     NativeChoice(
                         "排序",
                         sort,
-                        listOf("date" to "最新", "title" to "标题", "rating" to "评分", "opened" to "最近打开"),
+                        listOf("date" to "最新", "title" to "标题", "rating" to "评分", "opened" to "最近打开",
+                            "random" to "随机漫游"),
                         !state.busy
-                    ) { sort = it; page = 0 }
+                    ) {
+                        sort = it
+                        if (it == "random") roamSeed = com.hemanager.mobile.data.media.nextRoamSeed(roamSeed)
+                        page = 0
+                    }
+                    if (sort == "random") {
+                        TextButton(onClick = {
+                            roamSeed = com.hemanager.mobile.data.media.nextRoamSeed(roamSeed)
+                            page = 0
+                        }, enabled = !state.busy) { Text("换一批") }
+                    }
 
                     NativeField("标签名称（点击应用筛选生效）", tagDraft, { tagDraft = it }, enabled = !state.busy)
 

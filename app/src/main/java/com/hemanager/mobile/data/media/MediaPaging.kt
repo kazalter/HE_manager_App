@@ -32,6 +32,15 @@ import java.nio.charset.StandardCharsets
 
 const val DEFAULT_MEDIA_PAGE_SIZE = 48
 
+// Match the Web client's six-digit seed. Only explicit reshuffles start a new order.
+internal fun nextRoamSeed(previous: Int): Int {
+    var seed: Int
+    do {
+        seed = kotlin.random.Random.nextInt(100_000, 1_000_000)
+    } while (seed == previous)
+    return seed
+}
+
 data class MediaQuery(
     val mediaType: String = "",
     val search: String = "",
@@ -39,11 +48,13 @@ data class MediaQuery(
     val favorites: Boolean = false,
     val status: String = "",
     val source: String = "",
+    val seed: Int? = null,
 ) : java.io.Serializable {
     fun normalized(): MediaQuery = copy(
         mediaType = mediaType.trim(),
         search = search.trim(),
         sort = sort.trim().ifBlank { "date" },
+        seed = seed.takeIf { sort.trim() == "random" },
     )
 }
 
@@ -378,6 +389,7 @@ class ServerMediaPageLoader(
                 if (query.source.isNotBlank()) add("source_site=${encode(query.source)}")
                 if (query.favorites || query.status.isNotBlank() || query.source.isNotBlank()) add("is_missing=false")
                 add("sort=${encode(query.sort.ifBlank { "date" })}")
+                if (query.sort == "random") query.seed?.let { add("seed=$it") }
             }
             val endpoint = if (query.favorites || query.status.isNotBlank() || query.source.isNotBlank()) "/media" else "/mobile/media"
             return "$endpoint?${parameters.joinToString("&")}"

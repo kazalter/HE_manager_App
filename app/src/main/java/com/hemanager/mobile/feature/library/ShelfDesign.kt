@@ -39,7 +39,7 @@ internal fun ShelfHeader(
     favorites: Boolean, search: String, onSearch: (String) -> Unit, selected: String,
     kinds: List<FilterOption>, onKind: (String) -> Unit, mode: LibraryViewMode,
     onMode: (LibraryViewMode) -> Unit, filterActive: Boolean, onFilter: () -> Unit,
-    onRefresh: () -> Unit, onMenu: () -> Unit,
+    onRefresh: () -> Unit, onMenu: () -> Unit, onReshuffle: (() -> Unit)?,
     columns: Int, columnOptions: IntRange, galleryMode: Boolean,
     onColumnsSelected: (Int) -> Unit, columnsEnabled: Boolean = true,
 ) {
@@ -53,7 +53,13 @@ internal fun ShelfHeader(
                 Text(if (favorites) "收藏" else "媒体库", Modifier.weight(1f),
                     style = if (short) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold)
-                IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "刷新") }
+                if (onReshuffle != null) {
+                    TextButton(onClick = { focus.clearFocus(); onReshuffle() }) {
+                        Icon(Icons.Outlined.Shuffle, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("换一批")
+                    }
+                } else IconButton(onClick = onRefresh) { Icon(Icons.Outlined.Refresh, "刷新") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)
