@@ -3,9 +3,27 @@ package com.hemanager.mobile;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
 import java.io.File;
 
 public final class PhotoActivity extends MangaActivity {
+    // Only fade the viewer. The default activity transition also moves the wall beneath it.
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.photo_fade_in, 0);
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, R.anim.photo_fade_out);
+        } else {
+            overridePendingTransition(R.anim.photo_fade_in, 0);
+        }
+    }
+
+    @Override public void finish() {
+        super.finish();
+        if (Build.VERSION.SDK_INT < 34) overridePendingTransition(0, R.anim.photo_fade_out);
+    }
+
     /** A soft field of colors behind the uncropped photo. Only decode a thumbnail on
      * the pager's IO thread. The full-resolution image stays in the tiled viewer. */
     static Bitmap backdrop(File file) {

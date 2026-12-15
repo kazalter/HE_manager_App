@@ -388,6 +388,51 @@ class CoverColumnsTest {
         assertColumnLabel(3)
     }
 
+    @Test fun photoReturnKeepsWallAndTileBoundsStable() = runBlocking<Unit> {
+        changeType(3, "image")
+        changeType(4, "image")
+        launchLibrary()
+        selectImageFilter()
+        val photo = device.wait(Until.findObject(By.desc(originalTitles.getValue(3))), 8000)
+            ?: failUi("Photo not visible")
+        val root = checkNotNull(activity).window.decorView
+        val frames = linkedSetOf<Pair<Rect, Rect>>()
+        fun bounds(view: View): Rect {
+            val location = IntArray(2)
+            view.getLocationInWindow(location)
+            return Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
+        }
+        fun findWall(view: View): GalleryZoomView? {
+            if (view is GalleryZoomView) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) {
+                findWall(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        val listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            findWall(root)?.let { wall ->
+                wall.getChildAt(0)?.let { frames.add(bounds(wall) to bounds(it)) }
+            }
+            true
+        }
+        SystemClock.sleep(400)
+        instrumentation.runOnMainSync {
+            listener.onPreDraw()
+            root.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+        try {
+            photo.click()
+            assertTrue(device.wait(Until.gone(By.desc(originalTitles.getValue(3))), 5000))
+            SystemClock.sleep(700)
+            device.pressBack()
+            assertTrue(device.wait(Until.hasObject(By.desc(originalTitles.getValue(3))), 5000))
+            SystemClock.sleep(800)
+        } finally {
+            instrumentation.runOnMainSync { root.viewTreeObserver.removeOnPreDrawListener(listener) }
+        }
+        assertEquals("Wall and first tile moved across frames: $frames", 1, frames.size)
+    }
+
     @Test fun imageWallScrollsPastFirstBatchWithoutPageControls() = runBlocking<Unit> {
         for (id in 3..55) changeType(id, "image")
         launchLibrary()

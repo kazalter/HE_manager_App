@@ -36,6 +36,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -162,6 +165,7 @@ internal fun LibraryScreenV2(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun LibraryContent(
     serverUrl: String, token: String, onOpenCreators: () -> Unit, onOpenSettings: () -> Unit,
     onLogout: () -> Unit, contentWidth: androidx.compose.ui.unit.Dp, favorites: Boolean,
@@ -533,6 +537,9 @@ private fun LibraryContent(
         }
     ) {
         androidx.compose.material3.Scaffold(containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            // The full-screen viewer temporarily hides the bars. Keep the wall's viewport fixed.
+            modifier = if (mediaType == "image") Modifier.windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
+                else Modifier,
             topBar = {
                 ShelfHeader(favorites, search, { search = it }, mediaType, mediaFilters, { mediaType = it },
                     viewMode, { viewMode = it }, filterActive = sourceFilter != "all" || statusFilter.isNotBlank() || sortFilter != "added",
@@ -612,7 +619,8 @@ private fun LibraryContent(
                                     )
                                 }
                             }
-                            if (loading) {
+                            // A resume refresh must not insert a row above already visible tiles.
+                            if (loading && visibleItems.isEmpty()) {
                                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                                     LoadingLineV2()
                                 }
