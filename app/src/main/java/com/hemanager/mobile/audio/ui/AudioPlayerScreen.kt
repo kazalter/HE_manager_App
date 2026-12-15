@@ -282,37 +282,45 @@ fun AudioPlayerScreen(viewModel: AudioPlayerViewModel, onBack: () -> Unit) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
-            LazyColumn(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-                itemsIndexed(state.tracks) { i, track ->
-                    val current = i == state.currentIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.selectTrack(i); tracksSheet = false }
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${i + 1}",
-                            modifier = Modifier.width(32.dp),
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                        )
-                        Text(
-                            track.title,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                        )
-                        if (track.hasLyrics) {
-                            Icon(
-                                Icons.Filled.Lyrics,
-                                "有歌词",
-                                modifier = Modifier.size(16.dp).padding(start = 8.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            val tracks = com.hemanager.mobile.ui.host.rememberPages(state.tracks, initial = state.currentIndex / 24)
+            val scroll = rememberLazyListState()
+            com.hemanager.mobile.ui.host.PagedViewport(Modifier.fillMaxWidth().navigationBarsPadding(), pagination = {
+                tracks.Controls { scroll.requestScrollToItem(0) }
+            }) {
+                LazyColumn(state = scroll, modifier = Modifier.fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (tracks.total > 24) 56.dp else 0.dp)) {
+                    itemsIndexed(tracks.items) { local, track ->
+                        val i = tracks.offset + local
+                        val current = i == state.currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.selectTrack(i); tracksSheet = false }
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${i + 1}",
+                                modifier = Modifier.width(32.dp),
+                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
                             )
+                            Text(
+                                track.title,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                            )
+                            if (track.hasLyrics) {
+                                Icon(
+                                    Icons.Filled.Lyrics,
+                                    "有歌词",
+                                    modifier = Modifier.size(16.dp).padding(start = 8.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
