@@ -23,6 +23,8 @@ import android.widget.TextView;
 import com.davemorrissey.labs.subscaleview.ImageSource;
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView;
 
+import com.hemanager.mobile.data.media.PhotoPlaylist;
+
 import org.json.JSONObject;
 
 import java.io.File;
@@ -61,7 +63,7 @@ public class MangaActivity extends ComponentActivity {
     private String token;
     private int id;
     private String mediaType;
-    private int[] playlistIds;
+    private PhotoPlaylist photoPlaylist;
     private int page = 0;
     private int totalPages = 1;
     private int loadGeneration = 0;
@@ -166,7 +168,6 @@ public class MangaActivity extends ComponentActivity {
         if ("manga".equals(mediaType) && id > 0) {
             viewing = new ViewingTracker(new ApiClient(serverUrl, token), id, true);
         }
-        playlistIds = getIntent().getIntArrayExtra("playlist_ids");
         setTitle(getIntent().getStringExtra("title"));
         readingMode = getSharedPreferences("he_manager", MODE_PRIVATE).getInt(readingModePreference(), MODE_PAGE);
         page = Math.max(0, getIntent().getIntExtra("progress", 0));
@@ -276,17 +277,9 @@ public class MangaActivity extends ComponentActivity {
 
     private void loadPageCount(Bundle state) {
         if (!"manga".equals(mediaType)) {
-            totalPages = 1;
-            page = 0;
-            if (playlistIds != null && playlistIds.length > 0) {
-                totalPages = playlistIds.length;
-                for (int i = 0; i < playlistIds.length; i++) {
-                    if (playlistIds[i] == id) {
-                        page = i;
-                        break;
-                    }
-                }
-            }
+            photoPlaylist = PhotoPlaylist.fromIntent(getIntent(), id, serverUrl, token);
+            totalPages = photoPlaylist.getTotal();
+            page = photoPlaylist.startIndex(id);
             if (state != null && state.containsKey(READER_PAGE)) {
                 page = Math.max(0, Math.min(totalPages - 1, state.getInt(READER_PAGE)));
             }
@@ -336,31 +329,21 @@ public class MangaActivity extends ComponentActivity {
         });
     }
 
-    private String pageUrl(int pageIndex) {
+    private File cachedImageFile(int pageIndex) throws Exception {
         String path;
+        String key;
         if ("manga".equals(mediaType)) {
             path = "/mobile/manga/" + id + "/page/" + pageIndex;
+            key = "media_" + id + "_page_" + pageIndex + ".img";
         } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
-                    ? playlistIds[pageIndex] : id;
+            int targetId = photoPlaylist.idAt(pageIndex);
             path = "/mobile/stream/" + targetId;
+            key = "media_" + targetId + "_image.img";
         }
         String url = serverUrl + path + "?" + ApiClient.tokenQuery(token);
-        return url;
-    }
-
-    private File cachedImageFile(String url, int pageIndex) throws Exception {
         File dir = new File(getCacheDir(), "viewer-images");
         if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) {
             throw new RuntimeException("Cannot create image cache");
-        }
-        String key;
-        if ("manga".equals(mediaType)) {
-            key = "media_" + id + "_page_" + pageIndex + ".img";
-        } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
-                    ? playlistIds[pageIndex] : id;
-            key = "media_" + targetId + "_image.img";
         }
         File file = new File(dir, key);
         if (file.exists() && file.length() > 0) return file;
@@ -673,8 +656,8 @@ public class MangaActivity extends ComponentActivity {
         if ("manga".equals(mediaType)) {
             return "page_height_" + readerViewportWidth() + "_" + id + "_" + pageIndex;
         } else {
-            int targetId = (playlistIds != null && playlistIds.length > 0 && pageIndex >= 0 && pageIndex < playlistIds.length)
-                    ? playlistIds[pageIndex] : id;
+            Integer targetId = photoPlaylist.cachedId(pageIndex);
+            if (targetId == null) return null;
             return "page_height_image_" + readerViewportWidth() + "_" + targetId;
         }
     }
@@ -696,11 +679,10 @@ public class MangaActivity extends ComponentActivity {
             if (prefetchInFlight.size() >= PREFETCH_MAX_IN_FLIGHT) return;
             prefetchInFlight.add(pageIndex);
         }
-        final String url = pageUrl(pageIndex);
         // Prefetch the compressed file only. Decode when bound at the current zoom.
         ioExecutor.execute(() -> {
             try {
-                cachedImageFile(url, pageIndex);
+                cachedImageFile(pageIndex);
             } catch (Exception ignored) {
             } finally {
                 synchronized (prefetchInFlight) { prefetchInFlight.remove(pageIndex); }
@@ -799,7 +781,8 @@ public class MangaActivity extends ComponentActivity {
 
             final int viewportWidth = readerViewportWidth();
             final int decodeWidth = targetScrollDecodeWidth(viewportWidth, zoomLayout == null ? 1f : zoomLayout.getCurrentScale());
-            int cachedHeight = pageSizePrefs().getInt(pageHeightKey(position), 0);
+            String heightKey = pageHeightKey(position);
+            int cachedHeight = heightKey == null ? 0 : pageSizePrefs().getInt(heightKey, 0);
             int height = cachedHeight > 0 ? cachedHeight : viewportWidth;
             ViewGroup.LayoutParams lp = holder.itemView.getLayoutParams();
             lp.height = height;
@@ -826,12 +809,11 @@ public class MangaActivity extends ComponentActivity {
                 holder.statusText.setText((position + 1) + " / " + totalPages);
             }
 
-            final String url = pageUrl(position);
             final boolean hadCachedBitmap = showingCachedBitmap;
             ioExecutor.execute(() -> {
                 Bitmap bm = null;
                 try {
-                    File file = cachedImageFile(url, position);
+                    File file = cachedImageFile(position);
                     if (Thread.currentThread().isInterrupted()) return;
                     bm = decodeBitmapForPage(file, decodeWidth);
                     if (bm == null) file.delete();
@@ -877,7 +859,8 @@ public class MangaActivity extends ComponentActivity {
             if (lp.height != targetHeight) {
                 lp.height = targetHeight;
                 holder.itemView.setLayoutParams(lp);
-                pageSizePrefs().edit().putInt(pageHeightKey(position), targetHeight).apply();
+                String key = pageHeightKey(position);
+                if (key != null) pageSizePrefs().edit().putInt(key, targetHeight).apply();
             }
         }
 
@@ -957,14 +940,13 @@ public class MangaActivity extends ComponentActivity {
             holder.statusText.setVisibility(View.VISIBLE);
             holder.statusText.setText("\u52a0\u8f7d\u4e2d...");
 
-            final String url = pageUrl(position);
             // 关键修复：原来这里是 AsyncTask.execute()，走的是**全局串行**执行器。
             // 一页下载卡住，后面所有页面（以及进度上报）全部排队等待，表现为
             // "翻了好几页都停在加载中"。改用本 Activity 自己的线程池并行下载。
             ioExecutor.execute(() -> {
                 File file = null;
                 try {
-                    file = cachedImageFile(url, position);
+                    file = cachedImageFile(position);
                 } catch (Exception e) {
                 }
                 final File result = file;

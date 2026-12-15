@@ -480,7 +480,7 @@ private fun LibraryContent(
         if (swipeController.openKey != null) {
             swipeController.close()
         } else if (!item.missing && item.mediaType in listOf("image", "video")) {
-            openItem(context, item, serverUrl, token, playlist = visibleItems)
+            openItem(context, item, serverUrl, token, playlist = visibleItems, libraryPage = pagingState)
         } else onOpenDetail(item.id)
     }
 
@@ -619,7 +619,7 @@ private fun LibraryContent(
                                     columns = galleryColumns,
                                     tileDp = actualImageTileDp,
                                     interactionsEnabled = !imageGalleryPinching,
-                                    playlist = visibleItems,
+                                    onOpenMedia = ::openMedia,
                                     onSearchChange = { search = it },
                                     onMediaSelected = { mediaType = it },
                                     onStatusSelected = { statusFilter = it },

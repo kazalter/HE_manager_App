@@ -39,7 +39,7 @@ data class MediaQuery(
     val favorites: Boolean = false,
     val status: String = "",
     val source: String = "",
-) {
+) : java.io.Serializable {
     fun normalized(): MediaQuery = copy(
         mediaType = mediaType.trim(),
         search = search.trim(),

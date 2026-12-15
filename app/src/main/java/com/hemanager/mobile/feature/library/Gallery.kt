@@ -129,7 +129,7 @@ internal fun NativeImageGalleryRecyclerV2(
     columns: Int,
     tileDp: Float,
     interactionsEnabled: Boolean,
-    playlist: List<MediaItem>,
+    onOpenMedia: (MediaItem) -> Unit,
     onSearchChange: (String) -> Unit,
     onMediaSelected: (String) -> Unit,
     onStatusSelected: (String) -> Unit,
@@ -187,7 +187,7 @@ internal fun NativeImageGalleryRecyclerV2(
                     columns = columns,
                     tilePx = tilePx,
                     interactionsEnabled = interactionsEnabled,
-                    playlist = playlist,
+                    onOpenMedia = onOpenMedia,
                     onSearchChange = onSearchChange,
                     onMediaSelected = onMediaSelected,
                     onStatusSelected = onStatusSelected,
@@ -255,7 +255,7 @@ internal fun NativeImageGalleryRecyclerV2(
                 columns = columns,
                 tilePx = tilePx,
                 interactionsEnabled = interactionsEnabled,
-                playlist = playlist,
+                onOpenMedia = onOpenMedia,
                 onSearchChange = onSearchChange,
                 onMediaSelected = onMediaSelected,
                 onStatusSelected = onStatusSelected,
@@ -291,7 +291,7 @@ internal class NativeImageGalleryAdapterV2(
     private var columns: Int,
     private var tilePx: Int,
     private var interactionsEnabled: Boolean,
-    private var playlist: List<MediaItem>,
+    private var onOpenMedia: (MediaItem) -> Unit,
     private var onSearchChange: (String) -> Unit,
     private var onMediaSelected: (String) -> Unit,
     private var onStatusSelected: (String) -> Unit,
@@ -496,7 +496,7 @@ internal class NativeImageGalleryAdapterV2(
         columns: Int,
         tilePx: Int,
         interactionsEnabled: Boolean,
-        playlist: List<MediaItem>,
+        onOpenMedia: (MediaItem) -> Unit,
         onSearchChange: (String) -> Unit,
         onMediaSelected: (String) -> Unit,
         onStatusSelected: (String) -> Unit,
@@ -543,7 +543,7 @@ internal class NativeImageGalleryAdapterV2(
         this.columns = columns
         this.tilePx = tilePx
         this.interactionsEnabled = interactionsEnabled
-        this.playlist = playlist
+        this.onOpenMedia = onOpenMedia
         this.onSearchChange = onSearchChange
         this.onMediaSelected = onMediaSelected
         this.onStatusSelected = onStatusSelected
@@ -698,7 +698,7 @@ internal class NativeImageGalleryAdapterV2(
             if (position != RecyclerView.NO_POSITION && getItemViewType(position) == viewTypeTile) {
                 val current = items.getOrNull(position - tileStartPosition())
                 if (interactionsEnabled && current != null) {
-                    if (current.missing) openDetail(current.id) else openItem(context, current, serverUrl, token, false, playlist)
+                    onOpenMedia(current)
                 }
             }
         }

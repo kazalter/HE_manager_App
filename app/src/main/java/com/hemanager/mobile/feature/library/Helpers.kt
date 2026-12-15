@@ -11,6 +11,8 @@ package com.hemanager.mobile.feature.library
 import com.hemanager.mobile.ApiClient
 import com.hemanager.mobile.MangaActivity
 import com.hemanager.mobile.MediaItem
+import com.hemanager.mobile.data.media.MediaPagingState
+import com.hemanager.mobile.data.media.PhotoPlaylist
 import android.content.Intent
 import android.util.Log
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +119,7 @@ internal fun openItem(
     token: String,
     restart: Boolean = false,
     playlist: List<MediaItem> = emptyList(),
+    libraryPage: MediaPagingState? = null,
 ) {
     val isVideo = item.mediaType == "video"
     val isAudio = item.mediaType == "audio"
@@ -141,6 +144,9 @@ internal fun openItem(
         if ((isVideo || item.mediaType == "image") && playlist.isNotEmpty()) {
             val ids = playlist.filter { it.mediaType == item.mediaType }.map { it.id }.toIntArray()
             if (ids.isNotEmpty()) putExtra("playlist_ids", ids)
+            if (item.mediaType == "image" && libraryPage != null) {
+                PhotoPlaylist.attach(this, libraryPage)
+            }
         }
     })
 }
