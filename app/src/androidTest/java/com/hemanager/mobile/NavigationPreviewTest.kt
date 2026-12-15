@@ -66,10 +66,12 @@ class NavigationPreviewTest {
         val prefs = context.getSharedPreferences("he_manager", 0)
         prefs.edit().putString("server_url", url).putString("token", "qa-token").commit()
         val idle = Configurator.getInstance().waitForIdleTimeout
-        Configurator.getInstance().waitForIdleTimeout = 0
+        Configurator.getInstance().waitForIdleTimeout = 500
         fun find(selector: BySelector) = checkNotNull(device.wait(Until.findObject(selector), 7000)) { selector.toString() }
         try {
-            device.executeShellCommand("am start -n ${context.packageName}/com.hemanager.mobile.MainActivity -f 0x10008000")
+            device.executeShellCommand("am start -W -n ${context.packageName}/com.hemanager.mobile.MainActivity -f 0x10008000")
+            // HyperOS exposes accessibility nodes before the launch animation accepts taps.
+            device.waitForIdle(1500)
             val pill = find(By.text("1 / 2")).visibleBounds
             assertTrue("Compact page capsule", pill.width() < device.displayWidth / 3)
             assertTrue("Capsule near bottom", pill.centerY() > device.displayHeight * 0.65)
