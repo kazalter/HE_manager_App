@@ -43,6 +43,12 @@ class NavigationPreviewTest {
             find(By.text("2")).click()
             find(By.text("2 / 2"))
             find(By.textContains("QA media 49"))
+            val rail = device.findObject(By.desc("更多"))
+            if (context.resources.configuration.screenWidthDp >= 600) {
+                checkNotNull(rail)
+                assertTrue(rail.visibleCenter.y > device.displayHeight / 2)
+                assertTrue(rail.visibleCenter.x < device.displayWidth / 5)
+            }
             find(By.text("2 / 2")).click()
             find(By.clazz("android.widget.EditText")).text = "0"
             find(By.text("请输入 1 到 2 之间的页码"))
