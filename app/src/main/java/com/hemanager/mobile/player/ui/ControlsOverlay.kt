@@ -36,6 +36,7 @@ fun PlayerControlsOverlay(
     onTogglePlay: () -> Unit,
     onRewind: () -> Unit,
     onForward: () -> Unit,
+    onTrackPositioned: (androidx.compose.ui.geometry.Rect) -> Unit,
     onScrubStart: () -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
@@ -84,7 +85,7 @@ fun PlayerControlsOverlay(
         }
 
         AnimatedVisibility(
-            visible = state.controlsVisible &&
+            visible = (state.controlsVisible || state.scrubbing) &&
                 state.status !is PlayerStatus.Error &&
                 !state.locked &&
                 !state.inPictureInPicture,
@@ -111,7 +112,7 @@ fun PlayerControlsOverlay(
                         .padding(top = if (short) 6.dp else 16.dp),
                 )
 
-                CenterControls(
+                if (!state.scrubbing) CenterControls(
                     status = state.status,
                     isPlaying = state.isPlaying,
                     loading = loading,
@@ -137,6 +138,7 @@ fun PlayerControlsOverlay(
                     speed = state.playbackSpeed,
                     playbackMode = state.playbackMode,
                     onScrubCancel = onScrubCancel,
+                    onTrackPositioned = onTrackPositioned,
                     onScrubStart = onScrubStart,
                     onScrubMove = onScrubMove,
                     onScrubEnd = onScrubEnd,

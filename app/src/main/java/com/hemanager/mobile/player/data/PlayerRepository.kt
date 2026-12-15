@@ -20,6 +20,8 @@ class PlayerRepository(
     // ApiClient 是无状态的轻包装，建一次复用即可；之前写成 get() 每次调用都 new 一个。
     private val api: ApiClient = ApiClient(serverUrl, token)
 
+    internal val previews = TimelinePreview(serverUrl, token)
+
     fun viewing(id: Int) = com.hemanager.mobile.ViewingTracker(api, id, false)
 
     fun streamUrl(mediaId: Int): String =

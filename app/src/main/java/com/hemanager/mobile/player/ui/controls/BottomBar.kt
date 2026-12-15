@@ -42,6 +42,7 @@ fun BottomControlBar(
     canSkipNext: Boolean,
     speed: Float,
     playbackMode: PlaybackMode,
+    onTrackPositioned: (androidx.compose.ui.geometry.Rect) -> Unit,
     onScrubStart: () -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
@@ -74,6 +75,7 @@ fun BottomControlBar(
                 Timecode(formatTime(positionMs), HeColors.Yellow)
                 PlayerSeekBar(
                     progress = progress, buffered = buffered, modifier = Modifier.weight(1f),
+                    onTrackPositioned = onTrackPositioned,
                     onScrubStart = onScrubStart, onScrubMove = onScrubMove, onScrubEnd = onScrubEnd,
                     onScrubCancel = onScrubCancel, enabled = durationMs > 0,
                 )

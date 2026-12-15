@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -27,6 +31,7 @@ fun PlayerSeekBar(
     onScrubEnd: (Float) -> Unit,
     onScrubCancel: () -> Unit,
     enabled: Boolean,
+    onTrackPositioned: (Rect) -> Unit,
 ) {
     var preview by remember { mutableStateOf<Float?>(null) }
     val start by rememberUpdatedState(onScrubStart)
@@ -36,8 +41,13 @@ fun PlayerSeekBar(
     val fraction = preview ?: progress.coerceIn(0f, 1f)
     val emphasis by animateFloatAsState(if (preview != null) 1f else 0f, label = "scrub")
     val inset = 9.dp
+    val edgePx = with(LocalDensity.current) { inset.toPx() }
     Canvas(
         modifier.fillMaxWidth().height(48.dp)
+            .onGloballyPositioned {
+                val bounds = it.boundsInRoot()
+                onTrackPositioned(bounds.copy(left = bounds.left + edgePx, right = bounds.right - edgePx))
+            }
             .semantics {
                 contentDescription = "视频进度"
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)

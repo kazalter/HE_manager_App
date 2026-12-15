@@ -226,6 +226,7 @@ class PlayerViewModel(
         // overrides the value passed via Intent extras.
         viewModelScope.launch {
             val media = repository.loadMedia(mediaId)
+            if (currentMediaId != mediaId) return@launch
             _uiState.update { it.copy(media = media) }
             // 只有在用户还没自己动过进度时才接受服务端的位置——否则慢网络下这个
             // 请求回来会把用户刚拖到的位置又拽回去。
@@ -274,6 +275,8 @@ class PlayerViewModel(
             .let { if (duration > 0L) it.coerceAtMost(duration) else it }
         seekTo(target)
     }
+
+    internal val previews get() = repository.previews
 
     fun setScrubbing(active: Boolean) {
         _uiState.update { it.copy(scrubbing = active) }

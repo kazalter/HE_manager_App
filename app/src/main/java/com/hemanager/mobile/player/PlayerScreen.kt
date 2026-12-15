@@ -39,7 +39,6 @@ import com.hemanager.mobile.player.ui.GestureFeedback
 import com.hemanager.mobile.player.ui.LockOverlay
 import com.hemanager.mobile.player.ui.PlayerControlsOverlay
 import com.hemanager.mobile.player.ui.ResumeDialog
-import com.hemanager.mobile.player.ui.SeekIndicator
 import com.hemanager.mobile.player.ui.SpeedSheet
 import com.hemanager.mobile.player.ui.TracksSheet
 import kotlinx.coroutines.Job
@@ -136,7 +135,7 @@ private fun VideoFrame(
     var widthPx by remember { mutableStateOf(0f) }
     var heightPx by remember { mutableStateOf(0f) }
 
-    var seekIndicator by remember { mutableStateOf<SeekIndicator?>(null) }
+    var seekTrack by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var barIndicator by remember { mutableStateOf<BarIndicator?>(null) }
     var longPress2xActive by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
@@ -171,7 +170,6 @@ private fun VideoFrame(
             showSpeedSheet = false
             showAspectSheet = false
             showTracksSheet = false
-            seekIndicator = null
             barIndicator = null
             doubleTapVisible = false
         }
@@ -279,12 +277,10 @@ private fun VideoFrame(
                     val deltaMs = (totalDx / w * window).toLong()
                     val target = (scrubStartPositionMs + deltaMs).coerceIn(0L, duration)
                     viewModel.previewScrubPosition(target)
-                    seekIndicator = SeekIndicator.Scrub(target, duration)
                 }
             }
             gestures.onSeekEnd = {
                 viewModel.commitScrub(viewModel.uiState.value.positionMs)
-                seekIndicator = null
             }
             gestures.onBrightnessStart = { /* nothing — first delta will set the bar */ }
             gestures.onBrightnessDelta = { dy ->
@@ -338,6 +334,7 @@ private fun VideoFrame(
                 onTogglePlay = { viewModel.togglePlayPause() },
                 onRewind = { viewModel.seekBy(-10_000L) },
                 onForward = { viewModel.seekBy(10_000L) },
+                onTrackPositioned = { seekTrack = it },
                 onScrubStart = { viewModel.setScrubbing(true) },
                 onScrubCancel = { viewModel.setScrubbing(false) },
                 onScrubMove = { fraction ->
@@ -374,13 +371,21 @@ private fun VideoFrame(
             )
         }
 
-        // Horizontal-scrub bubble + brightness/volume bars + 2x indicator.
+        // Brightness, volume and 2x indicators.
         GestureFeedback(
-            seekIndicator = seekIndicator,
             barIndicator = barIndicator,
             showLongPress2x = longPress2xActive,
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (!state.inPictureInPicture) {
+            androidx.compose.runtime.key(state.media?.id, state.media?.coverPath) {
+                com.hemanager.mobile.player.ui.ScrubPreview(
+                    viewModel.previews, state.media?.coverPath.orEmpty(), state.scrubbing,
+                    state.positionMs, state.durationMs, seekTrack,
+                )
+            }
+        }
 
         // Double-tap accumulating ±10s feedback. Stays mounted across fade-out so the
         // final accumulated value stays readable while the alpha animates down.

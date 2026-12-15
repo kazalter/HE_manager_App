@@ -41,13 +41,11 @@ import java.util.Locale
  */
 @Composable
 fun GestureFeedback(
-    seekIndicator: SeekIndicator?,
     barIndicator: BarIndicator?,
     showLongPress2x: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxWidth().fillMaxHeight()) {
-        seekIndicator?.let { SeekFeedbackBubble(it, Modifier.align(Alignment.Center)) }
         barIndicator?.let { BarFeedbackPill(it, Modifier.align(Alignment.Center)) }
         AnimatedVisibility(
             visible = showLongPress2x,
@@ -60,34 +58,9 @@ fun GestureFeedback(
     }
 }
 
-/**
- * Indicator for an in-progress seek gesture. Used for horizontal-drag scrub only —
- * double-tap ±10s feedback has its own specialised overlay in [DoubleTapSeekFeedback].
- */
-sealed interface SeekIndicator {
-    data class Scrub(val targetMs: Long, val durationMs: Long) : SeekIndicator
-}
-
 /** Brightness or volume bar pill. [fraction] is 0..1. */
 data class BarIndicator(val kind: Kind, val fraction: Float) {
     enum class Kind { BRIGHTNESS, VOLUME }
-}
-
-@Composable
-private fun SeekFeedbackBubble(indicator: SeekIndicator, modifier: Modifier) {
-    when (indicator) {
-        is SeekIndicator.Scrub -> {
-            val text = formatDual(indicator.targetMs, indicator.durationMs)
-            Box(
-                modifier = modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xDD111318))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text(text, color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
 }
 
 @Composable
@@ -150,11 +123,7 @@ private fun LongPressBubble() {
     }
 }
 
-private fun formatDual(positionMs: Long, durationMs: Long): String {
-    return formatTime(positionMs) + " / " + formatTime(durationMs)
-}
-
-private fun formatTime(ms: Long): String {
+internal fun formatPreviewTime(ms: Long): String {
     if (ms <= 0L) return "00:00"
     val total = ms / 1000L
     val h = total / 3600L
