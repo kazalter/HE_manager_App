@@ -16,6 +16,7 @@ def png(width=32,height=32,landscape=False):
 PORTRAIT=png(600,900);LANDSCAPE=png(900,600,True)
 PAW_IMAGE_FAIL=False
 VIDEO_BYTES=None
+LAST_MEDIA_QUERY={}
 PNG=png();EVENTS=[];TAGS=[dict(id=1,name='Alpha',namespace='general',count=2),dict(id=2,name='Beta',namespace='artist',count=3),dict(id=3,name='Unused',namespace='general',count=0)]
 MEDIA=[dict(id=i,title='QA media %02d'%i,media_type='manga',cover_path='qa.png',duration=10,progress=0,rating=0,favorite=False,view_status='unviewed',tags=[],is_missing=False,absolute_path='/qa/media/%d'%i,source_url='',source_site='local',file_size=100,width=32,height=32,page_count=2) for i in range(1,56)]
 USERS=[dict(id=1,username='QA',is_admin=True,is_active=True,created_at='2026-10-01'),dict(id=2,username='guest',is_admin=False,is_active=True,created_at='2026-10-01')]
@@ -77,12 +78,18 @@ class H(BaseHTTPRequestHandler):
   if p=='/mobile/stream/55' and VIDEO_BYTES is not None:
    self.send_response(200);self.send_header('Content-Type','video/mp4');self.send_header('Content-Length',str(len(VIDEO_BYTES)))
    self.end_headers();self.wfile.write(VIDEO_BYTES);return
+  if p=='/qa/last-media-query':return self.send(LAST_MEDIA_QUERY)
   if p in ['/media','/mobile/media']:
+   LAST_MEDIA_QUERY.clear()
+   LAST_MEDIA_QUERY.update(sort=q.get('sort',['date'])[0],seed=q.get('seed',[''])[0],offset=offset)
    items=MEDIA
    for key in ('media_type','view_status','source_site'):
     if key in q:items=[m for m in items if m[key]==q[key][0]]
    if 'favorite' in q:items=[m for m in items if m['favorite']==(q['favorite'][0]=='true')]
    if 'search' in q:items=[m for m in items if q['search'][0].casefold() in m['title'].casefold()]
+   if q.get('sort')==['random']:
+    seed=int(q['seed'][0])
+    items=sorted(items,key=lambda m:((m['id']*((seed%9973)+131)+seed*37)%1000003,m['id']))
    return self.send(items[offset:offset+limit],total=len(items))
   if p.startswith('/media/') and p.count('/')==2:return self.send(next(m for m in MEDIA if m['id']==int(p.split('/')[-1])))
   if p.startswith('/mobile/media/') and p.count('/')==3:return self.send(next(m for m in MEDIA if m['id']==int(p.split('/')[-1])))
@@ -96,6 +103,13 @@ class H(BaseHTTPRequestHandler):
    items=[f for f in FAVORITES if f['source_type']==q.get('source_type',['wnacg'])[0]]
    return self.send(items[offset:offset+limit],total=len(items))
   if p.endswith('/qa-retry') and PAW_IMAGE_FAIL:return self.send(dict(detail='QA image unavailable'),503)
+  if p in ('/mobile/thumbnails/timeline.vtt','/mobile/thumbnails/timeline_0.jpg'):
+   if self.headers.get('Authorization')!='Bearer qa-token':return self.send({},401)
+   index=p.endswith('.vtt')
+   data=(b'WEBVTT\n\n00:00:00.000 --> 00:00:10.000\ntimeline_0.jpg#xywh=0,0,16,16\n\n'
+         b'00:00:10.000 --> 00:00:20.000\ntimeline_0.jpg#xywh=16,0,16,16\n') if index else PNG
+   self.send_response(200);self.send_header('Content-Type','text/vtt' if index else 'image/png')
+   self.end_headers();self.wfile.write(data);return
   if p.startswith('/mobile/thumbnails/') or p.endswith('/cover') or '/pawchive/media/' in p:
    self.send_response(200);self.send_header('Content-Type','image/png');self.end_headers();self.wfile.write(LANDSCAPE if p.endswith('/qa2') else PORTRAIT if p.endswith(('/qa1','/qa-retry')) else PNG);return
   if p=='/stats/preferences':
