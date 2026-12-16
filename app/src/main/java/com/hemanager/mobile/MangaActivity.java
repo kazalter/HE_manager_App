@@ -253,8 +253,23 @@ public class MangaActivity extends ComponentActivity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
 
-        controls = new ReaderControls(getTitle() == null ? "" : getTitle().toString(), new ReaderControls.Actions() {
+        String readerTitle = getTitle() == null ? "" : getTitle().toString();
+        ReaderChapterSource chapters = "manga".equals(mediaType)
+                ? new ReaderChapterSource(new ApiClient(serverUrl, token), id, readerTitle) : null;
+        controls = new ReaderControls(readerTitle, chapters, new ReaderControls.Actions() {
             @Override public void back() { finish(); }
+            @Override public void chapter(int book, String title, int index) {
+                if (book == id) {
+                    jumpToPage(index);
+                    return;
+                }
+                startActivity(new android.content.Intent(MangaActivity.this, MangaActivity.class)
+                        .putExtra("server_url", serverUrl).putExtra("token", token)
+                        .putExtra("media_type", "manga").putExtra("id", book)
+                        .putExtra("title", title).putExtra("progress", index)
+                        .putExtra("chapter_jump", true));
+                finish();
+            }
             @Override public void mode(boolean continuous) { setReadingMode(continuous ? MODE_SCROLL : MODE_PAGE); }
             @Override public void jump(int index) { jumpToPage(index); }
             @Override public void resetZoom() { zoomLayout.resetZoom(true); }
@@ -288,6 +303,7 @@ public class MangaActivity extends ComponentActivity {
         }
         final boolean restoring = state != null && state.containsKey(READER_PAGE);
         final int fallbackPage = restoring ? state.getInt(READER_PAGE) : page;
+        final boolean explicitStart = restartFromBeginning || getIntent().getBooleanExtra("chapter_jump", false);
         TextView status = new TextView(this);
         status.setGravity(Gravity.CENTER);
         status.setTextColor(0xFFDFDCF6);
@@ -299,7 +315,7 @@ public class MangaActivity extends ComponentActivity {
             int start = fallbackPage;
             try {
                 pages = client.getJsonObject("/mobile/manga/" + id + "/pages").optInt("total_pages", 0);
-                if (pages > 0 && !restartFromBeginning && !restoring) {
+                if (pages > 0 && !explicitStart && !restoring) {
                     start = client.getJsonObject("/mobile/media/" + id).optInt("progress", fallbackPage);
                 }
             } catch (Exception ignored) {
@@ -322,9 +338,9 @@ public class MangaActivity extends ComponentActivity {
                 totalPages = count;
                 page = Math.max(0, Math.min(count - 1, initial));
                 progressReady = true;
-                if (!restartFromBeginning || restoring) lastSavedServerProgress = page;
+                lastSavedServerProgress = explicitStart && !restoring ? -1 : page;
                 renderReadingMode();
-                if (restartFromBeginning && !restoring) saveProgressToServer(true);
+                if (explicitStart && !restoring) saveProgressToServer(true);
             });
         });
     }

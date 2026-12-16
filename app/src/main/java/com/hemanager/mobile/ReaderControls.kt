@@ -35,11 +35,12 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** The overlay never resizes the document. Page scrubbing commits once, on release. */
-class ReaderControls(private val title: String, private val actions: Actions) {
+class ReaderControls(private val title: String, private val chapters: ReaderChapterSource?, private val actions: Actions) {
     interface Actions {
         fun back()
         fun mode(continuous: Boolean)
         fun jump(index: Int)
+        fun chapter(book: Int, title: String, index: Int)
         fun resetZoom()
     }
 
@@ -74,12 +75,20 @@ class ReaderControls(private val title: String, private val actions: Actions) {
             4200L, containsIcons = true, containsText = true, containsControls = true
         ) ?: 4200L
         var choosing by remember { mutableStateOf(false) }
+        var directory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        if (directory && chapters != null) ChapterDialog(chapters, index + 1,
+            dismiss = { directory = false; show() },
+            select = { row ->
+                directory = false
+                actions.chapter(row.book, row.volume, row.start - 1)
+                show()
+            })
         if (choosing) com.hemanager.mobile.ui.host.PagePicker(index, count, {
             choosing = false
             show()
         }, actions::jump)
-        LaunchedEffect(visible, revision, preview, timeout, choosing) {
-            if (visible && preview == null && !choosing) {
+        LaunchedEffect(visible, revision, preview, timeout, choosing, directory) {
+            if (visible && preview == null && !choosing && !directory) {
                 delay(timeout)
                 hide()
             }
@@ -100,6 +109,14 @@ class ReaderControls(private val title: String, private val actions: Actions) {
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(if (continuous) "连续滚动" else "左右翻页", color = Color(0xFFD1CFDD),
                             style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (chapters != null) {
+                        FilledTonalButton(onClick = { directory = true },
+                            contentPadding = PaddingValues(horizontal = 14.dp)) {
+                            Icon(Icons.Outlined.List, null, Modifier.size(19.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("目录")
+                        }
                     }
                     if (continuous && zoom > 1.01f) {
                         FilledTonalButton(onClick = { actions.resetZoom(); show() },
