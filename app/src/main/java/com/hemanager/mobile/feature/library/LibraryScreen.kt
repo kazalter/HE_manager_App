@@ -601,7 +601,7 @@ private fun LibraryContent(
                         val galleryGapDp = 0f
                         val availableWidthDp = maxWidth.value.coerceAtLeast(1f)
                         val galleryColumns = imageGalleryStableColumns
-                        val actualImageTileDp = availableWidthDp / galleryColumns
+                        val tilePx = galleryRowHeight(constraints.maxWidth, galleryColumns)
                         DisposableEffect(Unit) {
                             onDispose {
                                 imageGalleryRecyclerView = null
@@ -657,7 +657,7 @@ private fun LibraryContent(
                                     selectedStatus = statusFilter,
                                     viewMode = viewMode,
                                     columns = galleryColumns,
-                                    tileDp = actualImageTileDp,
+                                    tilePx = tilePx,
                                     interactionsEnabled = !imageGalleryPinching,
                                     onOpenMedia = ::openMedia,
                                     onSearchChange = { search = it },

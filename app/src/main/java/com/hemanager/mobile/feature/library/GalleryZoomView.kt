@@ -18,6 +18,13 @@ import kotlin.math.roundToInt
  * photo at the centroid, except when that would expose space past either end. */
 internal data class ZoomAnchor(val index: Int, val fractionY: Float)
 
+internal fun galleryRowHeight(width: Int, columns: Int) =
+    (width.toFloat() / columns).roundToInt().coerceAtLeast(1)
+
+// Match GridLayoutManager's distribution of leftover pixels across integer spans.
+internal fun galleryColumnEdge(width: Int, columns: Int, edge: Int): Int =
+    (edge * width + (width % columns - 1).coerceAtLeast(0)) / columns
+
 internal fun galleryTop(
     anchor: ZoomAnchor, columns: Int, pitch: Float, focalY: Float, height: Int, count: Int
 ): Float {
@@ -103,14 +110,22 @@ internal class GalleryZoomView(context: Context) : RecyclerView(context) {
                     if (snap !== animation) return
                     snap = null
                     pendingColumns = target
-                    val pitch = (width.toFloat() / target).roundToInt().toFloat()
-                    val top = galleryTop(focus, target, pitch, focal.y, height - paddingBottom, photos.photoCount)
-                    grid.scrollToPositionWithOffset(focus.index, (top + focus.index / target * pitch).roundToInt())
                     commit(target)
                 }
             })
         }
         snap?.start()
+    }
+
+    // Wait for Compose to update the span count and tile heights before positioning
+    // the anchor. Otherwise a layout using the previous columns can consume the scroll.
+    fun applyPendingZoom() {
+        val focus = anchor ?: return
+        val target = pendingColumns
+        if (target != grid.spanCount || focus.index >= photos.photoCount) return
+        val pitch = galleryRowHeight(width, target).toFloat()
+        val top = galleryTop(focus, target, pitch, focal.y, height, photos.photoCount)
+        grid.scrollToPositionWithOffset(focus.index, (top + focus.index / target * pitch).roundToInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -153,17 +168,20 @@ internal class GalleryZoomView(context: Context) : RecyclerView(context) {
     }
 
     private fun drawGrid(canvas: Canvas, focus: ZoomAnchor, cols: Int, pitch: Float, alpha: Int) {
-        val top = galleryTop(focus, cols, pitch, focal.y, height - paddingBottom, photos.photoCount)
+        val snapped = current == cols.toFloat()
+        val rowHeight = if (snapped) galleryRowHeight(width, cols).toFloat() else pitch
+        val top = galleryTop(focus, cols, rowHeight, focal.y, height, photos.photoCount)
         val left = (width - cols * pitch) * (focal.x / width).coerceIn(0f, 1f)
-        val first = (-top / pitch).toInt().coerceAtLeast(0)
-        val end = ceil((height - top) / pitch).toInt()
+        val first = (-top / rowHeight).toInt().coerceAtLeast(0)
+        val end = ceil((height - top) / rowHeight).toInt()
         for (row in first until end) {
-            val y = top + row * pitch
+            val y = top + row * rowHeight
             for (column in 0 until cols) {
                 val index = row * cols + column
                 if (index >= photos.photoCount) return
-                val x = left + column * pitch
-                dest.set(x.roundToInt(), y.roundToInt(), (x + pitch).roundToInt(), (y + pitch).roundToInt())
+                val x0 = if (snapped) galleryColumnEdge(width, cols, column) else (left + column * pitch).roundToInt()
+                val x1 = if (snapped) galleryColumnEdge(width, cols, column + 1) else (left + (column + 1) * pitch).roundToInt()
+                dest.set(x0, y.roundToInt(), x1, (y + rowHeight).roundToInt())
                 val bitmap = held[index] ?: photos.cachedPhoto(index)?.also { held.put(index, it) }
                 if (bitmap != null && !bitmap.isRecycled) {
                     val side = minOf(bitmap.width, bitmap.height)

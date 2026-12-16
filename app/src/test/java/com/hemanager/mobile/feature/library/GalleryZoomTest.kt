@@ -1,9 +1,30 @@
 package com.hemanager.mobile.feature.library
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GalleryZoomTest {
+    @Test fun snappedRowsUseTheSameWholePixelsEvenDeepInTheWall() {
+        val pitch = galleryRowHeight(3054, 7).toFloat()
+        assertEquals(436f, pitch, 0f)
+        val anchor = ZoomAnchor(7004, .5f)
+        val top = galleryTop(anchor, 7, pitch, 600f, 1671, 7200)
+        assertEquals(382f, top + 1000 * pitch, 0f)
+    }
+
+    @Test fun integerColumnEdgesFillTheWidthWithoutMovingTheLastTile() {
+        assertEquals(listOf(0, 436, 872, 1309, 1745, 2181, 2617, 3054),
+            (0..7).map { galleryColumnEdge(3054, 7, it) })
+        for (columns in 3..7) for (width in 1075..1085) {
+            val edges = (0..columns).map { galleryColumnEdge(width, columns, it) }
+            assertEquals(0, edges.first())
+            assertEquals(width, edges.last())
+            val widths = edges.zipWithNext { left, right -> right - left }
+            assertTrue(widths.max() - widths.min() <= 1)
+        }
+    }
+
     @Test fun focalPointPreservesFractionInsidePhoto() {
         val anchor = ZoomAnchor(71, .3f)
         for (columns in 3..7) {

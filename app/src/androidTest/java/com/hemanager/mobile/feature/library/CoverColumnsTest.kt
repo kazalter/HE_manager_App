@@ -402,13 +402,6 @@ class CoverColumnsTest {
             view.getLocationInWindow(location)
             return Rect(location[0], location[1], location[0] + view.width, location[1] + view.height)
         }
-        fun findWall(view: View): GalleryZoomView? {
-            if (view is GalleryZoomView) return view
-            if (view is ViewGroup) for (i in 0 until view.childCount) {
-                findWall(view.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
         val listener = android.view.ViewTreeObserver.OnPreDrawListener {
             findWall(root)?.let { wall ->
                 wall.getChildAt(0)?.let { frames.add(bounds(wall) to bounds(it)) }
@@ -465,6 +458,14 @@ class CoverColumnsTest {
         device.pressBack()
     }
 
+    private fun findWall(view: View): GalleryZoomView? {
+        if (view is GalleryZoomView) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) {
+            findWall(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
     @Test fun pinchFillsBothEdgesBeforeReleaseAndZoomsBack() = runBlocking {
         assumeTrue(device.displayWidth > device.displayHeight)
         for (id in 3..55) changeType(id, "image")
@@ -477,10 +478,24 @@ class CoverColumnsTest {
         val width = device.displayWidth - first.left
         val cx = first.left + width / 2f
         val cy = (first.top + device.displayHeight) / 2f
+        val wallBounds = Rect()
+        instrumentation.runOnMainSync {
+            val wall = checkNotNull(findWall(checkNotNull(activity).window.decorView))
+            check(wall.getGlobalVisibleRect(wallBounds))
+        }
         fun sample() {
             SystemClock.sleep(100)
             val frame = instrumentation.uiAutomation.takeScreenshot()
             try {
+                // Test the actual viewport edge, excluding system bars. The fixture's yellow
+                // borders cover most of each scanline even when a row is only partly visible.
+                val lastPhotoY = (wallBounds.bottom - 1 downTo wallBounds.top).firstOrNull { y ->
+                    (wallBounds.left until wallBounds.right step 16).count { x ->
+                        val pixel = frame.getPixel(x, y)
+                        android.graphics.Color.red(pixel) > 160 && android.graphics.Color.blue(pixel) < 90
+                    } > wallBounds.width() / 48
+                }
+                assertEquals("Photo wall leaves a blank strip at the bottom", wallBounds.bottom - 1, lastPhotoY)
                 for (x in listOf(first.left + width / 32, device.displayWidth - width / 32)) {
                     val colored = (first.top + 12 until device.displayHeight - 120 step 24).count { y ->
                         val color = frame.getPixel(x, y)
@@ -494,9 +509,27 @@ class CoverColumnsTest {
         pinch(cx, cy, width, .70f, .30f, ::sample)
         assertColumnLabel(7)
         sample()
+        // Start off a row boundary in the middle of the wall. Neither end should
+        // clamp the vertical location of the photo under the fingers.
+        val y = cy - wallBounds.top
+        var index = -1
+        var fraction = 0f
+        instrumentation.runOnMainSync {
+            val wall = checkNotNull(findWall(checkNotNull(activity).window.decorView))
+            wall.scrollBy(0, wall.height / 2)
+            val tile = checkNotNull(wall.findChildViewUnder(cx - wallBounds.left, y))
+            index = wall.getChildAdapterPosition(tile)
+            fraction = (y - tile.top) / tile.height
+        }
         pinch(cx, cy, width, .30f, .70f, ::sample)
         assertColumnLabel(3)
         sample()
+        var settledY = Float.NaN
+        instrumentation.runOnMainSync {
+            val wall = checkNotNull(findWall(checkNotNull(activity).window.decorView))
+            wall.layoutManager?.findViewByPosition(index)?.let { settledY = it.top + fraction * it.height }
+        }
+        assertEquals("Pinch moved the anchor on release", y, settledY, 1f)
     }
 
     @Test fun gallerySevenColumnsAreAppliedAndRestored() = runBlocking {

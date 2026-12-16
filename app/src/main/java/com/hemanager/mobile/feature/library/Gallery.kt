@@ -127,7 +127,7 @@ internal fun NativeImageGalleryRecyclerV2(
     selectedStatus: String,
     viewMode: LibraryViewMode,
     columns: Int,
-    tileDp: Float,
+    tilePx: Int,
     interactionsEnabled: Boolean,
     onOpenMedia: (MediaItem) -> Unit,
     onSearchChange: (String) -> Unit,
@@ -154,10 +154,6 @@ internal fun NativeImageGalleryRecyclerV2(
     modifier: Modifier = Modifier
 ) {
     val coverImageLoader = com.hemanager.mobile.ui.components.LocalCoverImageLoader.current
-    val density = LocalDensity.current
-    val tilePx = remember(tileDp, density) {
-        with(density) { tileDp.dp.toPx().roundToInt() }
-    }
     val mainActivity = (LocalContext.current as? com.hemanager.mobile.MainActivity)
     AndroidView(
         modifier = modifier,
@@ -165,9 +161,7 @@ internal fun NativeImageGalleryRecyclerV2(
             GalleryZoomView(context).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 overScrollMode = View.OVER_SCROLL_NEVER
-                clipToPadding = true
                 clipChildren = true
-                setPadding(0, 0, 0, dpView(this, 28))
                 itemAnimator = null
                 setHasFixedSize(true)
                 setItemViewCacheSize(columns * 2)
@@ -266,6 +260,7 @@ internal fun NativeImageGalleryRecyclerV2(
                 onRetry = onRetry
             )
             galleryAdapter.submitItems(items)
+            recyclerView.applyPendingZoom()
             onRecycler(recyclerView)
         },
         onRelease = { view ->
