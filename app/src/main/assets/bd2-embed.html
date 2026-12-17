@@ -15,8 +15,8 @@
   XMLHttpRequest.prototype.open = function (method, raw, ...rest) {
     const u = new URL(raw, location.href)
     const local = u.hostname === location.hostname &&
-      /^\/(auth\/(me|status)$|bd2\/spine(\/|$))/.test(u.pathname)
-    this.hePost = local && method.toUpperCase() === 'POST'
+      /^\/(auth\/(me|status)$|bd2\/spine(\/|$)|l2d\/models\/(session$|crosscore\/))/.test(u.pathname)
+    this.hePost = local && u.pathname.startsWith('/bd2/') && method.toUpperCase() === 'POST'
     return open.call(this, method, local ? u.pathname + u.search : raw, ...rest)
   }
   XMLHttpRequest.prototype.send = function (body) {
@@ -70,4 +70,15 @@
     position: absolute; inset: auto 0 0; z-index: 10;
     background: #0c121bb8; color: #f6f8fc
   }
+  /* Preserve WebGL and the selected skin while the native activity expands. */
+  .cc-layout .stage button[title="全屏"] { display: none }
+  .he-full #app :has(.cc-layout .stage) {
+    contain: none !important; transform: none !important; overflow: visible !important;
+    backdrop-filter: none !important; filter: none !important
+  }
+  .he-full .cc-layout .stage {
+    position: fixed !important; inset: 0 !important; z-index: 9999;
+    width: 100vw; height: 100dvh !important; border-radius: 0
+  }
+  .he-full .cc-layout .stage .controls { right: 64px }
 </style>

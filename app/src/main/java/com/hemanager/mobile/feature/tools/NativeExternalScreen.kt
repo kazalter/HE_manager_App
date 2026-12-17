@@ -48,13 +48,14 @@ internal fun NativeExternalScreen(server: String, token: String, onBack: () -> U
         "wnacg", "asmr" -> key(source) { NativeSourceScreen(server, token, source, back, onLogout) }
         "pawchive" -> NativePawchiveScreen(server, token, back, onLogout)
         "live2d" -> LiveGallery(server, token, back)
-        "bd2" -> Bd2WebGallery(server, token, back)
+        "bd2" -> SpineWebGallery(Catalog.Spine, server, token, back)
+        "crosscore" -> SpineWebGallery(Catalog.CrossCore, server, token, back)
         else -> ToolPage("外部收藏与下载", onBack) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CollectionHeading("收藏来源")
                 CatalogGroup(externalSources) { source = it }
-                CollectionHeading("动态图鉴")
+                CollectionHeading("Live2D 图鉴")
                 CatalogGroup(galleries) { source = it }
             }
         }

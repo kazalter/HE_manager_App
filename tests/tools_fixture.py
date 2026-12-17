@@ -153,10 +153,11 @@ class H(BaseHTTPRequestHandler):
    self.send_response(200);self.send_header('Content-Type','text/html');self.end_headers()
    self.wfile.write(b"""<!doctype html><html><head><meta name="viewport" content="width=device-width"><script src="/theme-init.js"></script></head>
    <body><main><div class="bd2-spine-host"></div></main><script>
-   if(!window.qaThemeReady||location.hash!=='#/bd2-spine?embed=true'||localStorage.getItem('he_manager_token')!=='native-session')
+   const crossCore=location.hash==='#/live2d?game=crosscore&embed=true';
+   if(!window.qaThemeReady||(!crossCore&&location.hash!=='#/live2d?game=bd2&embed=true')||localStorage.getItem('he_manager_token')!=='native-session')
      throw new Error('Unexpected web route');
    const req=new XMLHttpRequest();
-   req.open("GET","http://127.0.0.1:8010/bd2/spine");
+   req.open("GET",crossCore?"/l2d/models/crosscore/catalog":"http://127.0.0.1:8010/bd2/spine");
    req.onload=()=>{const assets=JSON.parse(req.responseText).assets;
      const target=document.querySelector('.bd2-spine-host');
      target.innerHTML='<button style="min-width:120px;height:70px">'+assets[0].title+'</button>';
@@ -178,6 +179,9 @@ class H(BaseHTTPRequestHandler):
        play(models[0]);
      });
    </script></body>""");return
+  if p=='/l2d/models/crosscore/catalog':
+   if self.headers.get('Authorization')!='Bearer qa-token':return self.send({},401)
+   return self.send(dict(assets=[dict(title='QA CrossCore'),dict(title='QA tap')]))
   if p=='/bd2/spine' and self.headers.get('Authorization')!='Bearer qa-token':return self.send({},401)
   if p=='/bd2/spine':return self.send(dict(root='/qa/bd2',assets=[
    dict(id='char:a',asset_id='a',title='QA character',kind='char'),

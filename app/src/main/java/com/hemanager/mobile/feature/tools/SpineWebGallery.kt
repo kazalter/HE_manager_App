@@ -14,20 +14,22 @@ import java.io.IOException
 import java.net.URLDecoder
 
 @Composable
-internal fun Bd2WebGallery(server: String, token: String, back: () -> Unit) {
+internal fun SpineWebGallery(game: Catalog, server: String, token: String, back: () -> Unit) {
     val assets = LocalContext.current.assets
-    val resources = remember(server, token, assets) {
-        Bd2Resources(server, token) { assets.open("bd2-embed.html").bufferedReader().use { it.readText() } }
+    val resources = remember(server, token, assets, game) {
+        SpineResources(server, token, game) { assets.open("bd2-embed.html").bufferedReader().use { it.readText() } }
     }
-    WebStage("BD2 动态", resources, "无法载入 BD2 动态，请检查 HE Manager 网页和素材服务。", back)
+    WebStage(game.title, resources, "无法载入${game.title}，请检查 HE Manager 网页和素材服务。", back)
 }
 
 /** Load the deployed Vue gallery. Only native requests to the configured API carry credentials. */
-internal class Bd2Resources(server: String, private val token: String, private val head: () -> String) : StageResources {
+internal class SpineResources(
+    server: String, private val token: String, private val game: Catalog, private val head: () -> String
+) : StageResources {
     private val api = server.toHttpUrl()
     private val root = api.newBuilder().port(if (api.port == 8010) 8011 else api.port)
         .encodedPath("/").query(null).fragment(null).build()
-    override val renderer = root.newBuilder().fragment("/bd2-spine?embed=true").build()
+    override val renderer = root.newBuilder().fragment("/live2d?game=${game.route}&embed=true").build()
 
     internal fun publicAsset(url: HttpUrl): Boolean {
         if (url.host != root.host || url.scheme != root.scheme || url.port != root.port) return false
@@ -39,10 +41,17 @@ internal class Bd2Resources(server: String, private val token: String, private v
     internal fun acceptsApi(url: HttpUrl, method: String): Boolean {
         if (url.host != root.host || url.scheme != root.scheme || (url.port != root.port && url.port != api.port)) return false
         val path = url.encodedPath
+        if (method == "GET" && (path == "/auth/status" || path == "/auth/me")) return true
+        if (game == Catalog.CrossCore) {
+            return when (method) {
+                "GET" -> path.startsWith("/l2d/models/crosscore/")
+                "POST" -> path == "/l2d/models/session" || crossCoreImport.matches(path)
+                else -> false
+            }
+        }
         if (method == "POST") return path == "/bd2/spine/download" || path == "/bd2/spine/download/cancel" ||
             path == "/bd2/spine/download/viewer"
-        return method == "GET" && (path == "/auth/status" || path == "/auth/me" ||
-            path == "/bd2/spine" || path.startsWith("/bd2/spine/"))
+        return method == "GET" && (path == "/bd2/spine" || path.startsWith("/bd2/spine/"))
     }
 
     override fun intercept(url: HttpUrl, method: String, headers: Map<String, String>): WebResourceResponse? {
@@ -54,7 +63,11 @@ internal class Bd2Resources(server: String, private val token: String, private v
         if (!acceptsApi(url, method)) return LiveResources.blocked()
         val target = api.newBuilder().encodedPath(path).encodedQuery(url.encodedQuery).fragment(null).build()
         val request = Request.Builder().url(target).header("Authorization", "Bearer $token")
-        if (method == "POST") {
+        headers.entries.find { it.key.equals("Range", true) }?.let { request.header("Range", it.value) }
+        if (method == "POST" && game == Catalog.CrossCore) {
+            // Both the model session and the catalog import are bodyless.
+            request.post(ByteArray(0).toRequestBody())
+        } else if (method == "POST") {
             // WebResourceRequest does not expose POST bodies. The page mirrors the JSON in a local header.
             val encoded = headers.entries.find { it.key.equals("X-He-Body", true) }?.value
                 ?: return LiveResources.blocked()
@@ -69,9 +82,13 @@ internal class Bd2Resources(server: String, private val token: String, private v
         }
         val body = response.body!!
         val mime = body.contentType()?.toString()?.substringBefore(';') ?: "application/octet-stream"
+        val resultHeaders = mutableMapOf("Access-Control-Allow-Origin" to root.toString().trimEnd('/'),
+            "Cache-Control" to "no-store")
+        for (name in listOf("Content-Length", "Content-Range", "Accept-Ranges")) {
+            response.header(name)?.let { resultHeaders[name] = it }
+        }
         return WebResourceResponse(mime, null, response.code, if (response.isSuccessful) "OK" else "Error",
-            mapOf("Access-Control-Allow-Origin" to root.toString().trimEnd('/'), "Cache-Control" to "no-store"),
-            body.byteStream())
+            resultHeaders, body.byteStream())
     }
 
     private fun document(): WebResourceResponse {
@@ -85,6 +102,7 @@ internal class Bd2Resources(server: String, private val token: String, private v
     }
 
     companion object {
+        private val crossCoreImport = Regex("/l2d/models/crosscore/[a-zA-Z0-9_-]{1,180}/import")
         private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).build()
     }
 }

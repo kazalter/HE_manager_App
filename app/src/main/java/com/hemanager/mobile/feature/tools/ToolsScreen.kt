@@ -99,7 +99,8 @@ internal fun ToolsScreen(
                             "pawchive" -> NativePawchiveScreen(serverUrl, token, back, onLogout)
                             "recommend" -> NativeRecommendScreen(serverUrl, token, admin, back, onLogout)
                             "live2d" -> LiveGallery(serverUrl, token, back)
-                            "bd2" -> Bd2WebGallery(serverUrl, token, back)
+                            "bd2" -> SpineWebGallery(Catalog.Spine, serverUrl, token, back)
+                            "crosscore" -> SpineWebGallery(Catalog.CrossCore, serverUrl, token, back)
                             "dedup" -> NativeDedupScreen(serverUrl, token, back, onLogout)
                             "server" -> NativeServerScreen(serverUrl, token, back, onLogout)
                             "users" -> NativeUsersScreen(serverUrl, token, back, onLogout)
@@ -118,7 +119,7 @@ private val groups = listOf(
         Entry("recommended-collection", RecommendedCollectionTitle, Icons.Outlined.FavoriteBorder),
         Entry("stats","统计看板",Icons.Outlined.Insights),
         Entry("tags","标签管理",Icons.AutoMirrored.Filled.Label), Entry("media","媒体管理",Icons.Outlined.VideoLibrary)),
-    "图鉴" to galleries.map { Entry(it.route, it.title, it.icon) },
+    "Live2D 图鉴" to galleries.map { Entry(it.route, it.title, it.icon) },
     "管理" to listOf(Entry("external","外部收藏与下载",Icons.Outlined.CloudDownload), Entry("dedup","重复管理",Icons.Outlined.ContentCopy),
         Entry("server","服务器设置",Icons.Outlined.Dns), Entry("users","用户管理",Icons.Outlined.ManageAccounts)),
     "设备与连接" to listOf(Entry("settings","连接设置",Icons.Outlined.Settings))
@@ -146,7 +147,7 @@ private fun Directory(discover: Boolean, account: JSONObject?, server: String, t
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("收藏来源") }
                     item(span = { GridItemSpan(maxLineSpan) }) { CatalogGroup(externalSources, open) }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("动态图鉴") }
+                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeading("Live2D 图鉴") }
                 item(span = { GridItemSpan(maxLineSpan) }) { CatalogGroup(galleries, open) }
                 item(span = { GridItemSpan(maxLineSpan) }) { EntryGroup(listOf(Entry("recommend","漫画推荐",Icons.Outlined.AutoAwesome)), open) }
                 if (admin) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -326,7 +327,7 @@ private fun ToolSidebar(
                             { open(source.route) }, iconBrush = source.gradient, revealSelected = true)
                     }
                 }
-                SidebarHeading("动态图鉴")
+                SidebarHeading("Live2D 图鉴")
                 galleries.forEach { source ->
                     SidebarRow(source.title, source.icon, current == source.route,
                         { open(source.route) }, iconBrush = source.gradient, revealSelected = true)

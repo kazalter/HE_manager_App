@@ -46,13 +46,14 @@ internal enum class Catalog(
     Audio("asmr", "ASMR", "音声作品", Icons.Outlined.Headphones, Color(0xFF095858), Color(0xFF21877E)),
     Paw("pawchive", "Pawchive", "作者与归档", Icons.Outlined.Pets, Color(0xFF91325A), Color(0xFFC76678)),
     Ships("live2d", "碧蓝航线", "Live2D 皮肤", Icons.Outlined.Sailing, Color(0xFF144A89), Color(0xFF378DB9)),
-    Spine("bd2", "BD2 动态", "角色与过场", Icons.Outlined.Animation, Color(0xFF873F20), Color(0xFFCE7843));
+    Spine("bd2", "BD2 动态", "角色与过场", Icons.Outlined.Animation, Color(0xFF873F20), Color(0xFFCE7843)),
+    CrossCore("crosscore", "交错战线", "互动装束与语音", Icons.Outlined.TouchApp, Color(0xFF453475), Color(0xFF8565BD));
 
     val gradient get() = Brush.linearGradient(listOf(start, end))
 }
 
 internal val externalSources = listOf(Catalog.Manga, Catalog.Social, Catalog.Audio, Catalog.Paw)
-internal val galleries = listOf(Catalog.Ships, Catalog.Spine)
+internal val galleries = listOf(Catalog.Ships, Catalog.Spine, Catalog.CrossCore)
 
 @Composable
 internal fun CatalogTile(source: Catalog, open: (String) -> Unit) {
@@ -86,7 +87,7 @@ internal fun CatalogGroup(entries: List<Catalog>, open: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val count = when {
             maxWidth < 252.dp -> 1
-            maxWidth >= 620.dp && entries.size == 4 -> 4
+            maxWidth >= 620.dp -> entries.size
             else -> 2
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

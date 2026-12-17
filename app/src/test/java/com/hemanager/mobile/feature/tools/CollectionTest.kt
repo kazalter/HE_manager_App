@@ -14,7 +14,7 @@ class CollectionTest {
     }
 
     @Test fun bd2AllowsDeployedBootstrapWithoutGivingStaticAssetsApiAccess() {
-        val resources = Bd2Resources("http://example.invalid:8011", "test") { "" }
+        val resources = SpineResources("http://example.invalid:8011", "test", Catalog.Spine) { "" }
         val theme = "http://example.invalid:8011/theme-init.js".toHttpUrl()
         assertTrue(resources.publicAsset(theme))
         assertFalse(resources.acceptsApi(theme, "GET"))
@@ -35,8 +35,8 @@ class CollectionTest {
     }
 
     @Test fun bd2UsesEmbeddedWebPageAndRestrictsApiToItsOwnServer() {
-        val resources = Bd2Resources("http://example.invalid:8010", "test") { "" }
-        assertEquals("http://example.invalid:8011/#/bd2-spine?embed=true", resources.renderer.toString())
+        val resources = SpineResources("http://example.invalid:8010", "test", Catalog.Spine) { "" }
+        assertEquals("http://example.invalid:8011/#/live2d?game=bd2&embed=true", resources.renderer.toString())
         fun accepts(url: String, method: String = "GET") = resources.acceptsApi(url.toHttpUrl(), method)
         assertTrue(accepts("http://example.invalid:8011/auth/me"))
         assertTrue(accepts("http://example.invalid:8010/bd2/spine/char/id/file.skel"))
@@ -46,5 +46,22 @@ class CollectionTest {
         assertFalse(accepts("http://other.invalid:8010/bd2/spine"))
         assertFalse(accepts("http://example.invalid:9999/bd2/spine"))
         assertFalse(accepts("http://example.invalid:8011/bd2/spine/../../media"))
+    }
+
+    @Test fun crossCoreOnlyExposesItsCatalogMediaAndBodylessImports() {
+        val root = "http://example.invalid:8011"
+        val stage = SpineResources("http://example.invalid:8010", "test", Catalog.CrossCore) { "" }
+        assertEquals("$root/#/live2d?game=crosscore&embed=true", stage.renderer.toString())
+        fun allows(path: String, method: String = "GET") = stage.acceptsApi((root + path).toHttpUrl(), method)
+        assertTrue(allows("/auth/me"))
+        assertTrue(allows("/l2d/models/session", "POST"))
+        assertTrue(allows("/l2d/models/crosscore/catalog"))
+        assertTrue(allows("/l2d/models/crosscore/demo/files/voice/a.wav"))
+        assertTrue(allows("/l2d/models/crosscore/demo/import?voice=true", "POST"))
+        assertFalse(allows("/l2d/models/crosscore/demo/files/a", "POST"))
+        assertFalse(allows("/l2d/models/crosscore/a/b/import", "POST"))
+        assertFalse(allows("/bd2/spine"))
+        assertFalse(allows("/auth/logout", "POST"))
+        assertFalse(stage.acceptsApi("https://other.invalid/l2d/models/crosscore/catalog".toHttpUrl(), "GET"))
     }
 }
