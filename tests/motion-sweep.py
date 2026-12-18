@@ -62,3 +62,11 @@ for start in range(0, len(ids), 32):
         if time.monotonic() - last > 75 or not shell("pidof " + pkg + " || true"):
             raise RuntimeError("Interrupted. Rerun to resume at " + next(k for k in batch if k not in done))
         time.sleep(1.5)
+
+if not out.exists():
+    raise SystemExit("No results")
+records = [json.loads(line) for line in out.read_text().splitlines()]
+bad = [r["id"] for r in records if "gl=0" not in r["result"]]
+if bad:
+    raise SystemExit(f"Load or GL errors in {len(bad)} entries: {bad[:5]}")
+print(len(records), "loaded with no GL errors")

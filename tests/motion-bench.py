@@ -69,7 +69,7 @@ def measure(tag):
     activity = COMPONENT + ("WebBenchmarkActivity" if web else "BenchmarkActivity")
     mode = (
         tag
-        if tag in ("update", "freeze", "cycle", "async", "sync", "lens", "script")
+        if tag in ("update", "freeze", "cycle", "async", "sync", "lens", "script", "play")
         else "bench"
     )
     scale = 75 if tag == "low" else 100
@@ -204,6 +204,7 @@ if __name__ == "__main__":
         "sync",
         "lens",
         "script",
+        "play",
     }:
         raise SystemExit("Unsupported profile")
     for tag in args.runs:
