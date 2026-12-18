@@ -589,6 +589,13 @@ final class TouchPlan implements Challenge.Player {
         pendingIdle = null;
     }
 
+    float bodyRemaining() {
+        Layer body = layer(1);
+        return body == null
+                ? 0
+                : Math.abs(body.target - body.progress) * body.entry.getAnimationEnd();
+    }
+
     public boolean busy() {
         return layer(1) != null;
     }

@@ -7,9 +7,30 @@ public final class BenchmarkActivity extends MotionActivity {
 
     // Read a sparse grid of the rendered surface. This profile is never used for frame timing.
     @Override
-    String sample(String id, boolean failed) {
+    String sample(
+            String id,
+            boolean failed,
+            Rig rig,
+            com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch batch) {
         String result = "error";
         if (!failed) {
+            // Inspect each direction at the actual handoff. Some cuts are still
+            // completely transparent at the nominal midpoint.
+            String bridge = getIntent().getStringExtra("bridge");
+            boolean inspectCut = "forward".equals(bridge) || "back".equals(bridge);
+            if (inspectCut) {
+                rig.rewind(true);
+                rig.transition("back".equals(bridge));
+                var entry = rig.state.getCurrent(0);
+                float fraction = rig.handoffFraction();
+                android.util.Log.i("HEMotion", "handoff fraction=" + fraction);
+                entry.setTrackTime(fraction * entry.getAnimationEnd());
+                rig.update(0);
+                // A black fade is real content. Compare against grey instead of testing luminance.
+                com.badlogic.gdx.Gdx.gl.glClearColor(.6f, .6f, .6f, 1);
+                com.badlogic.gdx.Gdx.gl.glClear(com.badlogic.gdx.graphics.GL20.GL_COLOR_BUFFER_BIT);
+                rig.draw(batch);
+            }
             int w = getGraphics().getWidth(), h = getGraphics().getHeight();
             if (pixels == null || pixels.capacity() < 4 * w * h)
                 pixels = java.nio.ByteBuffer.allocateDirect(4 * w * h);
@@ -20,10 +41,15 @@ public final class BenchmarkActivity extends MotionActivity {
                 for (int x = 4; x < w; x += 12) {
                     int p = 4 * (w * y + x);
                     total++;
-                    if (Math.max(
-                                    Math.max(pixels.get(p) & 255, pixels.get(p + 1) & 255),
-                                    pixels.get(p + 2) & 255)
-                            < 38) continue;
+                    int r = pixels.get(p) & 255,
+                            g = pixels.get(p + 1) & 255,
+                            b = pixels.get(p + 2) & 255;
+                    if (inspectCut
+                            ? Math.max(
+                                            Math.max(Math.abs(r - 153), Math.abs(g - 153)),
+                                            Math.abs(b - 153))
+                                    <= 4
+                            : Math.max(Math.max(r, g), b) < 38) continue;
                     left = Math.min(x, left);
                     bottom = Math.min(y, bottom);
                     top = Math.max(y, top);

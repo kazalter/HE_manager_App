@@ -10,7 +10,8 @@ p = argparse.ArgumentParser()
 p.add_argument("serial")
 p.add_argument("root", type=Path)
 p.add_argument("--output", default="sweep")
-p.add_argument("--cuts", action="store_true")
+p.add_argument("--cuts", action="store_true", help="Also sample cut assets at startup")
+p.add_argument("--bridge", choices=("forward", "back"), help="Only measure cut handoffs")
 args = p.parse_args()
 pkg = "com.hemanager.viewer.qa"
 
@@ -24,18 +25,21 @@ if (shell("getprop ro.product.model"), shell("getprop ro.product.device")) != ("
     raise SystemExit("Wrong device")
 if not re.fullmatch("[a-zA-Z0-9_-]+", args.output):
     p.error("Invalid output")
-out = Path("build/motion-audit") / (args.output + ".jsonl")
+suffix = "-" + args.bridge if args.bridge else ""
+out = Path("build/motion-audit") / (args.output + suffix + ".jsonl")
 out.parent.mkdir(parents=True, exist_ok=True)
 done = set()
 if out.exists():
     done = {json.loads(s)["id"] for s in out.read_text().splitlines()}
 cuts = {r["id"] for r in json.loads((args.root / "catalog.json").read_text("utf-8-sig")) if r.get("transition")}
 ids = sorted(f.name for f in (args.root / "skins").iterdir()
-             if f.name not in done and (args.cuts or f.name not in cuts)
+             if f.name not in done and (f.name in cuts if args.bridge else args.cuts or f.name not in cuts)
              and re.fullmatch("[A-Za-z0-9_-]{1,180}", f.name) and (f / "character.atlas").is_file())
 for start in range(0, len(ids), 32):
     batch = ids[start:start+32]
     cmd = f"am start -W -S -n {pkg}/com.hemanager.motion.BenchmarkActivity --es mode sweep --es skin {batch[0]}"
+    if args.bridge:
+        cmd += " --es bridge " + args.bridge
     if len(batch) > 1:
         cmd += " --es batch " + ",".join(batch[1:])
     if "Status: ok" not in shell(cmd):

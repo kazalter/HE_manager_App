@@ -208,6 +208,55 @@ final class Rig {
             state.setAnimation(0, first, false);
     }
 
+    // Most transitions are centred. Some cuts are completely transparent until
+    // the last second. Probe only slot alpha curves at load time, never mesh data
+    // or framebuffer pixels in a production frame.
+    float handoffFraction() {
+        Animation animation = state.getCurrent(0).getAnimation();
+        boolean animated = false;
+        for (Animation.Timeline t : animation.getTimelines())
+            if (t instanceof Animation.RGBATimeline || t instanceof Animation.AlphaTimeline) {
+                animated = true;
+                break;
+            }
+        if (!animated) return .5f;
+        try {
+            if (cutAlpha(animation, .5f) > .02f) return .5f;
+            float best = .02f, fraction = .5f;
+            for (int i = 1; i < 40; i++) {
+                float f = i / 40f;
+                float opacity = cutAlpha(animation, f);
+                if (opacity > best) {
+                    best = opacity;
+                    fraction = f;
+                }
+            }
+            return fraction;
+        } finally {
+            skeleton.setSlotsToSetupPose();
+        }
+    }
+
+    private float cutAlpha(Animation animation, float fraction) {
+        skeleton.setSlotsToSetupPose();
+        float t = animation.getDuration() * fraction;
+        for (Animation.Timeline line : animation.getTimelines())
+            if (line instanceof Animation.RGBATimeline || line instanceof Animation.AlphaTimeline)
+                line.apply(
+                        skeleton,
+                        -1,
+                        t,
+                        null,
+                        1,
+                        Animation.MixBlend.setup,
+                        Animation.MixDirection.in);
+        float opacity = 0;
+        for (Slot slot : skeleton.getSlots())
+            if (slot.getBone().isActive() && slot.getAttachment() != null)
+                opacity = Math.max(opacity, slot.getColor().a);
+        return opacity;
+    }
+
     void rewind(boolean cut) {
         view.reset();
         state.clearListeners();

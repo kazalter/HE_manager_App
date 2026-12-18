@@ -90,6 +90,17 @@ public class CatalogTest {
                 Rig rig =
                         new Rig(scene, new TextureAtlas(data), SkeletonReader.read(skeleton), cut);
                 assertTrue(id, rig.frame.valid());
+                if (cut) {
+                    for (boolean back : new boolean[] {false, true}) {
+                        rig.rewind(true);
+                        rig.transition(back);
+                        float phase = rig.handoffFraction();
+                        assertTrue(id, phase > 0 && phase < 1);
+                        if (phase != .5f)
+                            System.out.println("shift " + id + " " + back + " " + phase);
+                    }
+                    rig.rewind(true);
+                }
                 TouchPlan plan = new TouchPlan(rig, new PlaybackTest(), (key, change) -> {});
                 StringBuilder missing = new StringBuilder();
                 JSONArray actions = json.getJSONArray("actions");

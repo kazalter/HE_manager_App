@@ -18,7 +18,7 @@ final class VoicePlayer {
     interface Host {
         void caption(String text);
 
-        void track(boolean visible, boolean playing, int position, int duration);
+        void track(String scene, boolean playing, int position, int duration);
     }
 
     private final Host host;
@@ -29,6 +29,7 @@ final class VoicePlayer {
     private MediaPlayer player;
     private AudioSource source;
     private int generation;
+    private String manualScene;
     private java.util.concurrent.Future<?> transfer;
     private boolean ready, paused, manual, focus, foreground;
     private long last;
@@ -88,7 +89,8 @@ final class VoicePlayer {
             manager.abandonAudioFocus(listener);
             focus = false;
         }
-        if (manual) host.track(false, false, 0, 0);
+        if (manual) host.track(null, false, 0, 0);
+        manualScene = null;
         manual = false;
         captionLeft = 0;
         host.caption("");
@@ -117,7 +119,10 @@ final class VoicePlayer {
     private void updateTrack() {
         if (ready && manual)
             host.track(
-                    true, !paused, player.getCurrentPosition(), Math.max(1, player.getDuration()));
+                    manualScene,
+                    !paused,
+                    player.getCurrentPosition(),
+                    Math.max(1, player.getDuration()));
     }
 
     private final Runnable clock =
@@ -147,6 +152,7 @@ final class VoicePlayer {
         stop();
         int ticket = generation;
         manual = track;
+        manualScene = track ? id : null;
         caption(text);
         if (file.isEmpty() || !track && volume == 0) return;
         if (track) host.caption("正在准备音轨…");
@@ -202,6 +208,10 @@ final class VoicePlayer {
                                                             Log.i(
                                                                     "HEMotion",
                                                                     "voice ready manual=" + manual);
+                                                        });
+                                                player.setOnSeekCompleteListener(
+                                                        mp -> {
+                                                            if (mp == player) updateTrack();
                                                         });
                                                 player.setOnCompletionListener(
                                                         mp -> {

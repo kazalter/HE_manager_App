@@ -1,0 +1,123 @@
+"""Inject Android display coordinates, checking foreground and matching only QA process logs.
+
+Run with the loopback fixture and the isolated release APK, default view and playback
+settings. Does not change system rotation, power, volume or login state.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("serial")
+p.add_argument("--only", help="Substring of the outfit ID")
+args = p.parse_args()
+spec = json.loads(Path(__file__).with_name("motion-touch-v1.json").read_text("utf8"))
+pkg = "com.hemanager.viewer.qa"
+activity = pkg + "/com.hemanager.motion.BenchmarkActivity"
+
+
+def shell(command):
+    return subprocess.check_output(
+        ["adb", "-s", args.serial, "shell", command],
+        timeout=22, encoding="utf8", errors="replace"
+    ).strip()
+
+
+def check_focus(pid):
+    if (activity not in shell("dumpsys window | grep mCurrentFocus=")
+            or shell("pidof " + pkg) != pid):
+        raise RuntimeError("Foreground is outside the tested QA activity")
+
+
+def log(pid):
+    return shell(f"logcat -v raw -d --pid={pid} -t 12000 -s HEMotion:I")
+
+
+def expect(pid, needle, previous):
+    until = time.monotonic() + 15
+    while time.monotonic() < until:
+        entries = [line for line in log(pid).splitlines() if needle in line]
+        if len(entries) > previous:
+            return entries[-1]
+        time.sleep(.32)
+    raise AssertionError("No new QA trace for " + needle)
+
+
+def replay(case):
+    skin = case["skin"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,180}", skin):
+        raise ValueError("Unexpected skin ID")
+    command = f"-n {activity} --es mode play --es skin {skin}"
+    if "Status: ok" not in shell("am start -W -S " + command):
+        raise RuntimeError("QA launch failed")
+    pid = shell("pidof " + pkg)
+    if not pid.isdigit():
+        raise RuntimeError("No QA process")
+    expect(pid, f"{spec['width']}x{spec['height']} mode=play", 0)
+    expect(pid, "scene " + skin + " zones=", 0)
+    output = []
+    for step in case["steps"]:
+        time.sleep(step.get("afterMs", 450) / 1000)
+        needle = step["expect"]
+        before = log(pid)
+        previous = before.count(needle)
+        check_focus(pid)
+        if step.get("background"):
+            shell("input keyevent KEYCODE_HOME")
+            expect(pid, needle, previous)
+            shell("am start -W --activity-reorder-to-front " + command)
+            check_focus(pid)
+            expect(pid, "loop=", log(pid).count("loop="))
+        else:
+            swipe = "swipe" in step
+            values = step["swipe" if swipe else "tap"]
+            if len(values) != (5 if swipe else 2) or not all(type(i) is int for i in values):
+                raise ValueError("Invalid pointer sample")
+            shell(("input swipe " if swipe else "input tap ") + " ".join(map(str, values)))
+            trace = expect(pid, needle, previous)
+            if "split" in step:
+                # The last Android motion sample can backtrack one or two pixels.
+                # Check the numerical result and the side of the configured release threshold.
+                drag = re.fullmatch(r"drag progress=([\d.]+) split=([\d.]+)", trace)
+                if not drag:
+                    raise AssertionError("No drag result")
+                progress, split = map(float, drag.groups())
+                if (split != step["split"] or abs(progress - split) > step["tolerance"] + 1e-6
+                        or progress <= split - .01):
+                    raise AssertionError("Outside the release window: " + trace)
+                needle = trace
+        for other in step.get("also", []):
+            expect(pid, other, before.count(other))
+            output.append(other)
+        output.append(needle)
+        print(skin, needle, flush=True)
+    return {"skin": skin, "passed": output}
+
+
+if (shell("getprop ro.product.model"), shell("getprop ro.product.device")) != ("25032RP42C", "jinghu"):
+    raise SystemExit("Wrong device")
+if shell("wm user-rotation") != "lock 1":
+    raise SystemExit("Requires the original landscape lock")
+cases = [c for c in spec["cases"] if not args.only or args.only in c["skin"]]
+if not cases:
+    p.error("No matching scenario")
+audit = Path("build/motion-audit")
+audit.mkdir(exist_ok=True, parents=True)
+failures = []
+with (audit / "touch-v1.jsonl").open("a", encoding="utf8") as result:
+    for case in cases:
+        try:
+            report = replay(case)
+        except AssertionError as error:
+            check_focus(shell("pidof " + pkg))
+            report = {"skin": case["skin"], "error": str(error)}
+            failures.append(report)
+            print(report, flush=True)
+        result.write(json.dumps(report) + "\n")
+        result.flush()
+if failures:
+    raise SystemExit(f"{len(failures)} scenario(s) failed")
+print(len(cases), "passed")

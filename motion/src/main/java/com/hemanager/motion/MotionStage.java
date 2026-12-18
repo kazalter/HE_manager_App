@@ -29,13 +29,14 @@ final class MotionStage extends ApplicationAdapter {
     private int samples;
     private boolean autoLens;
     private TouchPlan plan;
+    private AudioTimeline audioTimeline;
     private final Vector3 point = new Vector3();
     boolean hints, paused, adjusting;
     float speed = 1;
     private boolean waitingBody, prepared;
     private float bodyWait;
     private boolean loading, ready, disposed;
-    private float cutTime, cutLength;
+    private float cutTime, cutLength, handoff;
     private long statsAt, updates, draws, frames, flushes;
     private JSONObject change;
 
@@ -225,7 +226,7 @@ final class MotionStage extends ApplicationAdapter {
                                 cut = bridge;
                                 fit(cut);
                                 prepared = true;
-                                cutTime = 0;
+
                                 org.json.JSONArray list = current.scene.data.optJSONArray("scenes");
                                 boolean returning = false;
                                 for (int i = 0; list != null && i < list.length(); i++) {
@@ -236,8 +237,18 @@ final class MotionStage extends ApplicationAdapter {
                                     }
                                 }
                                 cut.transition(returning);
-                                float duration = cut.state.getCurrent(0).getAnimationEnd();
-                                cut.state.getCurrent(0).setTimeScale(duration / cutLength);
+                                cut.state.getCurrent(0).setTimeScale(0);
+                                handoff = cutLength * cut.handoffFraction();
+                                // Do not play a short fade to completion while the old body
+                                // is still performing a longer action.
+                                cutTime =
+                                        waitingBody
+                                                ? Math.min(
+                                                        0,
+                                                        handoff
+                                                                - Math.min(
+                                                                        12, plan.bodyRemaining()))
+                                                : 0;
                             },
                             error -> {
                                 Log.w("HEMotion", "Cut unavailable");
@@ -287,6 +298,7 @@ final class MotionStage extends ApplicationAdapter {
         target = null;
         TouchPlan old = plan;
         plan = new TouchPlan(current, owner, this::load);
+        audioTimeline = new AudioTimeline(current);
         owner.panel(null);
         if (mode.equals("play")) {
             library.watched(current.scene.id);
@@ -390,6 +402,7 @@ final class MotionStage extends ApplicationAdapter {
         current.rewind(false);
         fit(current);
         plan = new TouchPlan(current, owner, this::load);
+        audioTimeline = new AudioTimeline(current);
         plan.overlay();
         owner.info("");
     }
@@ -438,10 +451,16 @@ final class MotionStage extends ApplicationAdapter {
         if ((mode.equals("cycle") || mode.equals("sync") || mode.equals("async"))
                 && !loading
                 && sceneTime > 4) plan.nextScene();
-        if (cut != null) cutTime += dt;
-        if (prepared && (cut == null || cutTime >= cutLength * .5f)) {
+        if (cut != null) {
+            cutTime += dt;
+            if (prepared && cutTime > handoff) cutTime = handoff;
+            var entry = cut.state.getCurrent(0);
+            entry.setTrackTime(entry.getAnimationEnd() * Math.max(0, cutTime) / cutLength);
+        }
+        if (prepared) {
             bodyWait += dt;
-            if (!waitingBody || !plan.busy() || bodyWait >= 12) swap();
+            if ((cut == null || cutTime >= handoff)
+                    && (!waitingBody || !plan.busy() || bodyWait >= 12)) swap();
         }
         if (cut != null && cutTime >= cutLength && target == null) {
             loader.recycle(cut);
@@ -453,8 +472,9 @@ final class MotionStage extends ApplicationAdapter {
             input.beginSingle(false);
             if (mode.equals("script")) plan.replay();
             plan.tick(dt);
+            audioTimeline.apply(current, owner.audioTime, begin, owner);
             current.update(dt);
-            if (cut != null) cut.update(dt);
+            if (cut != null && cutTime >= 0) cut.update(dt);
         }
         long after = System.nanoTime();
         if (!mode.equals("update")) {
@@ -469,7 +489,7 @@ final class MotionStage extends ApplicationAdapter {
             flushes += batch.renderCalls;
             drawLens();
             plan.props.draw(batch, shapes);
-            if (cut != null) cut.draw(batch);
+            if (cut != null && cutTime >= 0) cut.draw(batch);
             if (hints && !loading) plan.draw(shapes);
         }
         long end = System.nanoTime();
@@ -512,13 +532,14 @@ final class MotionStage extends ApplicationAdapter {
     }
 
     private void advanceSample(boolean failure) {
-        String next = owner.sample(requested, failure);
+        String next = owner.sample(requested, failure, current, batch);
         if (next == null) return;
         if (current != null) current.dispose();
         if (phone != null) phone.dispose();
         if (lens != null) lens.dispose();
         current = lens = null;
         plan = null;
+        audioTimeline = null;
         phone = null;
         samples = 0;
         load(next, null);

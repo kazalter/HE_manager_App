@@ -100,11 +100,16 @@ def measure(tag):
         if web
         else r"([\da-f]+ SurfaceView\[" + suffix + r"\]\(BLAST\)#\d+)"
     )
-    layer = re.search(pattern, layer_list)
-    if not layer:
+    # The previous QA process may leave a retiring surface in the list after
+    # am start -S. Pick the newest layer and require the original foreground PID.
+    layers = re.findall(pattern, layer_list)
+    if not layers:
         raise RuntimeError("no matching QA surface")
-    layer = layer.group(1)
+    layer = max(layers, key=lambda name: int(name.rsplit("#", 1)[1]))
     time.sleep(2)
+    if (shell("pidof " + pkg) != pid
+            or pkg + "/" + activity not in shell("dumpsys window | grep mCurrentFocus=")):
+        raise RuntimeError("QA foreground changed")
     print(
         "collect",
         tag,

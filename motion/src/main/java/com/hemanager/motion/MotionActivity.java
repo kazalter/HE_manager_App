@@ -312,7 +312,11 @@ public class MotionActivity extends AndroidApplication
         setContentView(frame);
     }
 
-    String sample(String id, boolean failed) {
+    String sample(
+            String id,
+            boolean failed,
+            Rig rig,
+            com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch batch) {
         return null;
     }
 
@@ -446,7 +450,15 @@ public class MotionActivity extends AndroidApplication
                 java.util.Locale.ROOT, "%02d:%02d", millis / 60000, millis / 1000 % 60);
     }
 
-    public void track(boolean visible, boolean playing, int position, int duration) {
+    volatile AudioTimeline.Sample audioTime;
+
+    public void track(String scene, boolean playing, int position, int duration) {
+        boolean visible = scene != null;
+        audioTime =
+                visible
+                        ? new AudioTimeline.Sample(
+                                scene, position, duration, playing ? speed : 0, System.nanoTime())
+                        : null;
         if (trackBar == null) return;
         if (visible != (trackBar.getVisibility() == View.VISIBLE)) {
             trackBar.setVisibility(visible ? View.VISIBLE : View.GONE);
