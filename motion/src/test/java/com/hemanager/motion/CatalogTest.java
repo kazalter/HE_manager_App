@@ -105,6 +105,12 @@ public class CatalogTest {
                 }
                 int landscape = count(rig, plan, 3200, 2136),
                         portrait = count(rig, plan, 2136, 3200);
+                assertEquals(id + " tablet landscape", plan.visibleCount(), landscape);
+                assertEquals(id + " tablet portrait", plan.visibleCount(), portrait);
+                assertEquals(
+                        id + " phone landscape", plan.visibleCount(), count(rig, plan, 2400, 1080));
+                assertEquals(
+                        id + " phone portrait", plan.visibleCount(), count(rig, plan, 1080, 2400));
                 var origin = new com.badlogic.gdx.math.Vector2();
                 var span = new com.badlogic.gdx.math.Vector2();
                 rig.skeleton.getBounds(origin, span, new com.badlogic.gdx.utils.FloatArray());
@@ -198,6 +204,21 @@ public class CatalogTest {
                                 w,
                                 h);
                 if (pos.x >= 0 && pos.x < w && pos.y >= 0 && pos.y < h) {
+                    // Quantize to physical touch pixels. Y is top-down on the host.
+                    // Use an independent inverse of the centred orthographic projection.
+                    for (float quality : new float[] {1f, .75f}) {
+                        int px = Math.round(Math.round(pos.x) * quality);
+                        int py = Math.round(Math.round(h - pos.y) * quality);
+                        float x =
+                                rig.camera.position.x
+                                        + (px / (quality * w) - .5f) * rig.camera.viewportWidth;
+                        float y =
+                                rig.camera.position.y
+                                        - (py / (quality * h) - .5f) * rig.camera.viewportHeight;
+                        assertTrue(
+                                rig.scene.id + "/" + a.optString("id") + " at " + w + "x" + h,
+                                Rules.hit(r, x, y));
+                    }
                     inside++;
                     break;
                 }

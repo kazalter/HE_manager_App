@@ -41,10 +41,9 @@ final class Rig {
             String first = data.getAnimations().first().getName();
             for (Animation anim : data.getAnimations()) {
                 String n = anim.getName().toLowerCase(Locale.ROOT);
-                if (n.equals("idle")
-                        || n.equals("idle1")
-                        || n.startsWith("idle") && !first.startsWith("idle"))
-                    first = anim.getName();
+                if (n.startsWith("idle")
+                        && (!first.regionMatches(true, 0, "idle", 0, 4)
+                                || Rules.clipOrder(n, first) < 0)) first = anim.getName();
                 if (n.equals("idle")) break;
             }
             idle = first;

@@ -55,6 +55,29 @@ final class Rules {
         return min == 0 ? !exists : exists && value >= min;
     }
 
+    // Compare numeric runs without parsing potentially long export suffixes into integers.
+    static int clipOrder(String a, String b) {
+        int i = 0, j = 0;
+        while (i < a.length() && j < b.length()) {
+            char x = Character.toLowerCase(a.charAt(i)), y = Character.toLowerCase(b.charAt(j));
+            if (x >= '0' && x <= '9' && y >= '0' && y <= '9') {
+                int p = i, q = j;
+                while (i < a.length() && a.charAt(i) >= '0' && a.charAt(i) <= '9') i++;
+                while (j < b.length() && b.charAt(j) >= '0' && b.charAt(j) <= '9') j++;
+                while (p < i - 1 && a.charAt(p) == '0') p++;
+                while (q < j - 1 && b.charAt(q) == '0') q++;
+                int cmp = Integer.compare(i - p, j - q);
+                if (cmp == 0) cmp = a.substring(p, i).compareTo(b.substring(q, j));
+                if (cmp != 0) return cmp;
+            } else {
+                if (x != y) return x - y;
+                i++;
+                j++;
+            }
+        }
+        return (a.length() - i) - (b.length() - j);
+    }
+
     static String idleName(JSONObject idle) {
         return idle.optString("anim", "");
     }

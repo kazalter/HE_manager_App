@@ -222,9 +222,11 @@ final class TouchPlan implements Challenge.Player {
                 throw new IllegalStateException(impossible);
             }
         }
-        if (!inferred)
+        if (!inferred) {
             for (Animation clip : rig.skeleton.getData().getAnimations())
                 if (clip.getName().matches("(?i)(click|touch|tap).*")) taps.add(clip.getName());
+            Collections.sort(taps, Rules::clipOrder);
+        }
     }
 
     private boolean entering() {
@@ -352,6 +354,13 @@ final class TouchPlan implements Challenge.Player {
 
     private boolean play(JSONObject a, boolean force, int restored, boolean automatic) {
         if (a == null || restored == 0 && !allowed(a, force)) return false;
+        JSONObject change = restored == 0 ? a.optJSONObject("switch") : null;
+        // A direct scene hotspot (e.g. ASMR) has no body animation or bridge to wait for.
+        if (change != null && change.optInt("ms") == 0 && !change.has("via")) {
+            if (!force && !automatic && !visible(a)) return false;
+            switcher.change(change.optString("target"), change);
+            return true;
+        }
         String id = a.optString("id");
         int track = Rules.track(a);
         Layer old = layer(track);
@@ -378,11 +387,6 @@ final class TouchPlan implements Challenge.Player {
             old.target = 1;
             debounce = now + .5f;
             pose(old);
-            return true;
-        }
-        JSONObject change = restored == 0 ? a.optJSONObject("switch") : null;
-        if (change != null && change.optInt("ms") == 0) {
-            switcher.change(change.optString("target"), change);
             return true;
         }
         JSONArray reset = restored == 0 ? a.optJSONArray("reset7") : null;
@@ -422,7 +426,11 @@ final class TouchPlan implements Challenge.Player {
             l.entry.setMixDuration(a.optInt("noFade") == 1 || restored > 0 ? 0 : .2f);
             l.entry.setTimeScale(0);
             l.ignorePanel = exiting;
-            l.manual = a.optJSONObject("drag") != null && !force;
+            l.manual =
+                    a.optJSONObject("drag") != null
+                            && a.optInt("gesture") != 0
+                            && !automatic
+                            && !force;
             if (l.manual) l.entry.setMixDuration(0);
             for (Animation.Timeline t : l.entry.getAnimation().getTimelines())
                 if (t instanceof Animation.EventTimeline line) l.cues = line.getEvents();
@@ -764,7 +772,9 @@ final class TouchPlan implements Challenge.Player {
                 props.restore(pressed);
                 if (exists(pressed.optString("name"))) start(pressed, true, 0);
                 owner.trace("prop restored");
-            } else if (tap && !pressed.has("object") && pressed.optJSONObject("drag") == null)
+            } else if (tap
+                    && !pressed.has("object")
+                    && (pressed.optJSONObject("drag") == null || pressed.optInt("gesture") == 0))
                 start(pressed, false, 0);
         }
         lensHeld = false;

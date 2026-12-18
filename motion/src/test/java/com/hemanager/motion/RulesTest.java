@@ -68,6 +68,14 @@ public class RulesTest {
     }
 
     @Test
+    public void clipsPreferPrimaryIdleAndNaturalNumericSuffixes() {
+        assertTrue(Rules.clipOrder("Idle", "idle1") < 0);
+        assertTrue(Rules.clipOrder("click2_1", "click10") < 0);
+        assertTrue(Rules.clipOrder("click2_08", "click2_100") < 0);
+        assertEquals(0, Rules.clipOrder("Tap01", "tap1"));
+    }
+
+    @Test
     public void rejectNonCatalogPaths() throws Exception {
         Library.checkId("a_01-2");
         assertThrows(java.io.IOException.class, () -> Library.checkId(".."));

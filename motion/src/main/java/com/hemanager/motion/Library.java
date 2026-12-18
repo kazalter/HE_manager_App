@@ -98,7 +98,11 @@ public final class Library {
     }
 
     private volatile String token = "";
-    private volatile boolean closed;
+    private volatile boolean closed, expired;
+
+    public boolean expired() {
+        return expired;
+    }
 
     public Library(Context context, String server, String account) throws Exception {
         this.context = context.getApplicationContext();
@@ -135,7 +139,10 @@ public final class Library {
         Response r = call.execute();
         if (r.isSuccessful() && r.body() != null) return r;
         r.close();
-        if (r.code() == 401) throw new Expired();
+        if (r.code() == 401) {
+            expired = !token.isEmpty();
+            throw new Expired();
+        }
         throw new IOException("HE 请求失败 HTTP " + r.code());
     }
 
@@ -203,10 +210,13 @@ public final class Library {
         if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory())
             throw new IOException("无法创建缓存");
         File path = new File(folder, name);
-        long age = System.currentTimeMillis() - path.lastModified();
-        if (path.isFile() && path.length() > 0 && age >= 0 && age < TimeUnit.HOURS.toMillis(1))
-            return path;
+        if (fresh(path)) return path;
         return transfer(id, name, audio, progress, part, folder, path);
+    }
+
+    private static boolean fresh(File path) {
+        long age = System.currentTimeMillis() - path.lastModified();
+        return path.isFile() && path.length() > 0 && age >= 0 && age < TimeUnit.HOURS.toMillis(1);
     }
 
     private static boolean validFile(String name) {
@@ -216,6 +226,8 @@ public final class Library {
     AudioSource stream(String id, String name) throws IOException {
         checkId(id);
         if (!validFile(name)) throw new IOException("无效音轨");
+        // Do not probe the server again when a non-Range host already supplied a full file.
+        if (fresh(new File(cache, id + "/voice/" + name))) return null;
         return new AudioSource(http, request(ROOT + id + "/files/voice/" + name).build());
     }
 
@@ -253,7 +265,7 @@ public final class Library {
                                                 : size / 1024 + " KiB"));
                     }
                 }
-                if (size == 0) throw new IOException("空素材");
+                if (size == 0 || total >= 0 && size != total) throw new IOException("素材下载不完整");
             }
             if (closed || !tmp.renameTo(path)) throw new IOException("无法保存缓存");
             return path;

@@ -162,6 +162,40 @@ public class PlaybackTest implements TouchPlan.Output {
     }
 
     @Test
+    public void zeroGestureWithDragMetadataIsStillATap() throws Exception {
+        TouchPlan p =
+                scene(
+                        "[{id:'10',type:9,name:'step',gesture:0,drag:{stopTime:3},"
+                                + "rects:[[0,0,20,20,0]],audio:[{text:'tap'}]}]");
+        assertTrue(p.down(0, 0, 10, 10, clock));
+        p.up(10, 10);
+        assertEquals(Arrays.asList("tap"), speech);
+        run(p, 10);
+        assertEquals(-1, p.progress(10));
+        run(p, 35);
+        assertEquals(0, p.progress(10));
+    }
+
+    @Test
+    public void repeatWindowIsBoundedAndResumesAutomatically() throws Exception {
+        TouchPlan p =
+                scene(
+                        "[{id:'2',name:'step',actions:{stopPerc:0.4,stopLimit:0.6,stopTime:1,stopCount:1}}]");
+        assertTrue(p.trigger(2, true));
+        assertFalse(p.trigger(2, true));
+        run(p, 22);
+        assertTrue(p.busy());
+        assertTrue(p.trigger(2, true));
+        run(p, 2);
+        assertFalse(p.trigger(2, true));
+        run(p, 27);
+        assertFalse(p.busy());
+        assertTrue(p.trigger(2, true));
+        run(p, 95);
+        assertFalse(p.busy());
+    }
+
+    @Test
     public void dropDistanceIsMeasuredAtObjectCenter() throws Exception {
         JSONObject prop = new JSONObject("{targets:[[12,7,'hit']],radius:5}");
         assertEquals("hit", Rules.target(prop, 10, 6));

@@ -253,6 +253,10 @@ final class MotionStage extends ApplicationAdapter {
         if (target != null) target.dispose();
         cut = target = null;
         loading = false;
+        if (library.expired() && mode.equals("play")) {
+            owner.runOnUiThread(owner::finish);
+            return;
+        }
         Log.e("HEMotion", "Stage failed", e);
         if ("sweep".equals(mode)) {
             advanceSample(true);
@@ -332,7 +336,7 @@ final class MotionStage extends ApplicationAdapter {
         if (scenes) {
             org.json.JSONArray list = current.scene.data.optJSONArray("scenes");
             if (list == null) {
-                owner.info("这套装束只有一个场景");
+                owner.notice("这套装束只有一个场景");
                 return;
             }
             for (int i = 0; i < list.length(); i++) {
@@ -363,7 +367,7 @@ final class MotionStage extends ApplicationAdapter {
                                                     () -> {
                                                         if (current != selected || loading) return;
                                                         if (paused) {
-                                                            owner.info("请先恢复播放");
+                                                            owner.notice("请先恢复播放");
                                                             return;
                                                         }
                                                         if (scenes) {

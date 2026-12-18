@@ -102,7 +102,7 @@ public class MotionActivity extends AndroidApplication
     private SharedPreferences prefs;
     private int quality, rate;
     private float volume, speed;
-    private boolean stopped, enabledStats;
+    private boolean stopped, enabledStats, trackWasPaused;
     private long deadline;
     private final Choreographer.FrameCallback pacer =
             new Choreographer.FrameCallback() {
@@ -229,7 +229,8 @@ public class MotionActivity extends AndroidApplication
                     v -> {
                         stopped = !stopped;
                         ((TextView) v).setText(stopped ? "播放" : "暂停");
-                        voice.pause(stopped);
+                        if (stopped) trackWasPaused = voice.paused();
+                        if (stopped || !trackWasPaused) voice.pause(stopped);
                         boolean value = stopped;
                         postRunnable(
                                 () -> {
@@ -343,6 +344,14 @@ public class MotionActivity extends AndroidApplication
 
     private String caption = "", progress = "";
 
+    void notice(String text) {
+        runOnUiThread(
+                () -> {
+                    if (!isDestroyed() && !isFinishing())
+                        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+                });
+    }
+
     void info(String line) {
         runOnUiThread(
                 () -> {
@@ -450,8 +459,10 @@ public class MotionActivity extends AndroidApplication
             seek.setMax(duration);
             seek.setProgress(position);
         }
-        trackPlay.setText(playing ? "暂停" : "继续");
-        trackTime.setText(getString(R.string.motion_time, time(position), time(duration)));
+        String action = playing ? "暂停" : "继续";
+        if (!action.contentEquals(trackPlay.getText())) trackPlay.setText(action);
+        String label = getString(R.string.motion_time, time(position), time(duration));
+        if (!label.contentEquals(trackTime.getText())) trackTime.setText(label);
     }
 
     public void caption(String text) {

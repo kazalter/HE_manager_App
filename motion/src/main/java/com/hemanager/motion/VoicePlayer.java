@@ -29,6 +29,7 @@ final class VoicePlayer {
     private MediaPlayer player;
     private AudioSource source;
     private int generation;
+    private java.util.concurrent.Future<?> transfer;
     private boolean ready, paused, manual, focus, foreground;
     private long last;
     private float captionLeft, speed = 1, volume = 1;
@@ -69,6 +70,10 @@ final class VoicePlayer {
     void stop() {
         generation++;
         main.removeCallbacks(clock);
+        if (transfer != null) {
+            transfer.cancel(true);
+            transfer = null;
+        }
         ready = false;
         paused = false;
         if (source != null) {
@@ -145,82 +150,88 @@ final class VoicePlayer {
         caption(text);
         if (file.isEmpty() || !track && volume == 0) return;
         if (track) host.caption("正在准备音轨…");
-        io.execute(
-                () -> {
-                    try {
-                        AudioSource stream = track ? library.stream(id, file) : null;
-                        boolean ranged = stream != null && stream.open();
-                        File local = ranged ? null : library.voice(id, file);
-                        main.post(
-                                () -> {
-                                    if (ticket != generation || !foreground) {
-                                        if (stream != null) stream.close();
-                                        return;
-                                    }
-                                    try {
-                                        player = new MediaPlayer();
-                                        if (ranged) {
-                                            source = stream;
-                                            player.setDataSource(source);
-                                        } else player.setDataSource(local.getPath());
-                                        player.setOnPreparedListener(
-                                                mp -> {
-                                                    if (mp != player || !foreground) return;
-                                                    focus =
-                                                            manager.requestAudioFocus(
-                                                                            listener,
-                                                                            AudioManager
-                                                                                    .STREAM_MUSIC,
-                                                                            track
-                                                                                    ? AudioManager
-                                                                                            .AUDIOFOCUS_GAIN
-                                                                                    : AudioManager
-                                                                                            .AUDIOFOCUS_GAIN_TRANSIENT)
-                                                                    == AudioManager
-                                                                            .AUDIOFOCUS_REQUEST_GRANTED;
-                                                    if (!focus) {
-                                                        unavailable(ticket, text);
-                                                        return;
-                                                    }
-                                                    ready = true;
-                                                    mp.setVolume(volume, volume);
-                                                    if (!paused) {
-                                                        applySpeed();
-                                                        mp.start();
-                                                    }
-                                                    caption(text);
-                                                    Log.i(
-                                                            "HEMotion",
-                                                            "voice ready manual=" + manual);
-                                                });
-                                        player.setOnCompletionListener(
-                                                mp -> {
-                                                    if (mp == player) {
-                                                        if (manual) stop();
-                                                        else {
-                                                            ready = false;
-                                                            player.release();
-                                                            player = null;
-                                                            if (focus)
-                                                                manager.abandonAudioFocus(listener);
-                                                            focus = false;
-                                                        }
-                                                    }
-                                                });
-                                        player.setOnErrorListener(
-                                                (mp, what, extra) -> {
-                                                    unavailable(ticket, text);
-                                                    return true;
-                                                });
-                                        player.prepareAsync();
-                                    } catch (Exception failure) {
-                                        unavailable(ticket, text);
-                                    }
-                                });
-                    } catch (Exception failure) {
-                        main.post(() -> unavailable(ticket, text));
-                    }
-                });
+        transfer =
+                io.submit(
+                        () -> {
+                            try {
+                                AudioSource stream = track ? library.stream(id, file) : null;
+                                boolean ranged = stream != null && stream.open();
+                                if (Thread.currentThread().isInterrupted()) {
+                                    if (stream != null) stream.close();
+                                    return;
+                                }
+                                File local = ranged ? null : library.voice(id, file);
+                                main.post(
+                                        () -> {
+                                            if (ticket != generation || !foreground) {
+                                                if (stream != null) stream.close();
+                                                return;
+                                            }
+                                            try {
+                                                player = new MediaPlayer();
+                                                if (ranged) {
+                                                    source = stream;
+                                                    player.setDataSource(source);
+                                                } else player.setDataSource(local.getPath());
+                                                player.setOnPreparedListener(
+                                                        mp -> {
+                                                            if (mp != player || !foreground) return;
+                                                            focus =
+                                                                    manager.requestAudioFocus(
+                                                                                    listener,
+                                                                                    AudioManager
+                                                                                            .STREAM_MUSIC,
+                                                                                    track
+                                                                                            ? AudioManager
+                                                                                                    .AUDIOFOCUS_GAIN
+                                                                                            : AudioManager
+                                                                                                    .AUDIOFOCUS_GAIN_TRANSIENT)
+                                                                            == AudioManager
+                                                                                    .AUDIOFOCUS_REQUEST_GRANTED;
+                                                            if (!focus) {
+                                                                unavailable(ticket, text);
+                                                                return;
+                                                            }
+                                                            ready = true;
+                                                            mp.setVolume(volume, volume);
+                                                            if (!paused) {
+                                                                applySpeed();
+                                                                mp.start();
+                                                            }
+                                                            caption(text);
+                                                            Log.i(
+                                                                    "HEMotion",
+                                                                    "voice ready manual=" + manual);
+                                                        });
+                                                player.setOnCompletionListener(
+                                                        mp -> {
+                                                            if (mp == player) {
+                                                                if (manual) stop();
+                                                                else {
+                                                                    ready = false;
+                                                                    player.release();
+                                                                    player = null;
+                                                                    if (focus)
+                                                                        manager.abandonAudioFocus(
+                                                                                listener);
+                                                                    focus = false;
+                                                                }
+                                                            }
+                                                        });
+                                                player.setOnErrorListener(
+                                                        (mp, what, extra) -> {
+                                                            unavailable(ticket, text);
+                                                            return true;
+                                                        });
+                                                player.prepareAsync();
+                                            } catch (Exception failure) {
+                                                unavailable(ticket, text);
+                                            }
+                                        });
+                            } catch (Exception failure) {
+                                main.post(() -> unavailable(ticket, text));
+                            }
+                        });
     }
 
     private void unavailable(int ticket, String text) {

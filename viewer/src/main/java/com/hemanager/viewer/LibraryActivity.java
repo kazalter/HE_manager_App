@@ -677,14 +677,18 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (opened && refresh != null) {
+        if (library != null
+                && (session == null || library != session.client || library.expired())) {
+            if (session != null && library == session.client && library.expired()) {
+                Library.forget(this);
+                Toast.makeText(this, "登录已失效，请重新连接媒体库", Toast.LENGTH_LONG).show();
+            }
+            disconnect();
+            login();
+        } else if (opened && refresh != null) {
             opened = false;
             absent.clear();
             refresh.run();
-        }
-        if (library != null && (session == null || library != session.client)) {
-            disconnect();
-            login();
         }
     }
 
@@ -700,6 +704,7 @@ public final class LibraryActivity extends Activity {
         refresh = null;
         tabs.clear();
         group = 0;
+        opened = false;
         library = null;
         catalog = null;
         filter = null;
