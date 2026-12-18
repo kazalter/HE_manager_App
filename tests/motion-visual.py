@@ -143,26 +143,54 @@ def main():
                          ("idle", [row for row in rows if row["kind"] == "idle"])]:
         sheets(out, name, sample)
     with (out / "index.html").open("w", encoding="utf8") as index:
-        index.write('<meta charset=utf-8><title>HE Viewer · 画面复查</title>'
-                    '<style>body{background:#10151d;color:#edf2f9;font:14px system-ui}'
-                    'figure{width:320px;display:inline-block;margin:8px;vertical-align:top;overflow-wrap:anywhere}'
-                    'img{width:100%;height:215px;object-fit:contain}b{color:#ffc48a}</style>')
-        index.write(f'<h2>{len(rows)} 帧 · {len(flagged)} 帧待复查</h2>'
-                    '<input placeholder="编号 / 动作 / 异常" oninput="filterRows()">'
-                    '<label><input type=checkbox onchange="filterRows()">只看标记</label>'
-                    '<script>function filterRows(){let [q,b]=document.querySelectorAll("input");'
-                    'for(let f of document.querySelectorAll("figure")) f.style.display='
-                    '(!b.checked||f.querySelector("b").textContent)&&f.textContent.toLowerCase().includes('
-                    'q.value.toLowerCase())?"inline-block":"none"}</script><div>')
+        index.write("""<!doctype html><html lang=zh-CN><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>HE Viewer · 画面复查</title>
+<style>
+*{box-sizing:border-box}body{background:#10151d;color:#edf2f9;font:14px system-ui;margin:0}
+header{position:sticky;top:0;background:#10151df7;padding:14px 18px;border-bottom:1px solid #344155}
+nav{display:flex;gap:16px;align-items:center;flex-wrap:wrap}h2{font-size:19px;margin:0 0 12px}
+input,select{padding:8px;font:inherit;border:1px solid #405065;background:#182435;color:inherit;border-radius:6px}
+main{padding:15px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:20px 14px}
+figure{margin:0;overflow-wrap:anywhere}figcaption{line-height:1.55}img{width:100%;aspect-ratio:3/2;object-fit:contain}
+b{color:#ffc48a}a,output{color:#82e6cc}small{color:#b5c1d1}label{cursor:pointer}
+</style><header>""")
+        index.write(f'<h2>HE Viewer · {len(rows)} 帧 · {len(flagged)} 帧待复查</h2>')
+        index.write('<nav><input type=search id=q placeholder="编号 / 动作 / 异常"><select id=kind aria-label="帧类型">'
+                    '<option value="">全部类型</option>')
+        for key, label in [("idle", "待机"), ("intro", "入场"), ("alternate", "其他待机"), ("clip", "动作"),
+                           ("forward", "正向交接"), ("back", "反向交接"), ("single", "单色对照")]:
+            if counts[key]:
+                index.write(f'<option value="{key}">{label} · {counts[key]}</option>')
+        index.write('</select><label><input type=checkbox id=flag>只看待复查</label>'
+                    '<label><input type=checkbox id=changed>有前后对照</label><output></output></nav></header><main>')
         for row in rows:
             title = html.escape(f'{row["id"]} · {row["kind"]} / {row["clip"]} · {row["seconds"]:.3f}s')
-            link = html.escape(row["path"])
-            ref = html.escape(row.get("before", ""))
-            badge = f'<a href="{ref}">对照帧</a> · ' if ref else ""
-            index.write(f'<figure><a href="{link}"><img loading=lazy src="{link}"></a>'
-                        f'<figcaption>{title}<br>{badge}{html.escape(row["source"])}<br>'
-                        f'<b>{", ".join(row["flags"])}</b></figcaption></figure>')
-        index.write("</div>")
+            link = html.escape(row["path"], quote=True)
+            ref = html.escape(row.get("before", ""), quote=True)
+            badge = f'<a href="{ref}">调整前</a> · ' if ref else ""
+            # Single-colour controls are comparisons only. Match the review contact sheets.
+            flags = [] if row["kind"] == "single" else row["flags"]
+            index.write(f'<figure data-kind="{html.escape(row["kind"], quote=True)}" data-review="{int(bool(flags))}" '
+                        f'data-compare="{int(bool(ref))}"><a href="{link}"><img loading=lazy src="{link}" alt="{title}"></a>'
+                        f'<figcaption>{title}<br>{badge}<small>{html.escape(row["source"])}</small><br>'
+                        f'<b>{html.escape(", ".join(flags))}</b></figcaption></figure>')
+        index.write("""</main><script>
+const get = id => document.getElementById(id);
+const items = [...document.querySelectorAll('figure')].map(f => [f, f.textContent.toLowerCase()]);
+function filterRows() {
+  let visible = 0;
+  const query = get('q').value.trim().toLowerCase(), kind = get('kind').value;
+  for (let [f, text] of items) {
+    f.hidden = (get('flag').checked && f.dataset.review !== '1') ||
+               (get('changed').checked && f.dataset.compare !== '1') ||
+               (kind && f.dataset.kind !== kind) || !text.includes(query);
+    if (!f.hidden) visible++;
+  }
+  document.querySelector('output').textContent = '显示 ' + visible + ' 帧';
+}
+document.querySelector('nav').addEventListener('input', filterRows);
+filterRows();
+</script></html>""")
     print(counts, len(flagged), Counter(f for row in flagged for f in row["flags"]))
 
 
