@@ -33,6 +33,27 @@ public class FramingTest {
     }
 
     @Test
+    public void detachedArtDoesNotShrinkTheVisibleStage() {
+        Box export = new Box(-280, -50, 400, 100);
+        Box composition = new Box(-90, -50, 180, 100);
+        Box base = new Box(-95, -40, 155, 80);
+        assertTrue(Framing.excessive(export, composition));
+        assertFalse(Framing.excessive(composition, composition));
+        assertEquals(new Box(-98, -50, 191, 100), Framing.refine(export, composition, base));
+        assertEquals(export, Framing.refine(export, composition, new Box(100, 0, 20, 20)));
+        assertEquals(export, Framing.refine(export, composition, null));
+        assertEquals(export, Framing.refine(export, composition, export));
+    }
+
+    @Test
+    public void portraitStageKeepsInteractionExtentAndOverscan() {
+        Box stage = new Box(-1280, -720, 2560, 1440);
+        assertEquals(0, Framing.stageInset(stage, 1700, 2136));
+        assertEquals(280, Framing.stageInset(stage, 2560f * 800 / 360, 800), 1);
+        assertEquals(0, Framing.stageInset(new Box(0, 0, 2560, 3200), 3000, 800));
+    }
+
+    @Test
     public void zoomAroundFingerAndPanWithViewportScale() {
         Framing v = new Framing();
         v.move(100, 50, 110, 60, 2, 3);

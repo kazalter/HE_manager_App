@@ -93,7 +93,7 @@ final class PhoneLens {
             shader.setUniformf("u_rect", x, y, w, h);
             shader.setUniformf("u_pma", layer.scene.pma ? 1f : 0f);
         }
-        layer.draw(batch);
+        layer.drawLayer(batch, false);
         Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
         if (shader != null) {
             batch.setShader(null);

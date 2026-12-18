@@ -12,6 +12,40 @@ final class Framing {
         }
     }
 
+    // Only reconsider exports far outside the authored camera. A normal portrait,
+    // a four-sided mask and a shared multi-scene camera keep their existing framing.
+    static boolean excessive(Box exported, Box prefab) {
+        if (prefab == null || !exported.valid() || !prefab.valid()) return false;
+        float shiftX = Math.abs(exported.x + exported.w / 2 - prefab.x - prefab.w / 2);
+        return exported.h > 2 * prefab.h || shiftX > .32f * prefab.w;
+    }
+
+    static Box include(Box box, Box content) {
+        float left = Math.min(box.x, content.x), bottom = Math.min(box.y, content.y);
+        float right = Math.max(box.x + box.w, content.x + content.w);
+        float top = Math.max(box.y + box.h, content.y + content.h);
+        return new Box(left, bottom, right - left, top - bottom);
+    }
+
+    static boolean intersects(Box a, Box b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    }
+
+    static Box refine(Box exported, Box prefab, Box base) {
+        if (base == null || !intersects(base, prefab)) return exported;
+        // Keep the entire authored window inside the original export. Only contract
+        // an axis if there is a large gap, leaving room for movement at the edge.
+        Box union = include(prefab, base);
+        float pad = Math.min(prefab.w, prefab.h) * .03f;
+        if (union.w >= exported.w * .8f && union.h >= exported.h * .8f) return exported;
+        float l = Math.max(exported.x, union.x - pad);
+        float b = Math.max(exported.y, union.y - pad);
+        float r = Math.min(exported.x + exported.w, union.x + union.w + pad);
+        float t = Math.min(exported.y + exported.h, union.y + union.h + pad);
+        Box result = new Box(l, b, r - l, t - b);
+        return result.valid() ? result : exported;
+    }
+
     static Box mask(List<Box> masks) {
         if (masks.size() != 4) return null;
         float left = Float.POSITIVE_INFINITY, right = -left, bottom = left, top = right;
@@ -92,6 +126,15 @@ final class Framing {
     float unit(Box box, int w, int h) {
         float x = box.w / w, y = box.h / h;
         return (mode == Mode.FILL ? Math.min(x, y) : Math.max(x, y)) / zoom;
+    }
+
+    // A shared landscape stage can park entire props outside the authored view.
+    // Keep overscan out to 3:2 (or the full interaction extent, whichever is larger)
+    // without changing projection, hit coordinates or the size of the character.
+    static int stageInset(Box region, float viewportHeight, int pixels) {
+        float extent = Math.max(region.h, region.w * (2f / 3));
+        if (viewportHeight <= extent || pixels <= 0) return 0;
+        return (int) ((1 - extent / viewportHeight) * pixels * .5f);
     }
 
     // Store offsets as fractions of the original frame, independent of pixels and orientation.

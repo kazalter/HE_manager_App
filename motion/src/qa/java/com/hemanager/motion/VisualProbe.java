@@ -32,7 +32,7 @@ final class VisualProbe {
         buffer = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, false);
     }
 
-    int capture(boolean cut) throws Exception {
+    int capture(boolean cut, boolean allClips) throws Exception {
         try {
             buffer.begin();
             rig.resize(buffer.getWidth(), buffer.getHeight());
@@ -60,7 +60,7 @@ final class VisualProbe {
                     if (lower.equals("in") || lower.startsWith("idle") && !name.equals(rig.idle))
                         names.add(name);
                     if (tap == null && lower.matches("(click|touch|tap).*")) tap = name;
-                    if (rig.twoColor()) names.add(name);
+                    if (allClips || rig.twoColor()) names.add(name);
                 }
                 if (tap != null) names.add(tap);
                 for (String name : names) {
@@ -110,8 +110,7 @@ final class VisualProbe {
         if (cut) Gdx.gl.glClearColor(.6f, .6f, .6f, 0);
         else Gdx.gl.glClearColor(.039f, .047f, .067f, 0);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-        if (kind.equals("single")) rig.drawSingle(batch);
-        else rig.draw(batch);
+        rig.draw(batch, kind.equals("single"));
         Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, buffer.getWidth(), buffer.getHeight());
         String file = frames.length() + ".png";
         try {

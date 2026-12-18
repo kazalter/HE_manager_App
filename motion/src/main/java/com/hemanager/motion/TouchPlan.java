@@ -28,6 +28,8 @@ final class TouchPlan implements Challenge.Player {
 
         void trace(String message);
 
+        default void hit(String scene, String action) {}
+
         int viewWidth();
 
         int pixelWidth();
@@ -707,6 +709,7 @@ final class TouchPlan implements Challenge.Player {
             if (zones == null || !visible(a)) continue;
             for (int j = 0; j < zones.length(); j++) {
                 if (!Rules.hit(zones.optJSONArray(j), x, y)) continue;
+                owner.hit(rig.scene.id, a.optString("id"));
                 pressed = a;
                 if (a.optJSONObject("object") != null) {
                     if (busy()) {

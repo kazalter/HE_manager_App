@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hemanager.motionaudit">
+   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+   <application android:allowBackup="false" android:label="HE Viewer pinch test"/>
+   <instrumentation android:name=".Login" android:targetPackage="com.hemanager.motionaudit" />
+</manifest>

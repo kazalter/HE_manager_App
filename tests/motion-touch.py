@@ -112,8 +112,15 @@ def replay(case):
             expect(pid, other, before.count(other))
             output.append(other)
         output.append(needle)
-        if step.get("action"):
-            observed.append({"skin": step.get("scene", skin), "id": step["action"]})
+        # Pair a new hit from this pointer with a new, independently checked outcome.
+        # A panel button, pinch or an automatically triggered clip isn't another hotspot.
+        if "tap" in step or "swipe" in step:
+            hits = re.findall(r"hit scene=([A-Za-z0-9_-]+) action=(\d+)", log(pid))
+            fresh = hits[before.count("hit scene="):]
+            if step.get("action") and fresh != [(step.get("scene", skin), step["action"])]:
+                raise AssertionError(f"Expected hotspot {step['action']}, got {fresh}")
+            for scene, action in fresh:
+                observed.append({"skin": scene, "id": action, "outcome": needle})
         print(skin, needle, flush=True)
     return {"skin": skin, "passed": output, "observed": observed}
 

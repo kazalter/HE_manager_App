@@ -82,19 +82,26 @@ def main():
     p.add_argument("run", help="Same --output as motion-sweep.py")
     p.add_argument("--portrait", action="store_true")
     p.add_argument("--compare", help="Optional prior QA run")
+    p.add_argument("--base", help="Include unchanged scenes from this run, marking the source of each frame")
     args = p.parse_args()
-    if not all(re.fullmatch("[a-zA-Z0-9_-]+", key) for key in [args.run, args.compare or "none"]):
+    if not all(re.fullmatch("[a-zA-Z0-9_-]+", key) for key in [args.run, args.compare or "none", args.base or "none"]):
         p.error("Invalid run")
     suffix = "-portrait" if args.portrait else "-visual"
     root = Path("build/motion-v3")
     out = root / (args.run + suffix)
     rows, counts = [], Counter()
     (out / "rgb").mkdir(exist_ok=True)
-    for src in [out, root / (args.run + "-forward" + suffix)]:
-        for file in sorted(src.glob("*/frames.json")):
+    for direction in ("", "-forward"):
+        sources = [root / (run + direction + suffix) for run in [args.base, args.run] if run]
+        files = {file.parent.name: file for src in sources for file in src.glob("*/frames.json")}
+        for key, file in sorted(files.items()):
             meta = json.loads(file.read_text("utf8"))
+            if meta["id"] != key or not re.fullmatch("[A-Za-z0-9_-]+", key):
+                raise ValueError("Invalid frame ID")
             before = None
             for frame in meta["frames"]:
+                if not re.fullmatch(r"[0-9]+[.]png", frame["file"]):
+                    raise ValueError("Invalid capture filename")
                 path = file.parent / frame["file"]
                 kind = frame["kind"]
                 counts[kind] += 1
@@ -104,19 +111,23 @@ def main():
                 # PNG alpha is a diagnostic channel. Do not let the HTML viewer multiply RGB again.
                 preview = Path("rgb") / (meta["id"] + "-" + frame["file"])
                 rgb.save(out / preview, compress_level=1)
-                row = dict(id=meta["id"], path=preview.as_posix(),
+                row = dict(id=meta["id"], path=preview.as_posix(), source=file.parents[1].name,
                            pma=meta["pma"], tint=meta["tint"], **frame, **values)
                 if kind == "single":
                     diff = np.abs(np.asarray(rgb, dtype=np.int16) - np.asarray(previous)).max(2)
                     row["tintPixels"] = int((diff > 5).sum())
                 if kind == "idle":
                     before = row
-                    if args.compare:
+                    if args.compare and file.parents[1] == out:
                         ref = root / (args.compare + suffix) / row["id"] / "frames.json"
                         if ref.exists() and json.loads(ref.read_text("utf8"))["frames"][0] == frame:
                             with Image.open(ref.parent / frame["file"]) as old:
                                 diff = np.abs(np.asarray(rgb, dtype=np.int16) - np.asarray(old.convert("RGB")))
-                                row["delta"] = round((diff.max(2) > 8).mean(), 4)
+                                row["delta"] = round(float((diff.max(2) > 8).mean()), 4)
+                                if row["delta"] > .001:
+                                    old_file = Path("rgb") / (row["id"] + "-before.png")
+                                    old.convert("RGB").save(out / old_file, compress_level=1)
+                                    row["before"] = old_file.as_posix()
                 elif before and kind != "single" and row["detail"] < .25 * before["detail"]:
                     row["flags"].append("detail-loss")
                 previous = rgb
@@ -146,8 +157,11 @@ def main():
         for row in rows:
             title = html.escape(f'{row["id"]} · {row["kind"]} / {row["clip"]} · {row["seconds"]:.3f}s')
             link = html.escape(row["path"])
+            ref = html.escape(row.get("before", ""))
+            badge = f'<a href="{ref}">对照帧</a> · ' if ref else ""
             index.write(f'<figure><a href="{link}"><img loading=lazy src="{link}"></a>'
-                        f'<figcaption>{title}<br><b>{", ".join(row["flags"])}</b></figcaption></figure>')
+                        f'<figcaption>{title}<br>{badge}{html.escape(row["source"])}<br>'
+                        f'<b>{", ".join(row["flags"])}</b></figcaption></figure>')
         index.write("</div>")
     print(counts, len(flagged), Counter(f for row in flagged for f in row["flags"]))
 

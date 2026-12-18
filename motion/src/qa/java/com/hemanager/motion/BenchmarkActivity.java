@@ -20,7 +20,10 @@ public final class BenchmarkActivity extends MotionActivity {
                 boolean portrait = getIntent().getBooleanExtra("portrait", false);
                 int w = portrait ? 360 : 768, h = portrait ? 800 : 512;
                 VisualProbe probe = new VisualProbe(root, rig, batch, w, h);
-                int count = probe.capture(getIntent().getBooleanExtra("cut", false));
+                int count =
+                        probe.capture(
+                                getIntent().getBooleanExtra("cut", false),
+                                getIntent().getBooleanExtra("allClips", false));
                 result = "frames=" + count + " gl=" + android.opengl.GLES20.glGetError();
             } catch (Exception e) {
                 android.util.Log.e("HEMotion", "Visual probe failed", e);
@@ -96,6 +99,11 @@ public final class BenchmarkActivity extends MotionActivity {
         android.util.Log.i("HEAudit", "done");
         runOnUiThread(this::finish);
         return null;
+    }
+
+    @Override
+    public void hit(String scene, String action) {
+        trace("hit scene=" + scene + " action=" + action);
     }
 
     @Override

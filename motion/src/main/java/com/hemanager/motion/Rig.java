@@ -1,5 +1,7 @@
 package com.hemanager.motion;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
@@ -22,6 +24,7 @@ final class Rig {
     final OrthographicCamera camera = new OrthographicCamera();
     private final TextureAtlas atlas;
     private boolean tint;
+    private int surfaceWidth, surfaceHeight, stageInset;
     private TwoColorPolygonBatch tinted;
     Framing.Box frame, interactive, composition;
     final Framing view = new Framing();
@@ -115,6 +118,44 @@ final class Rig {
             frame = new Framing.Box(pos.x, pos.y, size.x, size.y);
             if (!frame.valid()) throw new IllegalArgumentException("无效骨骼边界");
         }
+        if (Framing.excessive(frame, composition)) {
+            frame = Framing.refine(frame, composition, visibleContent());
+        }
+    }
+
+    // Collect actual base-layer extents once at load, without changing slot visibility.
+    // A remote additive effect or a fully transparent mesh must not define the viewport.
+    private Framing.Box visibleContent() {
+        Framing.Box result = null;
+        float[] vertices = new float[8];
+        for (Slot slot : skeleton.getDrawOrder()) {
+            if (!slot.getBone().isActive() || slot.getData().getBlendMode() != BlendMode.normal)
+                continue;
+            Attachment item = slot.getAttachment();
+            int size;
+            if (item instanceof MeshAttachment mesh) {
+                if (slot.getColor().a * mesh.getColor().a < .05f) continue;
+                size = mesh.getWorldVerticesLength();
+                if (vertices.length < size) vertices = new float[size];
+                mesh.computeWorldVertices(slot, 0, size, vertices, 0, 2);
+            } else if (item instanceof RegionAttachment region) {
+                if (slot.getColor().a * region.getColor().a < .05f) continue;
+                size = 8;
+                region.computeWorldVertices(slot, vertices, 0, 2);
+            } else continue;
+            float l = Float.POSITIVE_INFINITY, r = -l, b = l, t = -l;
+            for (int i = 0; i < size; i += 2) {
+                l = Math.min(l, vertices[i]);
+                r = Math.max(r, vertices[i]);
+                b = Math.min(b, vertices[i + 1]);
+                t = Math.max(t, vertices[i + 1]);
+            }
+            Framing.Box box = new Framing.Box(l, b, r - l, t - b);
+            // Only exceptionally tall exports may include whole detached scenery.
+            if (frame.h() > 3 * composition.h() && !Framing.intersects(box, composition)) continue;
+            if (box.valid()) result = result == null ? box : Framing.include(result, box);
+        }
+        return result;
     }
 
     private float cameraX() {
@@ -159,6 +200,12 @@ final class Rig {
             cy = region.y() + region.h() / 2;
         }
         camera.position.set(cx + view.dx, cy + view.dy, 0);
+        surfaceWidth = w;
+        surfaceHeight = h;
+        stageInset =
+                h > w && scene.data.has("scenes") && view.mode != Framing.Mode.FILL
+                        ? Framing.stageInset(region, camera.viewportHeight, h)
+                        : 0;
     }
 
     // Some clips hide a whole role using (0,0) scale. A constrained descendant
@@ -201,7 +248,26 @@ final class Rig {
     }
 
     void draw(PolygonSpriteBatch batch) {
-        if (!tint) {
+        draw(batch, false);
+    }
+
+    void draw(PolygonSpriteBatch batch, boolean baseline) {
+        if (stageInset == 0) {
+            drawLayer(batch, baseline);
+            return;
+        }
+        Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+        Gdx.gl.glScissor(0, stageInset, surfaceWidth, surfaceHeight - 2 * stageInset);
+        try {
+            drawLayer(batch, baseline);
+        } finally {
+            Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+        }
+    }
+
+    // The phone overlay owns its own scissor rectangle.
+    void drawLayer(PolygonSpriteBatch batch, boolean baseline) {
+        if (!tint || baseline) {
             drawSingle(batch);
             return;
         }
@@ -216,7 +282,7 @@ final class Rig {
         tinted.end();
     }
 
-    void drawSingle(PolygonSpriteBatch batch) {
+    private void drawSingle(PolygonSpriteBatch batch) {
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         renderer.draw(batch, skeleton);

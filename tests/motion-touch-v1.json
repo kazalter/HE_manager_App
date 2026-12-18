@@ -109,6 +109,24 @@
       ]
     },
     {
+      "skin":"prefabs_spine_half02_kunlun_spine",
+      "steps":[{"tap":[1594,1059],"action":"1","expect":"play id=1 clip=click1"}]
+    },
+    {
+      "skin":"prefabs_spine_78010_skin_lobera03b_spine",
+      "steps":[
+        {"tap":[1114,886],"action":"13","expect":"play id=13 clip=click11"},
+        {"afterMs":1500,"tap":[1762,954],"action":"10","expect":"play id=10 clip=click7"}
+      ]
+    },
+    {
+      "skin":"prefabs_spine_70430_skin_harvest03a_spine",
+      "steps":[
+        {"tap":[1919,1165],"action":"5","expect":"play id=5 clip=click4"},
+        {"afterMs":1100,"tap":[1272,1360],"action":"3","expect":"play id=3 clip=click2","also":["scene prefabs_spine_70430_skin_harvest03b_spine"]}
+      ]
+    },
+    {
       "skin":"prefabs_spine_70360_skin_ra05_spine",
       "steps":[
         {"tap":[1465,561],"action":"2","expect":"play id=2 clip=click1_1"},

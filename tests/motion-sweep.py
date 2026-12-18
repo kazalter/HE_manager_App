@@ -13,6 +13,7 @@ p.add_argument("--output", default="sweep")
 p.add_argument("--cuts", action="store_true", help="Also sample cut assets at startup")
 p.add_argument("--bridge", choices=("forward", "back"), help="Only measure cut handoffs")
 p.add_argument("--visual", action="store_true", help="Pull QA-only frame probes via adb")
+p.add_argument("--all-clips", action="store_true", help="With --visual, include each clip at the middle pose")
 p.add_argument("--portrait", action="store_true", help="Render a phone-shaped framebuffer")
 p.add_argument("--only", help="Regex on IDs")
 args = p.parse_args()
@@ -49,6 +50,8 @@ for start in range(0, len(ids), 32):
     cmd = f"am start -W -S -n {pkg}/com.hemanager.motion.BenchmarkActivity --es mode sweep --es skin {batch[0]}"
     if args.visual:
         cmd += " --ez visual true"
+        if args.all_clips:
+            cmd += " --ez allClips true"
         if args.portrait:
             cmd += " --ez portrait true"
         if args.bridge:
