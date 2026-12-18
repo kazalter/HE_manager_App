@@ -23,10 +23,15 @@ final class MotionStage extends ApplicationAdapter {
     private Rig current, cut, target, lens;
     private PhoneLens phone;
     private float sceneTime;
+    private String requested;
+    private int samples;
     private boolean autoLens;
     private TouchPlan plan;
     private final Vector3 point = new Vector3();
-    boolean hints, paused;
+    boolean hints, paused, adjusting;
+    float speed = 1;
+    private boolean waitingBody, prepared;
+    private float bodyWait;
     private boolean loading, ready, disposed;
     private float cutTime, cutLength;
     private long statsAt, updates, draws, frames, flushes;
@@ -51,44 +56,115 @@ final class MotionStage extends ApplicationAdapter {
         batch = new PolygonSpriteBatch(8192);
         shapes = new ShapeRenderer();
         load(initial, null);
-        Gdx.input.setInputProcessor(
-                new InputAdapter() {
-                    private boolean active(int pointer) {
-                        return plan != null && !loading && pointer == 0 && !paused;
-                    }
+        Gdx.input.setInputProcessor(input);
+    }
 
-                    private void project(int x, int y) {
-                        current.camera.unproject(point.set(x, y, 0));
-                    }
+    private final Controls input = new Controls();
 
-                    @Override
-                    public boolean touchDown(int x, int y, int p, int button) {
-                        if (!active(p)) return false;
-                        project(x, y);
-                        plan.down(point.x, point.y, x, y);
-                        return true;
-                    }
+    private final class Controls extends InputAdapter {
+        private final float[] xs = new float[2], ys = new float[2];
+        private int mask;
+        private float startX, startY;
+        private boolean consumed, moving, pinched;
 
-                    @Override
-                    public boolean touchDragged(int x, int y, int p) {
-                        if (!active(p)) return false;
-                        plan.move(x, y);
-                        return true;
-                    }
+        private float sx(int x) {
+            return x * Gdx.graphics.getWidth() / (float) Math.max(1, owner.viewWidth());
+        }
 
-                    @Override
-                    public boolean touchCancelled(int x, int y, int p, int button) {
-                        if (plan != null && p == 0) plan.cancel();
-                        return true;
-                    }
+        private float sy(int y) {
+            return y * Gdx.graphics.getHeight() / (float) Math.max(1, owner.viewHeight());
+        }
 
-                    @Override
-                    public boolean touchUp(int x, int y, int p, int button) {
-                        if (!active(p)) return false;
-                        plan.up(x, y);
-                        return true;
-                    }
-                });
+        void clear() {
+            mask = 0;
+            if (plan != null) plan.cancel();
+        }
+
+        @Override
+        public boolean touchDown(int x, int y, int p, int button) {
+            if (p > 1 || plan == null || loading || plan.hasPanel()) return false;
+            if (mask == 0 && p != 0) return false;
+            xs[p] = sx(x);
+            ys[p] = sy(y);
+            mask |= 1 << p;
+            if (mask == 3) {
+                plan.cancel();
+                pinched = true;
+            } else {
+                startX = xs[p];
+                startY = ys[p];
+                moving = pinched = false;
+                current.camera.unproject(point.set(startX, startY, 0));
+                consumed =
+                        !paused
+                                && !adjusting
+                                && plan.down(
+                                        point.x, point.y, Math.round(startX), Math.round(startY));
+            }
+            return true;
+        }
+
+        @Override
+        public boolean touchDragged(int x, int y, int p) {
+            if (p > 1 || (mask & (1 << p)) == 0) return false;
+            float ox = xs[p], oy = ys[p], nx = xs[p] = sx(x), ny = ys[p] = sy(y);
+            int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
+            float unit = current.camera.viewportWidth / w;
+            if (mask == 3) {
+                float tx = xs[1 - p], ty = ys[1 - p];
+                float distance = (float) Math.hypot(tx - ox, ty - oy);
+                float scale =
+                        distance < 8
+                                ? 1
+                                : Math.max(
+                                        .75f,
+                                        Math.min(
+                                                1.33f,
+                                                (float) Math.hypot(tx - nx, ty - ny) / distance));
+                current.view.move(
+                        (ox + tx - w) / 2,
+                        (oy + ty - h) / 2,
+                        (nx + tx - w) / 2,
+                        (ny + ty - h) / 2,
+                        scale,
+                        unit);
+                fit(current);
+            } else if (!pinched) {
+                moving |= Math.hypot(nx - startX, ny - startY) > sx(owner.touchSlop());
+                if (consumed) plan.move(Math.round(nx), Math.round(ny));
+                else if (moving && (adjusting || current.view.zoom > 1)) {
+                    current.view.move(
+                            ox - w * .5f, oy - h * .5f, nx - w * .5f, ny - h * .5f, 1, unit);
+                    fit(current);
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public boolean touchCancelled(int x, int y, int p, int button) {
+            clear();
+            return true;
+        }
+
+        @Override
+        public boolean touchUp(int x, int y, int p, int button) {
+            if (!touchDragged(x, y, p)) return false;
+            mask &= ~(1 << p);
+            if (!pinched) {
+                if (consumed) plan.up(Math.round(sx(x)), Math.round(sy(y)));
+                else if (!moving && (paused || adjusting || !plan.fallback())) owner.toggleTools();
+            }
+            return true;
+        }
+    }
+
+    void resetCamera() {
+        cancelTouch();
+        if (current != null) {
+            current.view.reset();
+            fit(current);
+        }
     }
 
     private void fit(Rig rig) {
@@ -97,8 +173,16 @@ final class MotionStage extends ApplicationAdapter {
 
     private void load(String id, JSONObject sw) {
         if (loading || disposed) return;
-        if (plan != null) plan.cancel();
+        if (current != null
+                && !mode.equals("sweep")
+                && (!Rules.member(current.scene.data.optJSONArray("scenes"), id)
+                        || current.scene.id.equals(id))) return;
+        cancelTouch();
+        prepared = false;
+        waitingBody = sw != null && plan != null && plan.busy();
+        bodyWait = 0;
         loading = true;
+        requested = id;
         loader.request(
                 id,
                 false,
@@ -109,7 +193,7 @@ final class MotionStage extends ApplicationAdapter {
                     String via = sw == null ? "" : sw.optString("via", "");
                     cutLength = sw == null ? 0 : sw.optInt("ms", 1000) / 1000f;
                     if (via.isEmpty() || cutLength <= 0) {
-                        swap();
+                        prepared = true;
                         return;
                     }
                     loader.request(
@@ -118,6 +202,7 @@ final class MotionStage extends ApplicationAdapter {
                             bridge -> {
                                 cut = bridge;
                                 fit(cut);
+                                prepared = true;
                                 cutTime = 0;
                                 org.json.JSONArray list = current.scene.data.optJSONArray("scenes");
                                 boolean returning = false;
@@ -134,7 +219,7 @@ final class MotionStage extends ApplicationAdapter {
                             },
                             error -> {
                                 Log.w("HEMotion", "Cut unavailable");
-                                swap();
+                                prepared = true;
                             });
                 },
                 this::failed);
@@ -147,11 +232,20 @@ final class MotionStage extends ApplicationAdapter {
         cut = target = null;
         loading = false;
         Log.e("HEMotion", "Stage failed", e);
+        if ("sweep".equals(mode)) {
+            advanceSample(true);
+            return;
+        }
         owner.info("读取装束失败 · " + e.getClass().getSimpleName() + " · 返回后重试");
     }
 
     private void swap() {
-        if (current != null) loader.recycle(current);
+        prepared = false;
+        cancelTouch();
+        if (current != null) {
+            owner.clearVoice();
+            loader.recycle(current);
+        }
         if (lens != null) {
             lens.dispose();
             lens = null;
@@ -236,7 +330,9 @@ final class MotionStage extends ApplicationAdapter {
 
     void reset() {
         if (current == null || loading) return;
+        cancelTouch();
         current.rewind(false);
+        fit(current);
         plan = new TouchPlan(current, owner, this::load);
         plan.overlay();
         owner.info("");
@@ -249,6 +345,7 @@ final class MotionStage extends ApplicationAdapter {
     @Override
     public void resize(int w, int h) {
         if (w * h == 0) return;
+        cancelTouch();
         fit(current, w, h);
         fit(target, w, h);
         fit(cut, w, h);
@@ -278,20 +375,22 @@ final class MotionStage extends ApplicationAdapter {
         } catch (Exception e) {
             failed(e);
         }
+        if (current == null && prepared) swap();
         if (current == null) return;
-        float dt = paused ? 0 : Math.min(.1f, Gdx.graphics.getDeltaTime());
+        float dt = paused ? 0 : Math.min(.1f, Gdx.graphics.getDeltaTime()) * speed;
         sceneTime += dt;
         if ((mode.equals("cycle") || mode.equals("sync") || mode.equals("async"))
                 && !loading
                 && sceneTime > 4) plan.nextScene();
-        if (cut != null) {
-            cutTime += dt;
-            if (target != null && cutTime >= cutLength * .5f) swap();
-            if (cutTime >= cutLength) {
-                loader.recycle(cut);
-                cut = null;
-                loading = false;
-            }
+        if (cut != null) cutTime += dt;
+        if (prepared && (cut == null || cutTime >= cutLength * .5f)) {
+            bodyWait += dt;
+            if (!waitingBody || !plan.busy() || bodyWait >= 12) swap();
+        }
+        if (cut != null && cutTime >= cutLength && target == null) {
+            loader.recycle(cut);
+            cut = null;
+            loading = false;
         }
         long begin = System.nanoTime();
         if (!mode.equals("freeze") && !paused) {
@@ -324,6 +423,7 @@ final class MotionStage extends ApplicationAdapter {
                             + mode);
             statsAt = end;
         }
+        if ("sweep".equals(mode) && !loading && ++samples == 12) advanceSample(false);
         frames++;
         updates += after - begin;
         draws += end - after;
@@ -343,8 +443,21 @@ final class MotionStage extends ApplicationAdapter {
         }
     }
 
+    private void advanceSample(boolean failure) {
+        String next = owner.sample(requested, failure);
+        if (next == null) return;
+        if (current != null) current.dispose();
+        if (phone != null) phone.dispose();
+        if (lens != null) lens.dispose();
+        current = lens = null;
+        plan = null;
+        phone = null;
+        samples = 0;
+        load(next, null);
+    }
+
     void cancelTouch() {
-        if (plan != null) plan.cancel();
+        input.clear();
     }
 
     @Override

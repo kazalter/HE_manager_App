@@ -402,7 +402,19 @@ final class TouchPlan {
         pendingIdle = null;
     }
 
-    void down(float x, float y, int px, int py) {
+    boolean busy() {
+        return layer(1) != null;
+    }
+
+    boolean hasPanel() {
+        return false;
+    }
+
+    boolean fallback() {
+        return false;
+    }
+
+    boolean down(float x, float y, int px, int py) {
         pressedAt = now;
         lensX = prevX = px;
         lensY = prevY = py;
@@ -424,9 +436,10 @@ final class TouchPlan {
                         l.manual = true;
                     } else if (l == null) start(a, false, 0);
                 }
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     void move(int x, int y) {

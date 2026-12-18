@@ -1,0 +1,74 @@
+package com.hemanager.motion;
+
+import static org.junit.Assert.*;
+
+import com.hemanager.motion.Framing.Box;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.io.*;
+import java.util.Arrays;
+
+public class FramingTest {
+    @Test
+    public void onlyClosedMasksAreWindows() {
+        Box low = new Box(-20, -20, 40, 15), high = new Box(-20, 5, 40, 15);
+        Box left = new Box(-20, -20, 10, 40), right = new Box(10, -20, 10, 40);
+        assertEquals(new Box(-10, -5, 20, 10), Framing.mask(Arrays.asList(low, right, high, left)));
+        assertNull(Framing.mask(Arrays.asList(low, new Box(10, 0, 1, 40), high, left)));
+        assertNull(Framing.mask(Arrays.asList(low, left, high)));
+    }
+
+    @Test
+    public void linkedAndMirroredWindows() throws Exception {
+        JSONObject ui = new JSONObject("{scale:-0.5,pos:[100,-200]}");
+        assertEquals(
+                new Box(-2760, -1040, 5120, 2880), Framing.choose(new Box(0, 0, 8, 6), ui, true));
+        assertEquals(
+                new Box(-2760, -1040, 5120, 2880),
+                Framing.choose(new Box(0, 0, 90000, 20000), ui, false));
+        assertEquals(new Box(-9, 2, 8, 6), Framing.choose(new Box(1, 2, 8, 6), ui, false));
+        assertNull(Framing.choose(new Box(1, 2, 0, 0), null, false));
+    }
+
+    @Test
+    public void zoomAroundFingerAndPanWithViewportScale() {
+        Framing v = new Framing();
+        v.move(100, 50, 110, 60, 2, 3);
+        assertEquals(300, v.dx + 110 * 3 / v.zoom, .001);
+        assertEquals(-150, v.dy - 60 * 3 / v.zoom, .001);
+        v.move(0, 0, 0, 0, 100, 1);
+        assertEquals(8, v.zoom, 0);
+        v.reset();
+        assertEquals(0, v.dx, 0);
+        assertEquals(1, v.zoom, 0);
+    }
+
+    @Test
+    public void alphaBelongsToPageHeader() throws IOException {
+        String page = "a.png\nsize: 1,1\npma:\ttrue\npart\nbounds: 0,0,1,1\n";
+        assertTrue(new AtlasPages(new StringReader(page + "\nb.png\npma:true")).pma);
+        assertFalse(new AtlasPages(new StringReader("a.png\npart\npma:true")).pma);
+        assertThrows(
+                IOException.class,
+                () -> new AtlasPages(new StringReader(page + "\nb.png\nsize:1,1")));
+        assertThrows(IOException.class, () -> new AtlasPages(new StringReader("../x.png")));
+    }
+
+    @Test
+    public void retainPrecisionAndUtf8WithoutNumericLexemes() throws Exception {
+        File file = File.createTempFile("spine", ".json");
+        try {
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                out.write("{\"动画\":[-1.25,3,9.5e-3]}".getBytes("UTF-8"));
+            }
+            var values = SkeletonReader.read(file).get("动画");
+            assertEquals(-1.25, values.getDouble(0), 0);
+            assertEquals(3, values.getInt(1));
+            assertEquals(.0095, values.getDouble(2), .00001);
+        } finally {
+            file.delete();
+        }
+    }
+}

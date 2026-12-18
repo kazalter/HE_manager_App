@@ -190,7 +190,7 @@ def measure(tag):
 
 
 if __name__ == "__main__":
-    if shell("getprop ro.product.model") != "25032RP42C":
+    if shell("getprop ro.product.model") != "25032RP42C" or shell("getprop ro.product.device") != "jinghu":
         raise SystemExit("Wrong device")
     if not set(args.runs) <= {
         "viewer",

@@ -23,7 +23,8 @@ final class Rig {
     final SkeletonRenderer renderer = new SkeletonRenderer();
     final OrthographicCamera camera = new OrthographicCamera();
     private final TextureAtlas atlas;
-    private float left, bottom, width, height;
+    Framing.Box frame;
+    final Framing view = new Framing();
     final String idle;
 
     Rig(Library.Scene scene, TextureAtlas atlas, JsonValue json, boolean cut) throws Exception {
@@ -62,9 +63,13 @@ final class Rig {
                             + " pma="
                             + scene.pma
                             + " viewport="
-                            + width
+                            + frame.w()
                             + "x"
-                            + height);
+                            + frame.h()
+                            + " center="
+                            + cameraX()
+                            + ","
+                            + cameraY());
         } catch (Exception e) {
             atlas.dispose();
             throw e;
@@ -72,8 +77,7 @@ final class Rig {
     }
 
     private void bounds(JSONObject ui, boolean cut) throws Exception {
-        float l = -Float.MAX_VALUE, r = Float.MAX_VALUE, b = -Float.MAX_VALUE, t = Float.MAX_VALUE;
-        int vertical = 0, horizontal = 0;
+        java.util.List<Framing.Box> masks = new java.util.ArrayList<>();
         for (Slot slot : skeleton.getDrawOrder()) {
             if (!slot.getBone().isActive()
                     || !slot.getData().getName().matches("(?i)(tx_)?bg_black[0-9]*")
@@ -96,64 +100,47 @@ final class Rig {
                 y0 = Math.min(y0, v[i + 1]);
                 y1 = Math.max(y1, v[i + 1]);
             }
-            if (x1 - x0 > y1 - y0) {
-                if (horizontal++ == 0) {
-                    b = y1;
-                    t = y0;
-                } else {
-                    b = Math.min(b, y1);
-                    t = Math.max(t, y0);
-                }
-            } else {
-                if (vertical++ == 0) {
-                    l = x1;
-                    r = x0;
-                } else {
-                    l = Math.min(l, x1);
-                    r = Math.max(r, x0);
-                }
-            }
+            masks.add(new Framing.Box(x0, y0, x1 - x0, y1 - y0));
         }
-        if (vertical == 2 && horizontal == 2 && r > l && t > b) {
-            left = l;
-            bottom = b;
-            width = r - l;
-            height = t - b;
-            return;
-        }
-        float scale = ui == null ? 0 : Math.abs((float) ui.optDouble("scale", 0));
+        frame = Framing.mask(masks);
         SkeletonData data = skeleton.getData();
-        if (scale > 0
-                && (cut
-                        || scene.data.has("scenes")
-                        || Math.max(data.getWidth(), data.getHeight()) * scale > 6000)) {
-            left = (-1280 - (float) ui.getJSONArray("pos").optDouble(0)) / scale;
-            bottom = (-720 - (float) ui.getJSONArray("pos").optDouble(1)) / scale;
-            width = 2560 / scale;
-            height = 1440 / scale;
-        } else if (Rules.useExportedBounds(data.getWidth(), data.getHeight())) {
-            // Some idle clips add off-screen effects much larger than the exported portrait.
-            // Their runtime vertex bounds would reduce ra05 to a few dozen pixels.
-            left = skeleton.getScaleX() < 0 ? -data.getX() - data.getWidth() : data.getX();
-            bottom = data.getY();
-            width = data.getWidth();
-            height = data.getHeight();
-        } else {
+        if (frame == null)
+            frame =
+                    Framing.choose(
+                            new Framing.Box(
+                                    data.getX(), data.getY(), data.getWidth(), data.getHeight()),
+                            ui,
+                            cut || scene.data.has("scenes"));
+        if (frame == null) {
+            // A malformed export must not inherit a giant off-camera idle effect.
+            Skeleton setup = new Skeleton(data);
+            setup.setScaleX(skeleton.getScaleX());
+            setup.updateWorldTransform(Skeleton.Physics.pose);
             Vector2 pos = new Vector2(), size = new Vector2();
-            skeleton.getBounds(pos, size, new FloatArray());
-            left = pos.x;
-            bottom = pos.y;
-            width = size.x;
-            height = size.y;
-            if (!(width > 0 && height > 0)) throw new IllegalArgumentException("无效骨骼边界");
+            setup.getBounds(pos, size, new FloatArray());
+            frame = new Framing.Box(pos.x, pos.y, size.x, size.y);
+            if (!frame.valid()) throw new IllegalArgumentException("无效骨骼边界");
         }
     }
 
+    private float cameraX() {
+        return frame.x() + frame.w() / 2;
+    }
+
+    private float cameraY() {
+        return frame.y() + frame.h() / 2;
+    }
+
     void resize(int w, int h) {
-        float unit = Math.max(width / w, height / h);
+        if (w <= 0 || h <= 0) return;
+        float unit = Math.max(frame.w() / w, frame.h() / h) / view.zoom;
         camera.viewportWidth = w * unit;
         camera.viewportHeight = h * unit;
-        camera.position.set(left + width / 2, bottom + height / 2, 0);
+        float maxX = (frame.w() + camera.viewportWidth) * .45f;
+        float maxY = (frame.h() + camera.viewportHeight) * .45f;
+        view.dx = Math.max(-maxX, Math.min(maxX, view.dx));
+        view.dy = Math.max(-maxY, Math.min(maxY, view.dy));
+        camera.position.set(cameraX() + view.dx, cameraY() + view.dy, 0);
         camera.update();
     }
 
@@ -192,6 +179,7 @@ final class Rig {
     }
 
     void rewind(boolean cut) {
+        view.reset();
         state.clearListeners();
         state.clearTracks();
         skeleton.setToSetupPose();

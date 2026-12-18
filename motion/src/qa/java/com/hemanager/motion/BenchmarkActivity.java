@@ -1,6 +1,65 @@
 package com.hemanager.motion;
 
 public final class BenchmarkActivity extends MotionActivity {
+    private java.nio.ByteBuffer pixels;
+    private String[] queue;
+    private int cursor;
+
+    // Read a sparse grid of the rendered surface. This profile is never used for frame timing.
+    @Override
+    String sample(String id, boolean failed) {
+        String result = "error";
+        if (!failed) {
+            int w = getGraphics().getWidth(), h = getGraphics().getHeight();
+            if (pixels == null || pixels.capacity() < 4 * w * h)
+                pixels = java.nio.ByteBuffer.allocateDirect(4 * w * h);
+            pixels.clear();
+            android.opengl.GLES20.glReadPixels(0, 0, w, h, 0x1908, 0x1401, pixels);
+            int hits = 0, total = 0, left = w, right = 0, top = 0, bottom = h;
+            for (int y = 4; y < h; y += 12)
+                for (int x = 4; x < w; x += 12) {
+                    int p = 4 * (w * y + x);
+                    total++;
+                    if (Math.max(
+                                    Math.max(pixels.get(p) & 255, pixels.get(p + 1) & 255),
+                                    pixels.get(p + 2) & 255)
+                            < 38) continue;
+                    left = Math.min(x, left);
+                    bottom = Math.min(y, bottom);
+                    top = Math.max(y, top);
+                    right = Math.max(x, right);
+                    hits++;
+                }
+            result =
+                    "coverage="
+                            + hits * 1000 / total
+                            + " box="
+                            + left
+                            + ","
+                            + bottom
+                            + ","
+                            + right
+                            + ","
+                            + top
+                            + " size="
+                            + w
+                            + "x"
+                            + h
+                            + " gl="
+                            + android.opengl.GLES20.glGetError();
+        }
+        android.util.Log.i("HEAudit", id + " " + result);
+        if (queue == null)
+            queue =
+                    getIntent().getStringExtra("batch") == null
+                            ? new String[0]
+                            : getIntent().getStringExtra("batch").split(",");
+        if (cursor < Math.min(queue.length, 64)) return queue[cursor++];
+        android.util.Log.i("HEAudit", "done");
+        runOnUiThread(this::finish);
+        return null;
+    }
+
     // Testing only. Use an explicit package, and pass just the validated catalog key.
     @Override
     protected void addHostActions(android.widget.FrameLayout frame, String id) {

@@ -16,9 +16,11 @@ from app.routers import crosscore
 
 web = Path("build/motion-audit/web").resolve()
 allowed = set(sys.argv[2:])
+if allowed == {"--all"}:
+    allowed = {p.name for p in (base / "skins").iterdir() if p.is_dir() and not p.is_symlink()}
 if not allowed or not all(re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in allowed):
     raise SystemExit("Supply one or more installed skin IDs")
-scenes = {key: crosscore.scene(key) for key in allowed}
+scenes = {}
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -59,6 +61,11 @@ class Fixture(BaseHTTPRequestHandler):
             if key not in allowed:
                 return self.send_error(404)
             if target == "scene":
+                try:
+                    if key not in scenes:
+                        scenes[key] = crosscore.scene(key)
+                except Exception:
+                    return self.send_error(422)
                 return self.reply(json.dumps(scenes[key]).encode())
             if not target.startswith("files/"):
                 return self.send_error(404)

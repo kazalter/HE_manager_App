@@ -4,6 +4,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Rules {
+    static boolean member(JSONArray ids, String id) {
+        if (id == null || !id.matches("[A-Za-z0-9_-]{1,180}")) return false;
+        for (int i = 0; ids != null && i < ids.length(); i++)
+            if (id.equals(ids.optString(i))) return true;
+        return false;
+    }
+
     static boolean useExportedBounds(float w, float h) {
         return w > 0 && h > 0 && Math.max(w, h) < 10000;
     }

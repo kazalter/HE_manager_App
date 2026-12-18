@@ -19,8 +19,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /** All paths are relative to one authenticated origin. Tokens live only in memory. */
@@ -145,28 +143,12 @@ public final class Library {
             data = new JSONObject(r.body().string());
         }
         File atlas = file(id, "character.atlas", false);
-        List<String> pages = new ArrayList<>();
-        boolean pma = false, next = true;
-        try (java.io.BufferedReader in =
-                new java.io.BufferedReader(new java.io.FileReader(atlas))) {
-            for (String line; (line = in.readLine()) != null; ) {
-                line = line.trim();
-                if (line.isEmpty()) {
-                    next = true;
-                    continue;
-                }
-                if (next) {
-                    if (!line.endsWith(".png") || pages.size() >= 12)
-                        throw new IOException("图集页格式异常");
-                    pages.add(line);
-                    next = false;
-                }
-                if (line.replace(" ", "").equals("pma:true")) pma = true;
-            }
+        AtlasPages pages;
+        try (java.io.FileReader in = new java.io.FileReader(atlas)) {
+            pages = new AtlasPages(in);
         }
-        if (pages.isEmpty()) throw new IOException("图集为空");
-        for (String page : pages) file(id, page, false);
-        Scene scene = new Scene(id, atlas, file(id, "character.json", false), data, pma);
+        for (String page : pages.names) file(id, page, false);
+        Scene scene = new Scene(id, atlas, file(id, "character.json", false), data, pages.pma);
         JSONArray actions = data.optJSONArray("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             JSONObject prop = actions.getJSONObject(i).optJSONObject("object");

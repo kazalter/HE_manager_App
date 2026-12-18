@@ -8,7 +8,6 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
-import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 
 import java.util.ArrayList;
@@ -45,14 +44,15 @@ final class RigLoader {
         final boolean cut;
         int next;
 
-        Pending(Library.Scene scene, boolean cut, Callback callback, Failure failed) {
+        Pending(Library.Scene scene, boolean cut, Callback callback, Failure failed)
+                throws java.io.IOException {
             this.failed = failed;
             this.scene = scene;
             this.cut = cut;
             this.callback = callback;
             FileHandle atlas = new FileHandle(scene.atlas);
             pages = new TextureAtlasData(atlas, atlas.parent(), false);
-            json = new JsonReader().parse(new FileHandle(scene.json));
+            json = SkeletonReader.read(scene.json);
             try {
                 for (TextureAtlasData.Page page : pages.getPages()) {
                     TextureData data =
@@ -61,7 +61,7 @@ final class RigLoader {
                     sources.add(data);
                     if (!data.isPrepared()) data.prepare();
                 }
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | OutOfMemoryError e) {
                 free();
                 throw e;
             }
@@ -143,9 +143,7 @@ final class RigLoader {
                                         if (closed || ticket != generation) return;
                                         try {
                                             long gl = SystemClock.elapsedRealtime();
-                                            JsonValue json =
-                                                    new JsonReader()
-                                                            .parse(new FileHandle(scene.json));
+                                            JsonValue json = SkeletonReader.read(scene.json);
                                             callback.ready(
                                                     new Rig(
                                                             scene,
@@ -174,7 +172,11 @@ final class RigLoader {
                             if (closed || ticket != generation) next.free();
                             else prepared = next;
                         }
-                    } catch (Exception e) {
+                    } catch (Exception | OutOfMemoryError problem) {
+                        Exception e =
+                                problem instanceof Exception error
+                                        ? error
+                                        : new java.io.IOException("内存不足");
                         owner.postRunnable(
                                 () -> {
                                     if (!closed && generation == ticket) failed.accept(e);

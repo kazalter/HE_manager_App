@@ -22,6 +22,38 @@ public class MotionActivity extends AndroidApplication {
     private Library library;
     private MotionStage stage;
     private TextView status;
+    private View canvas, tools;
+    private volatile int surfaceWidth, surfaceHeight;
+    private int slop;
+
+    int viewWidth() {
+        return surfaceWidth;
+    }
+
+    int viewHeight() {
+        return surfaceHeight;
+    }
+
+    int touchSlop() {
+        return slop;
+    }
+
+    void toggleTools() {
+        runOnUiThread(
+                () -> {
+                    if (tools != null)
+                        tools.setVisibility(tools.isShown() ? View.GONE : View.VISIBLE);
+                });
+    }
+
+    void clearVoice() {
+        runOnUiThread(
+                () -> {
+                    stopVoice();
+                    info("");
+                });
+    }
+
     private final ExecutorService io = Executors.newFixedThreadPool(2);
     private MediaPlayer audio;
     private int voiceGeneration;
@@ -75,6 +107,13 @@ public class MotionActivity extends AndroidApplication {
         cfg.disableAudio = true;
         cfg.r = cfg.g = cfg.b = 8;
         View surface = initializeForView(stage, cfg);
+        canvas = surface;
+        slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        surface.addOnLayoutChangeListener(
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    surfaceWidth = r - l;
+                    surfaceHeight = b - t;
+                });
         if (percent() == 75 && surface instanceof SurfaceView sv) {
             surface.addOnLayoutChangeListener(
                     (v, l, t, r, b, ol, ot, or, ob) -> {
@@ -141,10 +180,15 @@ public class MotionActivity extends AndroidApplication {
             addHostActions(frame, id);
             HorizontalScrollView strip = new HorizontalScrollView(this);
             strip.setHorizontalScrollBarEnabled(false);
+            tools = strip;
             strip.addView(actions);
             frame.addView(strip, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
         }
         setContentView(frame);
+    }
+
+    String sample(String id, boolean failed) {
+        return null;
     }
 
     protected void addHostActions(FrameLayout frame, String id) {}
