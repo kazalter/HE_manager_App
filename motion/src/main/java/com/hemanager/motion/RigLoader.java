@@ -1,0 +1,219 @@
+package com.hemanager.motion;
+
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.TextureData;
+import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
+
+import java.util.ArrayList;
+import java.util.concurrent.ExecutorService;
+
+/** Prepare one scene at a time. The GL thread uploads at most one atlas page per frame. */
+final class RigLoader {
+    interface Failure {
+        void accept(Exception error);
+    }
+
+    interface Callback {
+        void ready(Rig rig);
+    }
+
+    private final Library library;
+    private final ExecutorService io;
+    private final MotionActivity owner;
+    private final java.util.LinkedHashMap<String, Rig> recent = new java.util.LinkedHashMap<>();
+    private final boolean sync;
+    private final long budget;
+    private long retained;
+    private volatile Pending prepared;
+    private boolean closed;
+    private int generation;
+
+    private static final class Pending {
+        final Library.Scene scene;
+        final TextureAtlasData pages;
+        final ArrayList<TextureData> sources = new ArrayList<>();
+        final JsonValue json;
+        final Callback callback;
+        final Failure failed;
+        final boolean cut;
+        int next;
+
+        Pending(Library.Scene scene, boolean cut, Callback callback, Failure failed) {
+            this.failed = failed;
+            this.scene = scene;
+            this.cut = cut;
+            this.callback = callback;
+            FileHandle atlas = new FileHandle(scene.atlas);
+            pages = new TextureAtlasData(atlas, atlas.parent(), false);
+            json = new JsonReader().parse(new FileHandle(scene.json));
+            try {
+                for (TextureAtlasData.Page page : pages.getPages()) {
+                    TextureData data =
+                            TextureData.Factory.loadFromFile(
+                                    page.textureFile, page.format, page.useMipMaps);
+                    sources.add(data);
+                    if (!data.isPrepared()) data.prepare();
+                }
+            } catch (RuntimeException e) {
+                free();
+                throw e;
+            }
+        }
+
+        void free() {
+            for (TextureData data : sources) if (data.isPrepared()) data.consumePixmap().dispose();
+            for (TextureAtlasData.Page page : pages.getPages())
+                if (page.texture != null) page.texture.dispose();
+        }
+    }
+
+    RigLoader(MotionActivity owner, Library library, ExecutorService io) {
+        this.owner = owner;
+        this.library = library;
+        this.io = io;
+        sync = owner.mode().equals("sync");
+        android.app.ActivityManager am =
+                (android.app.ActivityManager)
+                        owner.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+        budget =
+                sync || owner.mode().equals("async") || am.isLowRamDevice()
+                        ? 0
+                        : 128L * 1024 * 1024;
+    }
+
+    // Only keep previously displayed scenes during this one playback session.
+    // A small LRU bounds inactive atlas memory and removes re-uploads on A/B swaps.
+    void recycle(Rig rig) {
+        rig.state.clearListeners();
+        long bytes = rig.textureBytes();
+        if (bytes > budget) {
+            rig.dispose();
+            return;
+        }
+        Rig old = recent.put(rig.scene.id, rig);
+        if (old != null) {
+            retained -= old.textureBytes();
+            old.dispose();
+        }
+        retained += bytes;
+        while (retained > budget) {
+            Rig first = recent.remove(recent.keySet().iterator().next());
+            retained -= first.textureBytes();
+            first.dispose();
+        }
+    }
+
+    void trim() {
+        for (Rig rig : recent.values()) rig.dispose();
+        retained = 0;
+        recent.clear();
+    }
+
+    synchronized void request(String id, boolean cut, Callback callback, Failure failed) {
+        if (closed || io.isShutdown()) return;
+        int ticket = ++generation;
+        if (prepared != null) {
+            prepared.free();
+            prepared = null;
+        }
+        Rig hit = recent.remove(id);
+        if (hit != null) {
+            retained -= hit.textureBytes();
+            hit.rewind(cut);
+            callback.ready(hit);
+            return;
+        }
+        io.execute(
+                () -> {
+                    try {
+                        long start = SystemClock.elapsedRealtime();
+                        Library.Scene scene = library.load(id);
+                        long fetched = SystemClock.elapsedRealtime();
+                        if (sync) {
+                            // QA reference: same files and rig, synchronous GL-thread loading.
+                            owner.postRunnable(
+                                    () -> {
+                                        if (closed || ticket != generation) return;
+                                        try {
+                                            long gl = SystemClock.elapsedRealtime();
+                                            JsonValue json =
+                                                    new JsonReader()
+                                                            .parse(new FileHandle(scene.json));
+                                            callback.ready(
+                                                    new Rig(
+                                                            scene,
+                                                            new TextureAtlas(
+                                                                    new FileHandle(scene.atlas)),
+                                                            json,
+                                                            cut));
+                                            Log.i(
+                                                    "HEMotion",
+                                                    "syncGlMs="
+                                                            + (SystemClock.elapsedRealtime() - gl));
+                                        } catch (Exception e) {
+                                            failed.accept(e);
+                                        }
+                                    });
+                            return;
+                        }
+                        Pending next = new Pending(scene, cut, callback, failed);
+                        Log.i(
+                                "HEMotion",
+                                "fetchMs="
+                                        + (fetched - start)
+                                        + " prepareMs="
+                                        + (SystemClock.elapsedRealtime() - fetched));
+                        synchronized (this) {
+                            if (closed || ticket != generation) next.free();
+                            else prepared = next;
+                        }
+                    } catch (Exception e) {
+                        owner.postRunnable(
+                                () -> {
+                                    if (!closed && generation == ticket) failed.accept(e);
+                                });
+                    }
+                });
+    }
+
+    void pump() throws Exception {
+        Pending p = prepared;
+        if (p == null) return;
+        try {
+            if (p.next < p.sources.size()) {
+                TextureAtlasData.Page page = p.pages.getPages().get(p.next);
+                long gl = System.nanoTime();
+                page.texture = new Texture(p.sources.get(p.next++));
+                page.texture.setFilter(page.minFilter, page.magFilter);
+                page.texture.setWrap(page.uWrap, page.vWrap);
+                Log.i("HEMotion", "uploadUs=" + (System.nanoTime() - gl) / 1000);
+                return;
+            }
+            prepared = null;
+            TextureAtlas atlas = new TextureAtlas(p.pages);
+            p.callback.ready(new Rig(p.scene, atlas, p.json, p.cut));
+        } catch (Exception e) {
+            if (prepared == p) {
+                prepared = null;
+                p.free();
+            }
+            p.failed.accept(e);
+        }
+    }
+
+    synchronized void dispose() {
+        closed = true;
+        trim();
+        if (prepared != null) {
+            prepared.free();
+            prepared = null;
+        }
+    }
+}

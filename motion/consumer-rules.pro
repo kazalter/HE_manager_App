@@ -1,0 +1,5 @@
+-keepclassmembers class com.badlogic.gdx.** { native <methods>; }
+-keep class com.badlogic.gdx.backends.android.AndroidInput* { *; }
+-keep class com.badlogic.gdx.utils.SharedLibraryLoader { *; }
+-keepclassmembers class * extends com.badlogic.gdx.utils.Pool$Poolable { <init>(); }
+-keep class com.badlogic.gdx.graphics.glutils.** { *; }

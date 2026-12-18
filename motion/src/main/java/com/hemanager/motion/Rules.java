@@ -1,0 +1,43 @@
+package com.hemanager.motion;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+final class Rules {
+    static boolean useExportedBounds(float w, float h) {
+        return w > 0 && h > 0 && Math.max(w, h) < 10000;
+    }
+
+    static int track(JSONObject a) {
+        JSONArray clicks = a.optJSONArray("clicks");
+        return a.optInt("type", clicks != null && clicks.length() > 0 ? 7 : 2) < 6
+                ? 1
+                : Math.min(512, Math.max(1, a.optInt("trackIndex", a.optInt("id", 1))));
+    }
+
+    static boolean hit(JSONArray rect, float x, float y) {
+        double dx = x - rect.optDouble(0), dy = y - rect.optDouble(1);
+        double angle = Math.toRadians(rect.optDouble(4, 0));
+        double c = Math.cos(angle), s = Math.sin(angle);
+        return Math.abs(c * dx + s * dy) <= rect.optDouble(2) * .5
+                && Math.abs(c * dy - s * dx) <= rect.optDouble(3) * .5;
+    }
+
+    static float drag(int axis, float dx, float dy, float progress, float speed, float limit) {
+        float d = axis == 1 ? -dx : axis == 2 ? dx : axis == 3 ? -dy : axis == 4 ? dy : 0;
+        if (limit == 0) limit = 1;
+        if (speed == 0) speed = 2;
+        limit = Math.min(1, Math.max(.05f, limit));
+        return Math.min(limit, Math.max(0, progress + d * speed / 1000));
+    }
+
+    static boolean condition(JSONArray ref, boolean exists, float value) {
+        float min = (float) ref.optDouble(1);
+        if (ref.length() > 2) return value >= min && value <= (float) ref.optDouble(2);
+        return min == 0 ? !exists : exists && value >= min;
+    }
+
+    static String idleName(JSONObject idle) {
+        return idle.optString("anim", "");
+    }
+}

@@ -51,6 +51,12 @@ android {
     }
 }
 
+// Only the isolated QA host links the renderer. The normal app keeps WebViewer.
+if (project.hasProperty("motionQA")) {
+    android.defaultConfig.applicationIdSuffix = ".motionqa"
+    dependencies.add("implementation", project(":motion"))
+}
+
 dependencies {
     androidTestImplementation "androidx.test:runner:1.6.2"
     androidTestImplementation "androidx.test.ext:junit:1.2.1"
