@@ -37,6 +37,8 @@ public final class LibraryActivity extends Activity {
                 }
             };
     private final Set<String> absent = new HashSet<>();
+    private volatile int thumbnailGeneration;
+    private boolean galleryPaused;
     private final Set<String> fetching = new HashSet<>();
     private int group, sort;
     private final Map<String, Long> sizes = new HashMap<>();
@@ -736,14 +738,17 @@ public final class LibraryActivity extends Activity {
     }
 
     private void loadCover(String id) {
-        if (covers.get(id) != null
+        if (galleryPaused
+                || covers.get(id) != null
                 || absent.contains(id)
                 || fetching.contains(id)
                 || io.isShutdown()) return;
         Library client = library;
         fetching.add(id);
+        int generation = thumbnailGeneration;
         thumbnails.execute(
                 () -> {
+                    if (generation != thumbnailGeneration) return;
                     Bitmap image = null;
                     try {
                         java.io.File path = client.thumbnail(id);
@@ -753,7 +758,9 @@ public final class LibraryActivity extends Activity {
                     Bitmap result = image;
                     runOnUiThread(
                             () -> {
-                                if (isDestroyed() || library != client) return;
+                                if (generation != thumbnailGeneration
+                                        || isDestroyed()
+                                        || library != client) return;
                                 fetching.remove(id);
                                 if (result != null) {
                                     covers.put(id, result);
@@ -881,8 +888,24 @@ public final class LibraryActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // An opaque player owns the screen now. Keep files on disk, drop bitmap
+        // references and discard any late results from the hidden gallery.
+        if (gallery != null && opened) {
+            galleryPaused = true;
+            thumbnailGeneration++;
+            fetching.clear();
+            covers.evictAll();
+            for (int i = 0; i < gallery.getChildCount(); i++)
+                if (gallery.getChildAt(i) instanceof Card card) card.image.setImageDrawable(null);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        galleryPaused = false;
         if (library != null
                 && (session == null || library != session.client || library.expired())) {
             if (session != null && library == session.client && library.expired()) {
@@ -905,6 +928,7 @@ public final class LibraryActivity extends Activity {
             library.cancel();
             MotionActivity.disconnect(library);
         }
+        thumbnailGeneration++;
         covers.evictAll();
         absent.clear();
         fetching.clear();
