@@ -63,9 +63,10 @@ public class PlaybackTest implements TouchPlan.Output {
                         .parse(
                                 """
 {"skeleton":{"width":100,"height":100},"bones":[{"name":"root"}],
- "events":{"SpineUI":{},"TriggerIndex_3":{}},
+ "events":{"SpineUI":{},"TriggerIndex_3":{},"unused":{}},
  "animations":{"idle":{},"in":{},
    "panel":{"events":[{"name":"SpineUI"}]},
+   "linked":{"events":[{"time":0.1,"name":"TriggerIndex_3"},{"time":1,"name":"unused"}]},
    "body":{"events":[{"time":1,"name":"TriggerIndex_3"}]},
    "step":{"bones":{"root":{"rotate":[{"value":0},{"time":1,"value":90}]}}}}}
 """);
@@ -75,6 +76,25 @@ public class PlaybackTest implements TouchPlan.Output {
 
     private void run(TouchPlan p, int ticks) {
         for (int i = 0; i < ticks; i++) p.tick(.025f);
+    }
+
+    @Test
+    public void stepContinuationDoesNotEmitEarlyCuesAgain() throws Exception {
+        TouchPlan p =
+                scene(
+                        "[{id:'2',type:7,name:'linked',clicks:[0.3,0.7,1],"
+                            + "audio:[{text:'one'},{text:'two'}]},"
+                            + "{id:'3',name:'step',type:7,clicks:[0.2,1],audio:[{text:'event'}]}]");
+        p.trigger(2, true);
+        run(p, 28);
+        assertEquals(30, p.progress(2));
+        p.trigger(2, false);
+        run(p, 24);
+        assertEquals(70, p.progress(2));
+        assertEquals(20, p.progress(3));
+        p.trigger(2, false);
+        run(p, 24);
+        assertEquals(Arrays.asList("one", "event", "two"), speech);
     }
 
     @Test

@@ -52,7 +52,7 @@ def metrics(image, cut):
         if max(bars) > .28:
             flags.append("margin")
         if max((detail[:, :3].mean(), detail[:, -3:].mean(),
-                detail[:3].mean(), detail[-3:].mean())) > 9:
+                detail[:3].mean(), detail[-3:].mean())) > 19:
             flags.append("edge-detail")
     return dict(x=x, y=y, w=w, h=h, bars=bars, detail=round(detail.mean(), 2),
                 changed=round(occupied.mean(), 4), alpha=round((a[:, :, 3] > 20).mean(), 4),

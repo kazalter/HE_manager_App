@@ -19,7 +19,7 @@ final class ChallengePanel extends LinearLayout {
     }
 
     private final Input input;
-    private final TextView title;
+    private final TextView title, help;
     private final LinearLayout rows;
     private final Indicator indicator;
     private final ArrayList<TextView> buttons = new ArrayList<>();
@@ -43,6 +43,11 @@ final class ChallengePanel extends LinearLayout {
         leave.setTextColor(0xff84e6cd);
         header.addView(leave, dp(56), dp(48));
         addView(header);
+        help = new TextView(context);
+        help.setTextSize(13);
+        help.setTextColor(0xffb7cddd);
+        help.setPadding(dp(4), 0, dp(4), dp(5));
+        addView(help);
         indicator = new Indicator(context);
         addView(indicator, -1, dp(42));
         rows = new LinearLayout(context);
@@ -85,6 +90,7 @@ final class ChallengePanel extends LinearLayout {
         if (last == null
                 || last.kind() != frame.kind()
                 || frame.labels().length != buttons.size()) {
+            help.setText(Challenge.help(frame.kind()));
             rows.removeAllViews();
             buttons.clear();
             LinearLayout row = null;

@@ -54,6 +54,7 @@ final class TouchPlan implements Challenge.Player {
     private final List<Layer> layers = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
     private final List<String> taps = new ArrayList<>();
+    private final Random random = new Random();
     private final Map<String, Integer> voices = new HashMap<>();
     private final Challenge.Kind kind;
     private Challenge game;
@@ -336,7 +337,7 @@ final class TouchPlan implements Challenge.Player {
             for (int i = 0; i < random.length(); i++)
                 if (exists(random.optJSONArray(i).optString(0)))
                     weight += random.optJSONArray(i).optDouble(1);
-            weight *= Math.random();
+            weight *= this.random.nextDouble();
             for (int i = 0; i < random.length(); i++) {
                 JSONArray pair = random.optJSONArray(i);
                 if (exists(pair.optString(0)) && (weight -= pair.optDouble(1)) < 0) {
@@ -422,6 +423,8 @@ final class TouchPlan implements Challenge.Player {
             l.repeats = repeat == null ? 0 : repeat.optInt("stopCount", 3);
             l.finalStep = multi && step == steps.length();
             l.progress = restored > 0 ? l.target : step > 1 && old != null ? old.progress : 0;
+            boolean continuing =
+                    step > 1 && old != null && old.entry.getAnimation().getName().equals(name);
             l.entry = rig.state.setAnimation(track, name, false);
             l.entry.setMixDuration(a.optInt("noFade") == 1 || restored > 0 ? 0 : .2f);
             l.entry.setTimeScale(0);
@@ -434,7 +437,9 @@ final class TouchPlan implements Challenge.Player {
             if (l.manual) l.entry.setMixDuration(0);
             for (Animation.Timeline t : l.entry.getAnimation().getTimelines())
                 if (t instanceof Animation.EventTimeline line) l.cues = line.getEvents();
-            if (restored > 0) l.last = l.progress * l.entry.getAnimationEnd();
+            // A continued step has already emitted every cue through its starting pose.
+            // Do not dispatch a second panel or trigger an old track on the next tap.
+            if (restored > 0 || continuing) l.last = l.progress * l.entry.getAnimationEnd() + 1e-6f;
             pose(l);
             if (old != null) layers.remove(old);
             layers.add(l);
@@ -456,10 +461,20 @@ final class TouchPlan implements Challenge.Player {
             key = "general";
         }
         if (lines == null || lines.length() == 0) return;
-        int n = index >= 0 ? index : voices.containsKey(key) ? voices.get(key) : 0;
-        JSONObject line = lines.optJSONObject(n % lines.length());
-        voices.put(key, n + 1);
+        // The original client indexes variants and steps, but samples unbound dialogue.
+        // Do not wrap to an unrelated line when the source omitted an indexed cue.
+        int n;
+        if (lines.length() == 1) n = 0;
+        else if (index >= 0) n = index;
+        else if (a != null && a.has("type"))
+            n = a.has("actions") ? 0 : random.nextInt(lines.length());
+        else {
+            n = voices.containsKey(key) ? voices.get(key) : 0;
+            voices.put(key, (n + 1) % lines.length());
+        }
+        JSONObject line = lines.optJSONObject(n);
         if (line != null) owner.speak(rig.scene.id, line.optString("file"), line.optString("text"));
+        else owner.clearVoice();
     }
 
     private void complete(JSONObject a) {
@@ -651,6 +666,7 @@ final class TouchPlan implements Challenge.Player {
 
     void press(int index) {
         if (game != null) {
+            if (game.finishing()) return;
             game.press(index);
             panelAt = 0;
         }

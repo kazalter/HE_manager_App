@@ -48,6 +48,18 @@ final class Challenge {
             float aim,
             float[] notes) {}
 
+    static String help(Kind kind) {
+        return switch (kind) {
+            case DRAW -> "点出拳随机出招，先赢三局获胜";
+            case CHOOSE -> "选择手势，先赢三局获胜";
+            case PAIR -> "分别调整左右进度，停稳后确认组合";
+            case METER -> "连续点按填满进度，停下后进度会下降";
+            case TIMING -> "指针进入绿色区时点按，避开红色区";
+            case TARGETS -> "点亮起的靶位，星靶 100 分，圆靶 50 分";
+            case RHYTHM -> "音符落入绿区时点对应一侧，命中六次后连点";
+        };
+    }
+
     private static final String[] SYMBOLS = {"石头", "剪刀", "布"};
     private final Player player;
     private final Random random;
@@ -129,7 +141,8 @@ final class Challenge {
                 if (index < 3) choose(index);
             }
             case PAIR -> {
-                if (player.busy() || player.progress(14 + index) < 0) return;
+                if (index > 2 || player.busy() || index < 2 && player.progress(14 + index) < 0)
+                    return;
                 if (index < 2) player.trigger(14 + index, false);
                 else {
                     int left = player.progress(14), right = player.progress(15);
@@ -326,7 +339,7 @@ final class Challenge {
             else unlock();
         }
         if (kind == Kind.TARGETS) shooting(dt);
-        if (kind == Kind.TIMING && (timer -= dt) <= 0) end(13);
+        if (kind == Kind.TIMING && !finishing() && (timer -= dt) <= 0) end(13);
         if (!locked && kind == Kind.RHYTHM) rhythm(dt);
         if (!locked && kind == Kind.METER && time > cooldown && (value -= dt * 2) <= 0) end(12);
         return false;

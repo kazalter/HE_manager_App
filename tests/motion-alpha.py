@@ -27,7 +27,7 @@ def inspect(atlas):
         pma = bool(re.search(r"(?m)^\s*pma:\s*true\s*$", page))
         with Image.open(path) as image:
             pixels = np.asarray(image.convert("RGBA"))
-        size = re.search(r"(?m)^size:\s*(\d+)\s*,\s*(\d+)", page)
+        size = re.search(r"(?m)^\s*size:\s*(\d+)\s*,\s*(\d+)", page)
         logical_w, logical_h = map(int, size.groups()) if size else image.size
         sx, sy = image.width / logical_w, image.height / logical_h
         samples, over = measure(pixels[::7, ::7])

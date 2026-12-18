@@ -18,10 +18,22 @@ final class VoicePlayer {
     interface Host {
         void caption(String text);
 
+        void audioNotice(String text);
+
         void track(String scene, boolean playing, int position, int duration);
     }
 
     private final Host host;
+    private final Context context;
+    private final android.content.BroadcastReceiver noisy =
+            new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, android.content.Intent event) {
+                    if (!AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(event.getAction())) return;
+                    if (manual) pause(true);
+                    else stop();
+                }
+            };
     private final Library library;
     private final ExecutorService io;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -41,14 +53,24 @@ final class VoicePlayer {
 
     VoicePlayer(Context context, Host host, Library library, ExecutorService io) {
         this.host = host;
+        this.context = context;
         this.library = library;
         this.io = io;
         manager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
     }
 
     void foreground(boolean value) {
+        if (foreground == value) return;
         foreground = value;
-        if (!value) stop();
+        if (value) {
+            var filter = new android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                context.registerReceiver(noisy, filter, Context.RECEIVER_NOT_EXPORTED);
+            else context.registerReceiver(noisy, filter);
+        } else {
+            context.unregisterReceiver(noisy);
+            stop();
+        }
     }
 
     void options(float speed, float volume) {
@@ -112,6 +134,11 @@ final class VoicePlayer {
         return paused;
     }
 
+    void skip(int delta) {
+        if (ready && player != null)
+            seek(Math.max(0, Math.min(player.getDuration(), player.getCurrentPosition() + delta)));
+    }
+
     void seek(int millis) {
         if (ready && player != null) player.seekTo(millis);
     }
@@ -153,9 +180,11 @@ final class VoicePlayer {
         int ticket = generation;
         manual = track;
         manualScene = track ? id : null;
-        caption(text);
-        if (file.isEmpty() || !track && volume == 0) return;
-        if (track) host.caption("正在准备音轨…");
+        if (file.isEmpty() || !track && volume == 0) {
+            caption(text);
+            return;
+        }
+        if (track) host.audioNotice("正在准备音轨…");
         transfer =
                 io.submit(
                         () -> {
@@ -204,7 +233,12 @@ final class VoicePlayer {
                                                                 applySpeed();
                                                                 mp.start();
                                                             }
-                                                            caption(text);
+                                                            // Real audio has start/end callbacks.
+                                                            // Only text-only cues
+                                                            // use an estimated reading time. Long
+                                                            // manual lines are summaries.
+                                                            if (manual) caption(text);
+                                                            else host.caption(text);
                                                             Log.i(
                                                                     "HEMotion",
                                                                     "voice ready manual=" + manual);
@@ -218,6 +252,7 @@ final class VoicePlayer {
                                                             if (mp == player) {
                                                                 if (manual) stop();
                                                                 else {
+                                                                    host.caption("");
                                                                     ready = false;
                                                                     player.release();
                                                                     player = null;
@@ -247,6 +282,7 @@ final class VoicePlayer {
     private void unavailable(int ticket, String text) {
         if (ticket != generation) return;
         stop();
-        caption(text.isEmpty() ? "音轨暂不可用" : text);
+        if (text.isEmpty()) host.audioNotice("音轨暂不可用");
+        else caption(text);
     }
 }
