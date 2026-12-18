@@ -4,6 +4,17 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 final class Rules {
+    static String target(JSONObject prop, float x, float y) {
+        JSONArray targets = prop.optJSONArray("targets");
+        for (int i = 0; targets != null && i < targets.length(); i++) {
+            JSONArray t = targets.optJSONArray(i);
+            if (t != null
+                    && Math.hypot(x - t.optDouble(0), y - t.optDouble(1))
+                            < prop.optDouble("radius", 0)) return t.optString(2);
+        }
+        return "";
+    }
+
     static boolean member(JSONArray ids, String id) {
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,180}")) return false;
         for (int i = 0; ids != null && i < ids.length(); i++)

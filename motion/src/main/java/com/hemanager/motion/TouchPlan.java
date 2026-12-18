@@ -1,10 +1,9 @@
 package com.hemanager.motion;
 
-import android.util.Log;
-
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.esotericsoftware.spine.AnimationState;
+import com.esotericsoftware.spine.Animation;
 import com.esotericsoftware.spine.AnimationState.TrackEntry;
+import com.esotericsoftware.spine.Bone;
 import com.esotericsoftware.spine.Event;
 
 import org.json.JSONArray;
@@ -13,13 +12,34 @@ import org.json.JSONObject;
 import java.util.*;
 
 /** The GL thread owns all Spine state. Input and deadlines share the animation clock. */
-final class TouchPlan {
+final class TouchPlan implements Challenge.Player {
     interface Switch {
         void change(String id, JSONObject sw);
     }
 
     private final Rig rig;
-    private final MotionActivity owner;
+
+    interface Output {
+        void speak(String id, String file, String text);
+
+        void clearVoice();
+
+        void panel(Challenge.Frame state);
+
+        void trace(String message);
+
+        int viewWidth();
+
+        int pixelWidth();
+
+        int pixelHeight();
+
+        int touchSlop();
+
+        String replayStep(String id, int step);
+    }
+
+    private final Output owner;
     private final Switch switcher;
     private final Map<String, JSONObject> byId = new HashMap<>();
     private final List<JSONObject> actions = new ArrayList<>();
@@ -28,6 +48,17 @@ final class TouchPlan {
     private final Map<String, Integer> variants = new HashMap<>();
     private final List<Layer> layers = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
+    private final List<String> taps = new ArrayList<>();
+    private final Map<String, Integer> voices = new HashMap<>();
+    private final Challenge.Kind kind;
+    private Challenge game;
+    private float panelAt;
+    private boolean exiting;
+    private int tapIndex;
+    private String follow;
+    private float followAt;
+    final Props props;
+    private boolean lensHeld;
     private float now, debounce, idleAt;
     private JSONObject pendingIdle, pressed;
     private int prevX, prevY;
@@ -54,7 +85,7 @@ final class TouchPlan {
     }
 
     boolean lensActive() {
-        return pressed != null && pressed.optInt("gesture") == 6 && now - pressedAt >= .3f;
+        return lensHeld;
     }
 
     void nextScene() {
@@ -69,15 +100,8 @@ final class TouchPlan {
     // QA uses the same hit test and gesture code as touch input.
     void replay() {
         if (now < nextDemo || layer(1) != null) return;
-        String id;
-        if (rig.scene.id.contains("ra05")) {
-            String[] steps = {"5", "7", "11", "2", "2", "6", "6"};
-            id = steps[demoIndex++ % steps.length];
-        } else if (rig.scene.id.contains("skin131_ra")) id = "6";
-        else if (rig.scene.id.contains("mareerouge06b")) {
-            String[] steps = {"13", "20", "12", "11", "24"};
-            id = steps[demoIndex++ % steps.length];
-        } else return;
+        String id = owner.replayStep(rig.scene.id, demoIndex++);
+        if (id == null) return;
         nextDemo = now + 1.1f;
         JSONObject a = byId.get(id);
         if (a == null || !visible(a)) return;
@@ -90,7 +114,7 @@ final class TouchPlan {
     JSONObject transition(String target) {
         for (JSONObject a : actions) {
             JSONObject sw = a.optJSONObject("switch");
-            if (sw != null && target.equals(sw.optString("target"))) return sw;
+            if (sw != null && target.equals(sw.optString("target")) && visible(a)) return sw;
         }
         JSONObject tip = rig.scene.data.optJSONObject("tipSwitch");
         return tip != null && target.equals(tip.optString("target")) ? tip : null;
@@ -100,6 +124,19 @@ final class TouchPlan {
         if (rig.skeleton.getData().findAnimation(name) == null) return;
         try {
             JSONObject a = name.equals("in") ? rig.scene.data.optJSONObject("intro") : null;
+            if (name.equals("in")) {
+                for (int i = layers.size() - 1; i >= 0; i--)
+                    if (layers.get(i).a.optInt("inIgnore") == 0) remove(layers.get(i));
+                events.clear();
+                follow = null;
+                pendingIdle = null;
+            } else {
+                for (JSONObject item : actions)
+                    if (item.optBoolean("subAction") && item.optString("name").equals(name)) {
+                        a = item;
+                        break;
+                    }
+            }
             if (a == null) a = new JSONObject().put("id", "preview").put("name", name);
             start(a, true, 0);
         } catch (org.json.JSONException impossible) {
@@ -113,10 +150,12 @@ final class TouchPlan {
         int track, step;
         float target, progress, since, deadline;
         int repeats;
-        boolean hold, manual, finalStep;
+        boolean hold, manual, finalStep, ignorePanel;
+        float last = -1;
+        Event[] cues;
     }
 
-    TouchPlan(Rig rig, MotionActivity owner, Switch switcher) {
+    TouchPlan(Rig rig, Output owner, Switch switcher) {
         this.rig = rig;
         this.owner = owner;
         this.switcher = switcher;
@@ -127,17 +166,65 @@ final class TouchPlan {
             byId.put(a.optString("id"), a);
             actions.add(a);
         }
-        rig.state.clearListeners();
-        rig.state.addListener(
-                new AnimationState.AnimationStateAdapter() {
-                    @Override
-                    public void event(TrackEntry entry, Event event) {
-                        String name = event.getData().getName();
-                        if (name.startsWith("TriggerIndex_") || name.startsWith("Triggerlndex_"))
-                            events.add(name.substring(name.indexOf('_') + 1));
-                        else if (name.equalsIgnoreCase("SpineUI")) owner.info("专属面板暂请在 HE 网页互动中打开");
-                    }
-                });
+        kind = Challenge.Kind.of(rig.scene.data.optString("model", rig.scene.id));
+        props = new Props(rig, actions);
+        infer();
+        rig.interactive = Framing.interactive(rig.frame, zones());
+    }
+
+    private boolean exists(String name) {
+        return !name.isEmpty() && rig.skeleton.getData().findAnimation(name) != null;
+    }
+
+    private void infer() {
+        for (JSONObject a : actions)
+            if (a.optJSONArray("rects") != null && a.optJSONArray("rects").length() > 0) return;
+        Framing.Box f = rig.frame;
+        float size = Math.min(f.w(), f.h()) * .26f;
+        JSONObject tip = rig.scene.data.optJSONObject("tipSwitch");
+        boolean inferred = false;
+        for (Bone b : rig.skeleton.getBones()) {
+            String marker = b.getData().getName().toLowerCase(Locale.ROOT);
+            if (!marker.matches("tip_?[0-9]+")) continue;
+            float x = b.getWorldX(), y = b.getWorldY();
+            if (x < f.x() || x > f.x() + f.w() || y < f.y() || y > f.y() + f.h()) continue;
+            String id = marker.replaceFirst("^tip_?", "");
+            boolean change = tip != null && id.equals(tip.optString("tip"));
+            String name = "";
+            for (Animation clip : rig.skeleton.getData().getAnimations()) {
+                String n = clip.getName();
+                if (n.equalsIgnoreCase("click" + id)) {
+                    name = n;
+                    break;
+                }
+                if (n.equalsIgnoreCase("click" + id + "_1")) name = n;
+            }
+            if (!change && name.isEmpty()) continue;
+            x = Math.max(f.x() + size / 2, Math.min(x, f.x() + f.w() - size / 2));
+            y = Math.max(f.y() + size / 2, Math.min(y, f.y() + f.h() - size / 2));
+            try {
+                JSONArray r = new JSONArray().put(x).put(y).put(size).put(size).put(0);
+                JSONObject a =
+                        new JSONObject()
+                                .put("id", "tip" + id)
+                                .put("name", change ? "guochang" : name)
+                                .put("rects", new JSONArray().put(r));
+                if (change) a.put("switch", tip);
+                else if (!taps.contains(name)) taps.add(name);
+                actions.add(a);
+                inferred = true;
+            } catch (org.json.JSONException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+        if (!inferred)
+            for (Animation clip : rig.skeleton.getData().getAnimations())
+                if (clip.getName().matches("(?i)(click|touch|tap).*")) taps.add(clip.getName());
+    }
+
+    private boolean entering() {
+        Layer body = layer(1);
+        return body != null && body.entry.getAnimation().getName().equals("in");
     }
 
     private Layer layer(int track) {
@@ -152,13 +239,19 @@ final class TouchPlan {
     }
 
     private boolean visible(JSONObject a) {
+        if (entering()) return false;
         String id = a.optString("id");
         if (active.containsKey(id) ? !active.get(id) : a.optBoolean("hidden")) return false;
+        return allowed(a, false);
+    }
+
+    private boolean allowed(JSONObject a, boolean force) {
         JSONArray c = a.optJSONArray("conditions");
         if (c != null) {
             Layer l = ref(c.optString(0));
             if (!Rules.condition(c, l != null, l == null ? 0 : l.progress)) return false;
         }
+        if (force) return true;
         JSONArray required = a.optJSONArray("needClicks");
         for (int i = 0; required != null && i < required.length(); i++)
             if (!clicked.contains(required.optString(i))) return false;
@@ -205,12 +298,16 @@ final class TouchPlan {
                 continue;
             }
             JSONArray steps = a.optJSONArray("clicks");
-            if (steps != null && step <= steps.length()) start(a, true, step);
+            if (steps != null
+                    && step <= steps.length()
+                    && steps.optDouble(step - 1, 0) > 0
+                    && exists(a.optString("name"))) start(a, true, step);
         }
     }
 
     void resume(TouchPlan old, JSONObject change) {
         if (change == null) return;
+        if (kind == Challenge.Kind.RHYTHM) openGame();
         start(byId.get(change.optString("follow")), true, 0);
         if (old != null) inherit(old.snapshot(), change.optJSONObject("map"));
     }
@@ -220,17 +317,22 @@ final class TouchPlan {
         JSONArray order = a.optJSONArray("order");
         if (order != null && order.length() > 0) {
             int n = (variants.containsKey(id) ? variants.get(id) + 1 : 0) % order.length();
-            variants.put(id, n);
-            return order.optString(n);
+            for (int i = 0; i < order.length(); i++, n = (n + 1) % order.length())
+                if (exists(order.optString(n))) {
+                    variants.put(id, n);
+                    return order.optString(n);
+                }
         }
         JSONArray random = a.optJSONArray("random");
         if (random != null) {
             double weight = 0;
-            for (int i = 0; i < random.length(); i++) weight += random.optJSONArray(i).optDouble(1);
+            for (int i = 0; i < random.length(); i++)
+                if (exists(random.optJSONArray(i).optString(0)))
+                    weight += random.optJSONArray(i).optDouble(1);
             weight *= Math.random();
             for (int i = 0; i < random.length(); i++) {
                 JSONArray pair = random.optJSONArray(i);
-                if ((weight -= pair.optDouble(1)) <= 0) {
+                if (exists(pair.optString(0)) && (weight -= pair.optDouble(1)) < 0) {
                     variants.put(id, i);
                     return pair.optString(0);
                 }
@@ -240,7 +342,11 @@ final class TouchPlan {
     }
 
     private void start(JSONObject a, boolean force, int restored) {
-        if (a == null) return;
+        play(a, force, restored, false);
+    }
+
+    private boolean play(JSONObject a, boolean force, int restored, boolean automatic) {
+        if (a == null || restored == 0 && !allowed(a, force)) return false;
         String id = a.optString("id");
         int track = Rules.track(a);
         Layer old = layer(track);
@@ -248,30 +354,31 @@ final class TouchPlan {
         boolean multi = steps != null && steps.length() > 0 && track > 1;
         JSONObject repeat = a.optJSONObject("actions");
         if (!force
-                && (now < debounce
-                        || !visible(a)
+                && ((!automatic && (now < debounce || !visible(a)))
                         || (layer(1) != null
                                 && repeat == null
                                 && (track == 1
                                         || a.optInt("needIdle") == 1
                                         || a.optInt("guochange") == 1))
-                        || (multi && old != null && !old.hold))) return;
+                        || ((multi || a.optInt("guochange") == 1) && old != null && !old.hold)))
+            return false;
         if (repeat != null && old != null) {
             if (!old.a.optString("id").equals(id)
                     || old.repeats <= 0
                     || old.progress < repeat.optDouble("stopPerc")
-                    || old.progress > repeat.optDouble("stopLimit")) return;
+                    || old.progress > repeat.optDouble("stopLimit")) return false;
             old.repeats--;
             old.progress = (float) repeat.optDouble("stopPerc");
             old.hold = false;
             old.target = 1;
             debounce = now + .5f;
-            return;
+            pose(old);
+            return true;
         }
         JSONObject change = restored == 0 ? a.optJSONObject("switch") : null;
         if (change != null && change.optInt("ms") == 0) {
             switcher.change(change.optString("target"), change);
-            return;
+            return true;
         }
         JSONArray reset = restored == 0 ? a.optJSONArray("reset7") : null;
         for (int i = 0; reset != null && i < reset.length(); i++) remove(ref(reset.optString(i)));
@@ -290,13 +397,7 @@ final class TouchPlan {
                 pendingIdle = a;
                 idleAt = now + a.optJSONObject("idle").optInt("delay") / 1000f;
             }
-            JSONArray audio = a.optJSONArray("audio");
-            if (audio != null && audio.length() > 0) {
-                int n = multi ? step - 1 : variants.containsKey(id) ? variants.get(id) : 0;
-                JSONObject voice = audio.optJSONObject(n % audio.length());
-                if (voice != null)
-                    owner.speak(rig.scene.id, voice.optString("file"), voice.optString("text"));
-            }
+            voice(a, multi ? step - 1 : variants.containsKey(id) ? variants.get(id) : -1);
         }
         activate(a, step > 0 && step % 2 == 0);
         if (rig.skeleton.getData().findAnimation(name) != null) {
@@ -315,23 +416,62 @@ final class TouchPlan {
             l.entry = rig.state.setAnimation(track, name, false);
             l.entry.setMixDuration(a.optInt("noFade") == 1 || restored > 0 ? 0 : .2f);
             l.entry.setTimeScale(0);
+            l.ignorePanel = exiting;
+            l.manual = a.optJSONObject("drag") != null && !force;
+            if (l.manual) l.entry.setMixDuration(0);
+            for (Animation.Timeline t : l.entry.getAnimation().getTimelines())
+                if (t instanceof Animation.EventTimeline line) l.cues = line.getEvents();
+            if (restored > 0) l.last = l.progress * l.entry.getAnimationEnd();
             pose(l);
             if (old != null) layers.remove(old);
             layers.add(l);
             if (restored > 0) hold(l);
-            if (a.optJSONObject("drag") != null && !force) {
-                l.manual = true;
-                drag = l;
-            }
-            Log.i(
-                    "HEMotion",
-                    "play id=" + id + " clip=" + name + " track=" + track + " step=" + step);
-        } else if (a.has("nextClick")) events.add(a.optString("nextClick"));
+            if (l.manual) drag = l;
+            owner.trace("play id=" + id + " clip=" + name + " track=" + track + " step=" + step);
+        } else if (change == null) complete(a);
         if (change != null) switcher.change(change.optString("target"), change);
+        owner.trace("zones=" + visibleCount());
+        return true;
+    }
+
+    private void voice(JSONObject a, int index) {
+        JSONArray lines = a == null ? null : a.optJSONArray("audio");
+        String key = a == null ? "general" : a.optString("id");
+        if (lines == null || lines.length() == 0) {
+            if (a != null && (a.has("type") || !taps.contains(a.optString("name")))) return;
+            lines = rig.scene.data.optJSONArray("voices");
+            key = "general";
+        }
+        if (lines == null || lines.length() == 0) return;
+        int n = index >= 0 ? index : voices.containsKey(key) ? voices.get(key) : 0;
+        JSONObject line = lines.optJSONObject(n % lines.length());
+        voices.put(key, n + 1);
+        if (line != null) owner.speak(rig.scene.id, line.optString("file"), line.optString("text"));
+    }
+
+    private void complete(JSONObject a) {
+        if (game != null) game.complete(a.optString("id"));
+        if (a.has("nextClick")) {
+            follow = a.optString("nextClick");
+            followAt = now;
+        }
     }
 
     private void pose(Layer l) {
-        l.entry.setTrackTime(l.progress * l.entry.getAnimationEnd());
+        float time = l.progress * l.entry.getAnimationEnd();
+        if (l.cues != null)
+            for (Event cue : l.cues) {
+                if (cue.getTime() <= l.last || cue.getTime() > time + 1e-6f) continue;
+                String name = cue.getData().getName();
+                if (name.equalsIgnoreCase("SpineUI")) {
+                    if (!l.ignorePanel) events.add("SpineUI");
+                } else if (name.matches("Trigger[Il]ndex_[0-9]+"))
+                    events.add(name.substring(name.indexOf('_') + 1));
+            }
+        l.last = time + 1e-6f;
+        l.entry.setTrackTime(time);
+        if (l.track == 1 && l.a.optInt("noFade") == 0 && !l.manual)
+            l.entry.setAlpha(Math.min(1, (now - l.since) / .2f));
     }
 
     private void hold(Layer l) {
@@ -342,9 +482,16 @@ final class TouchPlan {
 
     void tick(float dt) {
         now += dt;
-        int n = events.size();
-        for (int i = 0; i < n; i++) start(byId.get(events.get(i)), true, 0);
-        if (n > 0) events.subList(0, n).clear();
+        if (pressed != null
+                && pressed.optInt("gesture") == 6
+                && !lensHeld
+                && now - pressedAt >= .3f
+                && !busy()) {
+            lensHeld = true;
+            clicked.add(pressed.optString("id"));
+            voice(pressed, -1);
+            owner.trace("lens begin");
+        }
         for (int i = layers.size() - 1; i >= 0; i--) {
             Layer l = layers.get(i);
             if (l.manual) continue;
@@ -367,14 +514,14 @@ final class TouchPlan {
                 }
                 if (l.step > 0 && !l.finalStep) hold(l);
                 else {
-                    if (l.a.has("nextClick")) events.add(l.a.optString("nextClick"));
                     if (l.step > 0
                             || l.track == 1
-                            || l.a.has("drag")
+                            || l.a.optJSONObject("drag") != null
                             || l.a.optInt("noFade") == 1
                             || l.a.optInt("guochange") == 1) remove(l);
                     else hold(l);
                 }
+                complete(l.a);
                 continue;
             }
             l.progress +=
@@ -383,7 +530,34 @@ final class TouchPlan {
                                     Math.abs(d), dt / Math.max(.001f, l.entry.getAnimationEnd()));
             pose(l);
         }
-        if (pendingIdle == null || now < idleAt) return;
+        if (pendingIdle != null && now >= idleAt) changeIdle();
+        if (follow != null && now >= followAt) {
+            if (busy()) followAt = now + .501f;
+            else {
+                String key = follow;
+                follow = null;
+                play(byId.get(key), false, 0, true);
+            }
+        }
+        int n = events.size();
+        for (int i = 0; i < n; i++) {
+            String id = events.get(i);
+            if (id.equals("SpineUI")) {
+                if (game == null) openGame();
+                else closeGame();
+            } else start(byId.get(id), true, 0);
+        }
+        if (n > 0) events.subList(0, n).clear();
+        if (game != null) {
+            if (game.tick(dt)) closeGame();
+            else if (now >= panelAt) {
+                panelAt = now + 1f / 30;
+                owner.panel(game.frame());
+            }
+        }
+    }
+
+    private void changeIdle() {
         JSONObject idle = pendingIdle.optJSONObject("idle");
         Map<String, Integer> saved = snapshot();
         JSONArray keep = idle.optJSONArray("keep");
@@ -398,23 +572,93 @@ final class TouchPlan {
         if (rig.skeleton.getData().findAnimation(name) != null)
             rig.state.setAnimation(0, name, true);
         inherit(saved, pendingIdle.optJSONObject("inherit"));
-        Log.i("HEMotion", "idle=" + name);
+        owner.trace("idle=" + name);
         pendingIdle = null;
     }
 
-    boolean busy() {
+    public boolean busy() {
         return layer(1) != null;
     }
 
+    public int progress(int id) {
+        Layer m = ref(String.valueOf(id));
+        return m == null ? 0 : m.hold ? Math.round(m.progress * 100) : -1;
+    }
+
+    public boolean trigger(int id, boolean force) {
+        exiting = game != null && game.finishing();
+        try {
+            return play(byId.get(String.valueOf(id)), force, 0, true);
+        } finally {
+            exiting = false;
+        }
+    }
+
+    public void resetTrack(int id) {
+        remove(ref(String.valueOf(id)));
+    }
+
+    List<JSONObject> zones() {
+        List<JSONObject> result = new ArrayList<>();
+        for (JSONObject a : actions) {
+            JSONArray r = a.optJSONArray("rects");
+            if (r != null && r.length() > 0 && visible(a)) result.add(a);
+        }
+        return result;
+    }
+
+    int visibleCount() {
+        return zones().size();
+    }
+
     boolean hasPanel() {
-        return false;
+        return game != null;
+    }
+
+    private void openGame() {
+        if (kind == null) return;
+        cancel();
+        game = new Challenge(kind, this, new Random());
+        panelAt = 0;
+        owner.trace("panel open " + kind);
+    }
+
+    private void closeGame() {
+        game = null;
+        owner.panel(null);
+        owner.trace("panel closed");
+    }
+
+    void press(int index) {
+        if (game != null) {
+            game.press(index);
+            panelAt = 0;
+        }
     }
 
     boolean fallback() {
+        if (!taps.isEmpty()) {
+            preview(taps.get(tapIndex++ % taps.size()));
+            return true;
+        }
+        JSONArray lines = rig.scene.data.optJSONArray("voices");
+        if (actions.isEmpty() && lines != null && lines.length() > 0) {
+            voice(null, -1);
+            return true;
+        }
         return false;
     }
 
     boolean down(float x, float y, int px, int py) {
+        if (entering()) {
+            remove(layer(1));
+            debounce = 0;
+            events.clear();
+            follow = null;
+            pendingIdle = null;
+            owner.clearVoice();
+            return true;
+        }
         pressedAt = now;
         lensX = prevX = px;
         lensY = prevY = py;
@@ -428,7 +672,22 @@ final class TouchPlan {
             for (int j = 0; j < zones.length(); j++) {
                 if (!Rules.hit(zones.optJSONArray(j), x, y)) continue;
                 pressed = a;
+                if (a.optJSONObject("object") != null) {
+                    if (busy()) {
+                        pressed = null;
+                        return true;
+                    }
+                    if (a.optInt("gesture") != 6 && props.begin(a)) {
+                        clicked.add(a.optString("id"));
+                        voice(a, -1);
+                    }
+                    return true;
+                }
                 if (a.optJSONObject("drag") != null && a.optInt("gesture") != 0) {
+                    if (busy()) {
+                        pressed = null;
+                        return true;
+                    }
                     Layer l = layer(Rules.track(a));
                     if (l != null && l.a == a && l.hold && l.deadline == Float.POSITIVE_INFINITY) {
                         drag = l;
@@ -447,13 +706,18 @@ final class TouchPlan {
         lensX = prevX = x;
         lensY = prevY = y;
         distance += Math.abs(dx) + Math.abs(dy);
+        if (props.holding())
+            props.move(
+                    dx * rig.camera.viewportWidth / owner.pixelWidth(),
+                    -dy * rig.camera.viewportHeight / owner.pixelHeight());
         if (drag == null || !layers.contains(drag)) return;
+        float scale = (float) owner.viewWidth() / owner.pixelWidth();
         JSONObject cfg = drag.a.optJSONObject("drag");
         drag.progress =
                 Rules.drag(
                         drag.a.optInt("gesture"),
-                        dx,
-                        dy,
+                        dx * scale,
+                        dy * scale,
                         drag.progress,
                         (float) cfg.optDouble("speed", 2),
                         (float) cfg.optDouble("limitPerc", 1));
@@ -466,24 +730,45 @@ final class TouchPlan {
             JSONObject d = drag.a.optJSONObject("drag");
             float split = (float) d.optDouble("splitPerc", 1);
             float stop = (float) d.optDouble("stopTime", -1);
-            Log.i("HEMotion", "drag progress=" + drag.progress + " split=" + split);
+            owner.trace("drag progress=" + drag.progress + " split=" + split);
             drag.manual = false;
             drag.hold = true;
             drag.deadline = stop < 0 ? Float.POSITIVE_INFINITY : now + stop;
             drag.target = split != 1 && drag.progress > split - .01f ? 1 : 0;
             drag = null;
-        } else if (distance < 24 && pressed != null && pressed.optJSONObject("drag") == null) {
-            if (pressed.optInt("gesture") == 6) {
-                pressed = null;
-                return;
-            }
-            if (pressed.has("object")) owner.info("道具互动暂请在 HE 网页中打开");
-            else start(pressed, false, 0);
+        } else if (pressed != null) {
+            boolean tap =
+                    distance
+                            < Math.max(
+                                    8,
+                                    owner.touchSlop()
+                                            * owner.pixelWidth()
+                                            / Math.max(1, owner.viewWidth()));
+            if (props.holding()) {
+                String clip = props.drop(tap);
+                owner.trace("prop " + (tap ? "cancel" : clip.isEmpty() ? "miss" : "hit"));
+                if (exists(clip))
+                    try {
+                        JSONObject action = new JSONObject(pressed.toString()).put("name", clip);
+                        action.remove("object");
+                        start(action, true, 0);
+                    } catch (org.json.JSONException impossible) {
+                        throw new IllegalStateException(impossible);
+                    }
+            } else if (tap && props.isRemoved(pressed)) {
+                props.restore(pressed);
+                if (exists(pressed.optString("name"))) start(pressed, true, 0);
+                owner.trace("prop restored");
+            } else if (tap && !pressed.has("object") && pressed.optJSONObject("drag") == null)
+                start(pressed, false, 0);
         }
+        lensHeld = false;
         pressed = null;
     }
 
     void cancel() {
+        lensHeld = false;
+        props.drop(true);
         if (drag != null) remove(drag);
         drag = null;
         pressed = null;

@@ -1,8 +1,5 @@
 package com.hemanager.motion;
 
-import android.os.SystemClock;
-import android.util.Log;
-
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
@@ -23,19 +20,21 @@ final class Rig {
     final SkeletonRenderer renderer = new SkeletonRenderer();
     final OrthographicCamera camera = new OrthographicCamera();
     private final TextureAtlas atlas;
-    Framing.Box frame;
+    Framing.Box frame, interactive;
     final Framing view = new Framing();
     final String idle;
+    private final Bone[] collapsible;
+    com.badlogic.gdx.graphics.Texture prop;
 
     Rig(Library.Scene scene, TextureAtlas atlas, JsonValue json, boolean cut) throws Exception {
         this.scene = scene;
-        long start = SystemClock.elapsedRealtime();
         this.atlas = atlas;
         try {
             renderer.setPremultipliedAlpha(scene.pma);
             SkeletonData data = new SkeletonJson(atlas).readSkeletonData(json);
             if (data.getAnimations().size == 0) throw new IllegalArgumentException("缺少动画");
             skeleton = new Skeleton(data);
+            collapsible = collapsedParents(skeleton);
             state = new AnimationState(new AnimationStateData(data));
             JSONObject ui = scene.data.optJSONObject("ui");
             if (ui != null && ui.optDouble("scale", 1) < 0) skeleton.setScaleX(-1);
@@ -52,26 +51,16 @@ final class Rig {
             state.setAnimation(0, cut ? data.getAnimations().first().getName() : idle, !cut);
             update(0);
             bounds(ui, cut);
-            Log.i(
-                    "HEMotion",
-                    "rig setupMs="
-                            + (SystemClock.elapsedRealtime() - start)
-                            + " bones="
-                            + skeleton.getBones().size
-                            + " slots="
-                            + skeleton.getSlots().size
-                            + " pma="
-                            + scene.pma
-                            + " viewport="
-                            + frame.w()
-                            + "x"
-                            + frame.h()
-                            + " center="
-                            + cameraX()
-                            + ","
-                            + cameraY());
-        } catch (Exception e) {
-            atlas.dispose();
+            if (scene.prop != null) {
+                prop =
+                        new com.badlogic.gdx.graphics.Texture(
+                                new com.badlogic.gdx.files.FileHandle(scene.prop));
+                prop.setFilter(
+                        com.badlogic.gdx.graphics.Texture.TextureFilter.Linear,
+                        com.badlogic.gdx.graphics.Texture.TextureFilter.Linear);
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            dispose();
             throw e;
         }
     }
@@ -132,21 +121,63 @@ final class Rig {
     }
 
     void resize(int w, int h) {
+        fitCamera(w, h);
+        camera.update();
+    }
+
+    void fitCamera(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        float unit = Math.max(frame.w() / w, frame.h() / h) / view.zoom;
+        Framing.Box region = interactive == null ? frame : interactive;
+        float fit = Math.max(region.w() / w, region.h() / h);
+        float unit = fit / view.zoom;
         camera.viewportWidth = w * unit;
         camera.viewportHeight = h * unit;
         float maxX = (frame.w() + camera.viewportWidth) * .45f;
         float maxY = (frame.h() + camera.viewportHeight) * .45f;
         view.dx = Math.max(-maxX, Math.min(maxX, view.dx));
         view.dy = Math.max(-maxY, Math.min(maxY, view.dy));
-        camera.position.set(cameraX() + view.dx, cameraY() + view.dy, 0);
-        camera.update();
+        float cx =
+                Math.max(
+                        region.x() + region.w() - fit * w / 2,
+                        Math.min(cameraX(), region.x() + fit * w / 2));
+        float cy =
+                Math.max(
+                        region.y() + region.h() - fit * h / 2,
+                        Math.min(cameraY(), region.y() + fit * h / 2));
+        camera.position.set(cx + view.dx, cy + view.dy, 0);
+    }
+
+    // Some clips hide a whole role using (0,0) scale. A constrained descendant
+    // would invert a singular parent transform and propagate NaNs through the mesh.
+    private static Bone[] collapsedParents(Skeleton skeleton) {
+        java.util.Set<Bone> parents = new java.util.HashSet<>(), result = new java.util.HashSet<>();
+        for (IkConstraint c : skeleton.getIkConstraints())
+            for (Bone b : c.getBones())
+                for (Bone p = b.getParent(); p != null; p = p.getParent()) parents.add(p);
+        for (TransformConstraint c : skeleton.getTransformConstraints())
+            for (Bone b : c.getBones())
+                for (Bone p = b.getParent(); p != null; p = p.getParent()) parents.add(p);
+        if (!parents.isEmpty())
+            for (Animation clip : skeleton.getData().getAnimations())
+                for (Animation.Timeline line : clip.getTimelines())
+                    if (line instanceof Animation.ScaleTimeline scale) {
+                        Bone b = skeleton.getBones().get(scale.getBoneIndex());
+                        if (!parents.contains(b)) continue;
+                        float[] frames = line.getFrames();
+                        for (int i = 0; i < frames.length; i += line.getFrameEntries())
+                            if (frames[i + 1] == 0 && frames[i + 2] == 0) {
+                                result.add(b);
+                                break;
+                            }
+                    }
+        return result.toArray(new Bone[0]);
     }
 
     void update(float dt) {
         state.update(dt);
         state.apply(skeleton);
+        for (Bone b : collapsible)
+            if (b.getScaleX() == 0 && b.getScaleY() == 0) b.setScale(.00001f);
         skeleton.update(dt);
         skeleton.updateWorldTransform(Skeleton.Physics.update);
     }
@@ -159,7 +190,7 @@ final class Rig {
     }
 
     long textureBytes() {
-        long sum = 0;
+        long sum = prop == null ? 0 : 4L * prop.getWidth() * prop.getHeight();
         for (com.badlogic.gdx.graphics.Texture texture : atlas.getTextures())
             sum += 4L * texture.getWidth() * texture.getHeight();
         return sum;
@@ -190,6 +221,7 @@ final class Rig {
     }
 
     void dispose() {
+        if (prop != null) prop.dispose();
         atlas.dispose();
     }
 }

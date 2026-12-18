@@ -1,0 +1,162 @@
+package com.hemanager.motion;
+
+import static org.junit.Assert.*;
+
+import com.badlogic.gdx.graphics.g2d.TextureAtlas;
+import com.badlogic.gdx.utils.JsonReader;
+
+import org.json.*;
+import org.junit.Test;
+
+import java.util.*;
+
+public class PlaybackTest implements TouchPlan.Output {
+    private int opens;
+    private final List<String> speech = new ArrayList<>();
+
+    public void speak(String id, String file, String text) {
+        speech.add(text);
+    }
+
+    public void clearVoice() {}
+
+    public void panel(Challenge.Frame state) {}
+
+    public void trace(String message) {
+        if (message.startsWith("panel open")) opens++;
+    }
+
+    public int viewWidth() {
+        return 1000;
+    }
+
+    public int pixelWidth() {
+        return 1000;
+    }
+
+    public int pixelHeight() {
+        return 1000;
+    }
+
+    public int touchSlop() {
+        return 10;
+    }
+
+    public String replayStep(String id, int step) {
+        return null;
+    }
+
+    private TouchPlan scene(String actions) throws Exception {
+        JSONObject data =
+                new JSONObject()
+                        .put("actions", new JSONArray(actions))
+                        .put("model", "78030_skin_crimsoneyes03b_spine");
+        Library.Scene scene = new Library.Scene("test", null, null, data, false);
+        var json =
+                new JsonReader()
+                        .parse(
+                                """
+{"skeleton":{"width":100,"height":100},"bones":[{"name":"root"}],
+ "events":{"SpineUI":{},"TriggerIndex_3":{}},
+ "animations":{"idle":{},"in":{},
+   "panel":{"events":[{"name":"SpineUI"}]},
+   "body":{"events":[{"time":1,"name":"TriggerIndex_3"}]},
+   "step":{"bones":{"root":{"rotate":[{"value":0},{"time":1,"value":90}]}}}}}
+""");
+        Rig rig = new Rig(scene, new TextureAtlas(), json, false);
+        return new TouchPlan(rig, this, (id, sw) -> fail("unexpected scene change"));
+    }
+
+    private void run(TouchPlan p, int ticks) {
+        for (int i = 0; i < ticks; i++) p.tick(.025f);
+    }
+
+    @Test
+    public void zeroAndFinalCuesFireOnce() throws Exception {
+        TouchPlan p =
+                scene(
+                        "[{id:'1',name:'panel'},{id:'2',name:'body'},{id:'3',type:7,name:'step',clicks:[0.3,1]}]");
+        p.trigger(1, true);
+        run(p, 30);
+        assertTrue(p.hasPanel());
+        assertEquals(1, opens);
+        p.press(-1);
+        run(p, 3);
+        assertFalse(p.hasPanel());
+        p.trigger(2, true);
+        run(p, 60);
+        assertEquals(30, p.progress(3));
+        assertEquals(1, opens);
+    }
+
+    @Test
+    public void overlappingRotatedZonesAndStepTransfer() throws Exception {
+        String source;
+        try (Scanner in = new Scanner(getClass().getResourceAsStream("/motion-v1.json"), "UTF-8")) {
+            source = in.useDelimiter("\\A").next();
+        }
+        JSONObject fixture = new JSONObject(source);
+        assertEquals(1, fixture.getInt("version"));
+        JSONObject scenes = fixture.getJSONObject("scenes");
+        TouchPlan p = scene(scenes.getJSONArray("a").toString());
+        int time = 0;
+        JSONArray events = fixture.getJSONArray("events");
+        for (int i = 0; i < events.length(); i++) {
+            JSONObject e = events.getJSONObject(i);
+            int at = e.getInt("atMs");
+            run(p, (at - time) / 25);
+            time = at;
+            if (e.has("tap")) {
+                JSONArray point = e.getJSONArray("tap");
+                boolean hit = p.down(point.getInt(0), point.getInt(1), 0, 0);
+                assertEquals(e.getBoolean("hit"), hit);
+                if (hit) p.up(0, 0);
+            }
+            if (e.has("trigger")) assertTrue(p.trigger(e.getInt("trigger"), false));
+            if (e.has("enter")) {
+                TouchPlan next = scene(scenes.getJSONArray(e.getString("enter")).toString());
+                next.resume(p, e);
+                p = next;
+            }
+            if (e.has("zones")) assertEquals(e.getInt("zones"), p.visibleCount());
+            if (e.has("percent")) assertEquals(e.getInt("percent"), p.progress(e.getInt("action")));
+            if (e.has("voices"))
+                assertEquals(e.getJSONArray("voices").toString(), new JSONArray(speech).toString());
+        }
+    }
+
+    @Test
+    public void timeoutAndAutoFollowUseAnimationTime() throws Exception {
+        TouchPlan p =
+                scene(
+                        "[{id:'2',name:'step',type:7,clicks:[0.2,1],timeout:300,nextClick:4},{id:'4',name:'idle',hidden:true,audio:[{text:'follow'}]}]");
+        p.trigger(2, true);
+        run(p, 12);
+        assertEquals(20, p.progress(2));
+        assertEquals("follow", speech.get(0));
+        for (int i = 0; i < 50; i++) p.tick(0);
+        assertEquals(20, p.progress(2));
+        run(p, 35);
+        assertEquals(0, p.progress(2));
+    }
+
+    @Test
+    public void holdAndCancelLens() throws Exception {
+        TouchPlan p =
+                scene("[{id:'2',name:'',gesture:6,object:{layer:'lens'},rects:[[0,0,30,30,0]]}]");
+        assertTrue(p.down(0, 0, 10, 20));
+        run(p, 11);
+        assertFalse(p.lensActive());
+        run(p, 2);
+        assertTrue(p.lensActive());
+        p.cancel();
+        assertFalse(p.lensActive());
+    }
+
+    @Test
+    public void dropDistanceIsMeasuredAtObjectCenter() throws Exception {
+        JSONObject prop = new JSONObject("{targets:[[12,7,'hit']],radius:5}");
+        assertEquals("hit", Rules.target(prop, 10, 6));
+        assertEquals("", Rules.target(prop, 9, 3));
+    }
+}

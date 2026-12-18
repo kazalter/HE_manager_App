@@ -159,6 +159,10 @@ final class MotionStage extends ApplicationAdapter {
         }
     }
 
+    void panelInput(int index) {
+        if (plan != null && !paused && !loading) plan.press(index);
+    }
+
     void resetCamera() {
         cancelTouch();
         if (current != null) {
@@ -260,7 +264,9 @@ final class MotionStage extends ApplicationAdapter {
         target = null;
         TouchPlan old = plan;
         plan = new TouchPlan(current, owner, this::load);
+        owner.panel(null);
         plan.resume(old, change);
+        fit(current);
         if (cut == null) loading = false;
         String overlay = plan.overlay();
         if (!overlay.isEmpty())
@@ -274,7 +280,20 @@ final class MotionStage extends ApplicationAdapter {
                     },
                     e -> owner.info("无法加载透镜图层"));
         owner.info("");
-        Log.i("HEMotion", "scene " + current.scene.id);
+        Log.i(
+                "HEMotion",
+                "scene "
+                        + current.scene.id
+                        + " zones="
+                        + plan.visibleCount()
+                        + " view="
+                        + current.camera.viewportWidth
+                        + "x"
+                        + current.camera.viewportHeight
+                        + " center="
+                        + current.camera.position.x
+                        + ","
+                        + current.camera.position.y);
     }
 
     void menu(boolean scenes) {
@@ -331,6 +350,7 @@ final class MotionStage extends ApplicationAdapter {
     void reset() {
         if (current == null || loading) return;
         cancelTouch();
+        owner.panel(null);
         current.rewind(false);
         fit(current);
         plan = new TouchPlan(current, owner, this::load);
@@ -401,10 +421,17 @@ final class MotionStage extends ApplicationAdapter {
         }
         long after = System.nanoTime();
         if (!mode.equals("update")) {
-            if (phone != null && (autoLens || plan.lensActive())) phone.drawMain(batch, current);
-            else current.draw(batch);
+            plan.props.hide();
+            try {
+                if (phone != null && lens != null && (autoLens || plan.lensActive()))
+                    phone.drawMain(batch, current);
+                else current.draw(batch);
+            } finally {
+                plan.props.restoreColors();
+            }
             flushes += batch.renderCalls;
             drawLens();
+            plan.props.draw(batch, shapes);
             if (cut != null) cut.draw(batch);
             if (hints && !loading) plan.draw(shapes);
         }

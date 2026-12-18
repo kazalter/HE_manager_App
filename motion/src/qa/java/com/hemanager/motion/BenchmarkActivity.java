@@ -60,6 +60,14 @@ public final class BenchmarkActivity extends MotionActivity {
         return null;
     }
 
+    @Override
+    public String replayStep(String id, int i) {
+        if (id.contains("ra05")) return new String[] {"5", "7", "11", "2", "2", "6", "6"}[i % 7];
+        if (id.contains("skin131_ra")) return "6";
+        if (id.contains("mareerouge06b")) return new String[] {"13", "20", "12", "11", "24"}[i % 5];
+        return null;
+    }
+
     // Testing only. Use an explicit package, and pass just the validated catalog key.
     @Override
     protected void addHostActions(android.widget.FrameLayout frame, String id) {

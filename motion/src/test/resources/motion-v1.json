@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "space": "world-y-up",
+  "durationMs": {"step":1000, "idle":0},
+  "scenes": {
+    "a": [
+      {"id":"2", "type":7, "name":"step", "trackIndex":20, "clicks":[0.3,0.75,1],
+       "activation":{"3":1}, "rects":[[20,50,40,10,90]], "audio":[{"text":"A"},{"text":"B"}]},
+      {"id":"3", "name":"idle", "hidden":true, "rects":[[20,50,40,10,90]], "audio":[{"text":"C"}]}
+    ],
+    "b": [
+      {"id":"5", "type":7, "name":"step", "clicks":[0.1,0.6,1], "audio":[{"text":"unexpected"}]}
+    ]
+  },
+  "events": [
+    {"atMs":0, "tap":[30,50], "hit":false, "zones":1},
+    {"atMs":0, "tap":[20,65], "hit":true},
+    {"atMs":4000, "action":2, "percent":30, "zones":2},
+    {"atMs":4000, "tap":[20,65], "hit":true},
+    {"atMs":4625, "trigger":2},
+    {"atMs":5425, "action":2, "percent":75, "zones":1, "voices":["A","C","B"]},
+    {"atMs":5425, "enter":"b", "map":{"20":"5"}, "action":5, "percent":60, "voices":["A","C","B"]}
+  ]
+}

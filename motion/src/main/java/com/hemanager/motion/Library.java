@@ -123,7 +123,7 @@ public final class Library {
     static final class Scene {
         final String id;
         final File atlas, json;
-        File mask, frame;
+        File mask, frame, prop;
         final JSONObject data;
         final boolean pma;
 
@@ -152,6 +152,13 @@ public final class Library {
         JSONArray actions = data.optJSONArray("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             JSONObject prop = actions.getJSONObject(i).optJSONObject("object");
+            if (prop != null && !prop.has("layer") && scene.prop == null) {
+                try {
+                    scene.prop = file(id, "interaction-prop.png", false);
+                } catch (IOException missing) {
+                    break;
+                }
+            }
             if (prop != null && prop.has("layer")) {
                 try {
                     scene.mask = file(id, "interaction-phone_mask.png", false);

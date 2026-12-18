@@ -111,6 +111,7 @@ final class RigLoader {
     }
 
     void trim() {
+        if (retained > 0) Log.i("HEMotion", "trim atlasBytes=" + retained);
         for (Rig rig : recent.values()) rig.dispose();
         retained = 0;
         recent.clear();
@@ -200,8 +201,30 @@ final class RigLoader {
             }
             prepared = null;
             TextureAtlas atlas = new TextureAtlas(p.pages);
-            p.callback.ready(new Rig(p.scene, atlas, p.json, p.cut));
-        } catch (Exception e) {
+            long start = SystemClock.elapsedRealtime();
+            Rig rig = new Rig(p.scene, atlas, p.json, p.cut);
+            Log.i(
+                    "HEMotion",
+                    "rig setupMs="
+                            + (SystemClock.elapsedRealtime() - start)
+                            + " bones="
+                            + rig.skeleton.getBones().size
+                            + " slots="
+                            + rig.skeleton.getSlots().size
+                            + " pma="
+                            + rig.scene.pma
+                            + " viewport="
+                            + rig.frame.w()
+                            + "x"
+                            + rig.frame.h()
+                            + " center="
+                            + (rig.frame.x() + rig.frame.w() / 2)
+                            + ","
+                            + (rig.frame.y() + rig.frame.h() / 2));
+            p.callback.ready(rig);
+        } catch (Exception | OutOfMemoryError problem) {
+            Exception e =
+                    problem instanceof Exception error ? error : new java.io.IOException("内存不足");
             if (prepared == p) {
                 prepared = null;
                 p.free();

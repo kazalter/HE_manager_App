@@ -17,16 +17,41 @@ import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MotionActivity extends AndroidApplication {
+public class MotionActivity extends AndroidApplication implements TouchPlan.Output {
+    public int pixelWidth() {
+        return getGraphics().getWidth();
+    }
+
+    public int pixelHeight() {
+        return getGraphics().getHeight();
+    }
+
+    public void trace(String message) {
+        Log.i("HEMotion", message);
+    }
+
+    public String replayStep(String id, int step) {
+        return null;
+    }
+
     private static Library session;
     private Library library;
     private MotionStage stage;
     private TextView status;
+    private ChallengePanel challenge;
+
+    public void panel(Challenge.Frame state) {
+        runOnUiThread(
+                () -> {
+                    if (!isFinishing() && challenge != null) challenge.show(state);
+                });
+    }
+
     private View canvas, tools;
     private volatile int surfaceWidth, surfaceHeight;
     private int slop;
 
-    int viewWidth() {
+    public int viewWidth() {
         return surfaceWidth;
     }
 
@@ -34,7 +59,7 @@ public class MotionActivity extends AndroidApplication {
         return surfaceHeight;
     }
 
-    int touchSlop() {
+    public int touchSlop() {
         return slop;
     }
 
@@ -46,7 +71,7 @@ public class MotionActivity extends AndroidApplication {
                 });
     }
 
-    void clearVoice() {
+    public void clearVoice() {
         runOnUiThread(
                 () -> {
                     stopVoice();
@@ -184,6 +209,14 @@ public class MotionActivity extends AndroidApplication {
             strip.addView(actions);
             frame.addView(strip, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
         }
+        challenge = new ChallengePanel(this, index -> postRunnable(() -> stage.panelInput(index)));
+        FrameLayout.LayoutParams panelLayout =
+                new FrameLayout.LayoutParams(
+                        Math.min(dp(408), getResources().getDisplayMetrics().widthPixels - dp(24)),
+                        -2,
+                        Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        panelLayout.bottomMargin = dp(18);
+        frame.addView(challenge, panelLayout);
         setContentView(frame);
     }
 
@@ -234,7 +267,7 @@ public class MotionActivity extends AndroidApplication {
         }
     }
 
-    void speak(String id, String file, String line) {
+    public void speak(String id, String file, String line) {
         runOnUiThread(
                 () -> {
                     if (!foreground || isFinishing()) return;

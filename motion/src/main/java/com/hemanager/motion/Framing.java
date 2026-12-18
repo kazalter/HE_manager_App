@@ -44,6 +44,7 @@ final class Framing {
                 && (linked
                         || !exported.valid()
                         || Math.max(exported.w, exported.h) * scale > 6000
+                        || exported.w * scale > 4096 && exported.h * scale > 2304
                         || !Rules.useExportedBounds(exported.w, exported.h))) {
             Box prefab =
                     new Box(
@@ -53,10 +54,30 @@ final class Framing {
                             1440 / scale);
             if (prefab.valid()) return prefab;
         }
-        if (!exported.valid() || !Rules.useExportedBounds(exported.w, exported.h)) return null;
+        if (!exported.valid()
+                || !Rules.useExportedBounds(exported.w, exported.h)) return null;
         return signed < 0
                 ? new Box(-exported.x - exported.w, exported.y, exported.w, exported.h)
                 : exported;
+    }
+
+    // Include initially enabled touch points without shrinking the scene where the
+    // target aspect ratio already has enough spare space. Ignore distant helper nodes.
+    static Box interactive(Box frame, List<JSONObject> zones) {
+        float l = frame.x, b = frame.y, r = l + frame.w, t = b + frame.h;
+        float margin = .025f * Math.min(frame.w, frame.h);
+        for (JSONObject a : zones) {
+            JSONArray rect = a.optJSONArray("rects").optJSONArray(0);
+            if (rect == null) continue;
+            float x = (float) rect.optDouble(0), y = (float) rect.optDouble(1);
+            if (!(Math.abs(x - frame.x - frame.w / 2) <= frame.w
+                    && Math.abs(y - frame.y - frame.h / 2) <= frame.h)) continue;
+            if (x < frame.x) l = Math.min(l, x - margin);
+            if (x > frame.x + frame.w) r = Math.max(r, x + margin);
+            if (y < frame.y) b = Math.min(b, y - margin);
+            if (y > frame.y + frame.h) t = Math.max(t, y + margin);
+        }
+        return new Box(l, b, r - l, t - b);
     }
 
     // Camera offsets are in world units. Keep the original pinch focus under the moving midpoint.
