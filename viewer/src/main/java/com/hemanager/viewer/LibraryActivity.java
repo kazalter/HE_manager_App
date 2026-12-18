@@ -25,11 +25,12 @@ import java.util.concurrent.Executors;
 
 public final class LibraryActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService thumbnails = Executors.newFixedThreadPool(3);
     private Library library;
     private JSONArray catalog;
     private String address, requested, requestedScene;
     private final LruCache<String, Bitmap> covers =
-            new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+            new LruCache<String, Bitmap>(16 * 1024 * 1024) {
                 @Override
                 protected int sizeOf(String id, Bitmap image) {
                     return image.getByteCount();
@@ -107,14 +108,15 @@ public final class LibraryActivity extends Activity {
             requested = getIntent().getStringExtra("skin");
             requestedScene = getIntent().getStringExtra("scene");
             if (!Library.valid(requested)
-                    || requestedScene != null && !Library.valid(requestedScene)) {
+                    || extras.containsKey("scene") && !Library.valid(requestedScene)) {
                 finish();
                 return;
             }
         }
-        if (session != null) {
-            library = session.client;
-            catalog = session.rows;
+        Session currentSession = session;
+        if (currentSession != null && requested == null) {
+            library = currentSession.client;
+            catalog = currentSession.rows;
             showLibrary();
             if (saved != null) {
                 filter.setText(saved.getString("query", ""));
@@ -128,7 +130,10 @@ public final class LibraryActivity extends Activity {
             io.execute(
                     () -> {
                         try {
-                            Library savedClient = Library.restore(this);
+                            Library savedClient =
+                                    currentSession == null
+                                            ? Library.restore(this)
+                                            : currentSession.client;
                             if (savedClient == null) {
                                 runOnUiThread(this::login);
                                 return;
@@ -137,6 +142,10 @@ public final class LibraryActivity extends Activity {
                             runOnUiThread(
                                     () -> {
                                         if (isFinishing() || isDestroyed()) return;
+                                        if (session != currentSession) {
+                                            finish();
+                                            return;
+                                        }
                                         session = new Session(savedClient, rows);
                                         catalog = rows;
                                         library = savedClient;
@@ -558,9 +567,10 @@ public final class LibraryActivity extends Activity {
         refresh.run();
         loadSizes();
         if (requested != null) {
-            String target = Library.resolve(catalog, requested, requestedScene);
+            String origin = requested;
+            String target = Library.resolve(catalog, origin, requestedScene);
             requested = requestedScene = null;
-            if (target != null) open(target);
+            if (target != null) open(target, origin);
             else Toast.makeText(this, "未在当前媒体库找到对应装束或场景", Toast.LENGTH_LONG).show();
         }
     }
@@ -649,7 +659,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private final class Card extends LinearLayout {
-        private final TextView stamp, star, name, subtitle;
+        private final TextView star, name, subtitle;
         private final ImageView image;
         private String id;
 
@@ -659,10 +669,6 @@ public final class LibraryActivity extends Activity {
             setBackground(panel(surface));
             setClipToOutline(true);
             FrameLayout top = new FrameLayout(LibraryActivity.this);
-            stamp = label("", 32, 0xbbe7f5ff);
-            stamp.setGravity(Gravity.CENTER);
-            stamp.setTypeface(Typeface.DEFAULT_BOLD);
-            top.addView(stamp, new FrameLayout.LayoutParams(-1, -1));
             image = new ImageView(LibraryActivity.this);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             top.addView(image, new FrameLayout.LayoutParams(-1, -1));
@@ -698,7 +704,7 @@ public final class LibraryActivity extends Activity {
             String character = item.optString("character", "交错画廊");
             name.setText(item.optString("name"));
             String detail =
-                    id.contains("_asmr")
+                    id.contains("_asmr") || id.equals(item.optString("asmrScene"))
                             ? "ASMR"
                             : getString(
                                     item.optBoolean("voiceReady")
@@ -706,23 +712,21 @@ public final class LibraryActivity extends Activity {
                                             : R.string.action_count,
                                     item.optInt("actions"));
             subtitle.setText(
-                    getString(R.string.card_detail, character, detail)
-                            + (sizes.containsKey(id) ? "  ·  已缓存" : ""));
+                    getString(
+                            sizes.containsKey(id)
+                                    ? R.string.card_detail_cached
+                                    : R.string.card_detail,
+                            character,
+                            detail));
             setContentDescription(character + " " + name.getText() + "，长按查看角色与缓存");
             int[] tones = {0xff234456, 0xff42405e, 0xff215055, 0xff593c4c, 0xff263e62};
-            stamp.setBackground(
+            image.setBackground(
                     new GradientDrawable(
                             GradientDrawable.Orientation.TL_BR,
                             new int[] {
                                 tones[(character.hashCode() & 0x7fffffff) % tones.length],
                                 0xff12212e
                             }));
-            stamp.setText(
-                    character.substring(
-                            0,
-                            character.offsetByCodePoints(
-                                    0,
-                                    Math.min(2, character.codePointCount(0, character.length())))));
             star.setText(favorite(id) ? "★" : "☆");
             star.setTextColor(favorite(id) ? 0xffffd783 : ink);
             star.setContentDescription((favorite(id) ? "取消收藏 " : "收藏 ") + name.getText());
@@ -738,23 +742,74 @@ public final class LibraryActivity extends Activity {
                 || io.isShutdown()) return;
         Library client = library;
         fetching.add(id);
-        io.execute(
+        thumbnails.execute(
                 () -> {
                     Bitmap image = null;
                     try {
-                        java.io.File path = client.cover(id);
+                        java.io.File path = client.thumbnail(id);
                         if (path.isFile()) image = BitmapFactory.decodeFile(path.getAbsolutePath());
                     } catch (Exception ignored) {
                     }
                     Bitmap result = image;
                     runOnUiThread(
                             () -> {
-                                fetching.remove(id);
                                 if (isDestroyed() || library != client) return;
+                                fetching.remove(id);
                                 if (result != null) {
                                     covers.put(id, result);
-                                    gallery.invalidateViews();
+                                    // A full grid rebind can evict and re-request the first tile
+                                    // before the last one finishes on wide tablets.
+                                    for (int i = 0; i < gallery.getChildCount(); i++) {
+                                        if (gallery.getChildAt(i) instanceof Card tile
+                                                && id.equals(tile.id)) {
+                                            tile.image.setImageBitmap(result);
+                                            break;
+                                        }
+                                    }
                                 } else absent.add(id);
+                            });
+                });
+    }
+
+    private static final int PICK_PREVIEWS = 319;
+    private Library importing;
+
+    @Override
+    protected void onActivityResult(int request, int result, android.content.Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PREVIEWS) return;
+        Library client = importing;
+        importing = null;
+        if (result != RESULT_OK
+                || client == null
+                || library != client
+                || data == null
+                || data.getData() == null
+                || !"content".equals(data.getData().getScheme())) return;
+        JSONArray rows = catalog;
+        android.net.Uri source = data.getData();
+        Toast.makeText(this, "正在校验封面包", Toast.LENGTH_SHORT).show();
+        io.execute(
+                () -> {
+                    int count = 0;
+                    try (java.io.InputStream input = getContentResolver().openInputStream(source)) {
+                        if (input != null) count = client.importPreviews(input, rows);
+                    } catch (Exception ignored) {
+                    }
+                    int installed = count;
+                    runOnUiThread(
+                            () -> {
+                                if (isDestroyed() || client != library) return;
+                                covers.evictAll();
+                                absent.clear();
+                                refresh.run();
+                                Toast.makeText(
+                                                this,
+                                                installed == 0
+                                                        ? "未能导入，请检查封面包和当前媒体库"
+                                                        : "已导入 " + installed + " 张封面",
+                                                Toast.LENGTH_LONG)
+                                        .show();
                             });
                 });
     }
@@ -769,7 +824,23 @@ public final class LibraryActivity extends Activity {
                                 if (isDestroyed() || library != client) return;
                                 new AlertDialog.Builder(this)
                                         .setTitle("本机缓存 · " + mb + " MiB")
-                                        .setMessage("清理当前账号下载的骨骼、贴图、封面和语音。收藏、观看记录和服务器文件会保留。")
+                                        .setMessage(
+                                                "封面默认从服务器按需获取，也可导入本地"
+                                                        + " ZIP。清理仅移除当前账号的骨骼、贴图、封面和语音，保留收藏和观看记录。")
+                                        .setNeutralButton(
+                                                "导入封面包",
+                                                (dialog, which) -> {
+                                                    importing = client;
+                                                    startActivityForResult(
+                                                            new android.content.Intent(
+                                                                            android.content.Intent
+                                                                                    .ACTION_OPEN_DOCUMENT)
+                                                                    .addCategory(
+                                                                            android.content.Intent
+                                                                                    .CATEGORY_OPENABLE)
+                                                                    .setType("application/zip"),
+                                                            PICK_PREVIEWS);
+                                                })
                                         .setNegativeButton("取消", null)
                                         .setPositiveButton(
                                                 "清理缓存",
@@ -851,6 +922,7 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onDestroy() {
         covers.evictAll();
+        thumbnails.shutdownNow();
         io.shutdownNow();
         super.onDestroy();
     }

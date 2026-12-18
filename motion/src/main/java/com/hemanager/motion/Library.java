@@ -37,6 +37,9 @@ public final class Library {
     private final File cache;
     private final String account;
     private final Context context;
+    private volatile JSONObject backgrounds;
+    private final java.util.Map<String, String> revisions =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     interface Progress {
         void report(String label);
@@ -170,7 +173,117 @@ public final class Library {
 
     public JSONArray catalog() throws Exception {
         try (Response r = execute(request(ROOT + "catalog"))) {
-            return new JSONObject(r.body().string()).getJSONArray("skins");
+            JSONObject result = new JSONObject(r.body().string());
+            JSONArray rows = result.getJSONArray("skins");
+            revisions.clear();
+            backgrounds = result.optJSONObject("backgrounds");
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (!dynamic(row)) continue;
+                String digest = row.optString("preview");
+                if (digest.matches("[a-f0-9]{64}")) revisions.put(row.optString("id"), digest);
+            }
+            return rows;
+        }
+    }
+
+    private static void verifyImage(File tmp, int side) throws IOException {
+        android.graphics.BitmapFactory.Options info = new android.graphics.BitmapFactory.Options();
+        info.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(tmp.getPath(), info);
+
+        if (info.outWidth <= 0
+                || info.outHeight <= 0
+                || info.outWidth > side
+                || info.outHeight > side
+                || !"image/jpeg".equals(info.outMimeType)) throw new IOException("预览尺寸无效");
+    }
+
+    public int importPreviews(InputStream in, JSONArray rows) throws Exception {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (dynamic(row)) ids.add(row.optString("id"));
+        }
+        return PreviewPack.install(
+                in,
+                cache,
+                ids,
+                (file, side) -> {
+                    if (closed || expired) throw new IOException("会话已关闭");
+                    verifyImage(file, side);
+                });
+    }
+
+    private File imported(String group, String key) {
+        return new File(cache, ".imported/" + group + "-" + key + ".jpg");
+    }
+
+    private boolean remoteBackground(String key) {
+        JSONObject bg = backgrounds;
+        return ("street".equals(key) || "yard".equals(key))
+                && bg != null
+                && bg.optString(key).matches("[a-f0-9]{64}");
+    }
+
+    public boolean hasBackdrop(String key) {
+        return ("street".equals(key) || "yard".equals(key))
+                && (remoteBackground(key) || imported("backgrounds", key).isFile());
+    }
+
+    public File thumbnail(String id) throws Exception {
+        checkId(id);
+        String rev = revisions.get(id);
+        if (rev != null) {
+            try {
+                return image("covers", id, rev, 512 * 1024);
+            } catch (Expired expired) {
+                throw expired;
+            } catch (IOException ignored) {
+                // A missing preview should not prevent use of a previously viewed outfit.
+            }
+        }
+        File local = imported("covers", id);
+        return local.isFile() ? local : cover(id);
+    }
+
+    File backdrop(String key) throws Exception {
+        if (!hasBackdrop(key)) throw new IOException("未提供该背景");
+        if (!remoteBackground(key)) return imported("backgrounds", key);
+        return image("backgrounds", key, backgrounds.getString(key), 2 * 1024 * 1024);
+    }
+
+    // Only the authenticated catalog can opt in to previews. No addresses or file
+    // paths come from its metadata. Keep thumbnails outside playable cache entries.
+    private File image(String group, String id, String revision, int limit) throws Exception {
+        if (closed || expired || !revision.matches("[a-f0-9]{64}")) throw new IOException("预览不可用");
+        File dir = new File(cache, ".previews");
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())
+            throw new IOException("预览目录不可用");
+        File path = new File(dir, revision + ".jpg");
+        if (path.isFile() && path.length() <= limit) return path;
+        File tmp = File.createTempFile("tile", ".tmp", dir);
+        try {
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            try (Response r = execute(request(ROOT + "previews/" + group + "/" + id));
+                    InputStream input = r.body().byteStream();
+                    FileOutputStream output = new FileOutputStream(tmp)) {
+                int size = 0;
+                byte[] buf = new byte[16384];
+                for (int n; (n = input.read(buf)) != -1; ) {
+                    if ((size += n) > limit || Thread.currentThread().isInterrupted())
+                        throw new IOException("预览中断");
+                    hash.update(buf, 0, n);
+                    output.write(buf, 0, n);
+                }
+            }
+            String actual = PreviewPack.digest(hash);
+            if (!revision.equals(actual)) throw new IOException("预览已更新");
+            verifyImage(tmp, group.equals("covers") ? 640 : 2048);
+            if (closed || expired || !tmp.renameTo(path)) throw new IOException("无法保存预览");
+            return path;
+        } finally {
+            tmp.delete();
         }
     }
 

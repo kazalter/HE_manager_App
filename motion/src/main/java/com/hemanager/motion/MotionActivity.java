@@ -623,6 +623,35 @@ public class MotionActivity extends AndroidApplication
                 .show();
     }
 
+    private void background() {
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (String key : new String[] {"street", "yard", "soft", "dark"}) {
+            if (!key.equals("soft") && !key.equals("dark") && !library.hasBackdrop(key)) continue;
+            keys.add(key);
+            labels.add(
+                    switch (key) {
+                        case "street" -> "街景";
+                        case "yard" -> "木桶庭院";
+                        case "soft" -> "柔光渐变";
+                        default -> "深色";
+                    });
+        }
+        int selected = keys.indexOf(library.history().getString("background", "street"));
+        new AlertDialog.Builder(this)
+                .setTitle("观看背景")
+                .setSingleChoiceItems(
+                        labels.toArray(new String[0]),
+                        selected < 0 ? keys.indexOf("soft") : selected,
+                        (dialog, n) -> {
+                            dialog.dismiss();
+                            String key = keys.get(n);
+                            library.history().edit().putString("background", key).apply();
+                            postRunnable(() -> stage.background(key));
+                        })
+                .show();
+    }
+
     private void more() {
         new AlertDialog.Builder(this)
                 .setTitle("观看选项")
@@ -633,7 +662,8 @@ public class MotionActivity extends AndroidApplication
                             "画面构图",
                             "复位镜头",
                             "重置互动",
-                            "播放设置"
+                            "播放设置",
+                            "观看背景"
                         },
                         (d, n) -> {
                             switch (n) {
@@ -662,6 +692,7 @@ public class MotionActivity extends AndroidApplication
                                     postRunnable(stage::reset);
                                 }
                                 case 5 -> options();
+                                case 6 -> background();
                             }
                         })
                 .show();

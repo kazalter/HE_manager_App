@@ -22,6 +22,12 @@ final class MotionStage extends ApplicationAdapter {
     private final long start;
     private PolygonSpriteBatch batch;
     private ShapeRenderer shapes;
+    private Backdrop backdrop;
+
+    void background(String key) {
+        if (backdrop != null && !disposed) backdrop.select(key);
+    }
+
     private Rig current, cut, target, lens;
     private PhoneLens phone;
     private float sceneTime;
@@ -102,6 +108,10 @@ final class MotionStage extends ApplicationAdapter {
         batch = new PolygonSpriteBatch(8192);
         shapes = new ShapeRenderer();
         load(initial, null);
+        if (mode.equals("play")) {
+            backdrop = new Backdrop(owner, library, io);
+            background(library.history().getString("background", "street"));
+        }
         Gdx.input.setInputProcessor(input);
     }
 
@@ -576,6 +586,9 @@ final class MotionStage extends ApplicationAdapter {
         }
         long after = System.nanoTime();
         if (!mode.equals("update")) {
+            if (backdrop != null)
+                backdrop.draw(
+                        batch, shapes, (float) Gdx.graphics.getWidth() / Gdx.graphics.getHeight());
             plan.props.hide();
             try {
                 if (phone != null && lens != null && (autoLens || plan.lensActive()))
@@ -678,6 +691,7 @@ final class MotionStage extends ApplicationAdapter {
         if (current != null) current.dispose();
         if (target != null) target.dispose();
         if (cut != null) cut.dispose();
+        if (backdrop != null) backdrop.dispose();
         batch.dispose();
         shapes.dispose();
     }
