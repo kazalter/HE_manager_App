@@ -70,7 +70,7 @@ public final class Library {
 
     public File cover(String id) throws IOException {
         checkId(id);
-        return new File(cache, id + "/preview/cover.png");
+        return new File(cache, id + "/preview/cover-v3.png");
     }
 
     private static long visit(File root, boolean remove) {

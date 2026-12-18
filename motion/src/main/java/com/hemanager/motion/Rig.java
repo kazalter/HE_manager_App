@@ -7,6 +7,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.JsonValue;
 import com.esotericsoftware.spine.*;
+import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 import com.esotericsoftware.spine.attachments.*;
 
 import org.json.JSONObject;
@@ -20,6 +21,8 @@ final class Rig {
     final SkeletonRenderer renderer = new SkeletonRenderer();
     final OrthographicCamera camera = new OrthographicCamera();
     private final TextureAtlas atlas;
+    private boolean tint;
+    private TwoColorPolygonBatch tinted;
     Framing.Box frame, interactive;
     final Framing view = new Framing();
     final String idle;
@@ -34,6 +37,7 @@ final class Rig {
             SkeletonData data = new SkeletonJson(atlas).readSkeletonData(json);
             if (data.getAnimations().size == 0) throw new IllegalArgumentException("缺少动画");
             skeleton = new Skeleton(data);
+            for (Slot slot : skeleton.getSlots()) if (slot.getDarkColor() != null) tint = true;
             collapsible = collapsedParents(skeleton);
             state = new AnimationState(new AnimationStateData(data));
             JSONObject ui = scene.data.optJSONObject("ui");
@@ -181,7 +185,27 @@ final class Rig {
         skeleton.updateWorldTransform(Skeleton.Physics.update);
     }
 
+    boolean twoColor() {
+        return tint;
+    }
+
     void draw(PolygonSpriteBatch batch) {
+        if (!tint) {
+            drawSingle(batch);
+            return;
+        }
+        // The Spine renderer only sends dark vertex colors through this overload.
+        if (tinted == null) {
+            tinted = new TwoColorPolygonBatch(8192);
+            tinted.setPremultipliedAlpha(scene.pma);
+        }
+        tinted.setProjectionMatrix(camera.combined);
+        tinted.begin();
+        renderer.draw(tinted, skeleton);
+        tinted.end();
+    }
+
+    void drawSingle(PolygonSpriteBatch batch) {
         batch.setProjectionMatrix(camera.combined);
         batch.begin();
         renderer.draw(batch, skeleton);
@@ -191,7 +215,7 @@ final class Rig {
     long textureBytes() {
         long sum = prop == null ? 0 : 4L * prop.getWidth() * prop.getHeight();
         for (com.badlogic.gdx.graphics.Texture texture : atlas.getTextures())
-            sum += 4L * texture.getWidth() * texture.getHeight();
+            sum += AtlasTexture.bytes(texture);
         return sum;
     }
 
@@ -270,6 +294,7 @@ final class Rig {
 
     void dispose() {
         if (prop != null) prop.dispose();
+        if (tinted != null) tinted.dispose();
         atlas.dispose();
     }
 }

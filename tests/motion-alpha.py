@@ -27,6 +27,9 @@ def inspect(atlas):
         pma = bool(re.search(r"(?m)^\s*pma:\s*true\s*$", page))
         with Image.open(path) as image:
             pixels = np.asarray(image.convert("RGBA"))
+        size = re.search(r"(?m)^size:\s*(\d+)\s*,\s*(\d+)", page)
+        logical_w, logical_h = map(int, size.groups()) if size else image.size
+        sx, sy = image.width / logical_w, image.height / logical_h
         samples, over = measure(pixels[::7, ::7])
         regions = edges = violations = 0
         for i, line in enumerate(lines):
@@ -38,27 +41,32 @@ def inspect(atlas):
                 if not sep:
                     break
                 values[key.strip()] = value.strip()
+            if "xy" in values and "size" in values:
+                values["bounds"] = values["xy"] + "," + values["size"]
             if "bounds" not in values:
                 continue
             x, y, w, h = map(int, values["bounds"].split(","))
             if values.get("rotate") in ("90", "270", "true"):
                 w, h = h, w
-            n, v = measure(pixels[y:y+h, x:x+w])
+            # Texture UVs are normalized by the logical atlas page, not the decoded PNG.
+            x0, x1 = round(x * sx), round((x + w) * sx)
+            y0, y1 = round(y * sy), round((y + h) * sy)
+            n, v = measure(pixels[y0:y1, x0:x1])
             regions += 1
             edges += n
             violations += v
-        yield [atlas.parent.name, name, int(pma), samples, over, regions, edges, violations]
+        yield [atlas.parent.name, name, int(pma), samples, over, regions, edges, violations, logical_w, logical_h, image.width, image.height]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
-    output = Path("build/motion-audit/alpha-regions.csv")
+    output = Path("build/motion-v3/alpha-regions.csv")
     output.parent.mkdir(exist_ok=True, parents=True)
     with output.open("w", newline="", encoding="utf8") as file:
         writer = csv.writer(file)
-        writer.writerow(["id", "page", "pma", "samples", "over", "regions", "edges", "violations"])
+        writer.writerow(["id", "page", "pma", "samples", "over", "regions", "edges", "violations", "atlasW", "atlasH", "pngW", "pngH"])
         for atlas in sorted((args.root / "skins").glob("*/character.atlas")):
             writer.writerows(inspect(atlas))
             file.flush()

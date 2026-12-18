@@ -13,7 +13,19 @@ public final class BenchmarkActivity extends MotionActivity {
             Rig rig,
             com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch batch) {
         String result = "error";
-        if (!failed) {
+        if (!failed && getIntent().getBooleanExtra("visual", false)) {
+            try {
+                java.io.File root = getExternalFilesDir("audit");
+                if (root == null) throw new IllegalStateException("No app-specific directory");
+                boolean portrait = getIntent().getBooleanExtra("portrait", false);
+                int w = portrait ? 360 : 768, h = portrait ? 800 : 512;
+                VisualProbe probe = new VisualProbe(root, rig, batch, w, h);
+                int count = probe.capture(getIntent().getBooleanExtra("cut", false));
+                result = "frames=" + count + " gl=" + android.opengl.GLES20.glGetError();
+            } catch (Exception e) {
+                android.util.Log.e("HEMotion", "Visual probe failed", e);
+            }
+        } else if (!failed) {
             // Inspect each direction at the actual handoff. Some cuts are still
             // completely transparent at the nominal midpoint.
             String bridge = getIntent().getStringExtra("bridge");

@@ -4,7 +4,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData;
@@ -155,12 +154,7 @@ final class RigLoader {
                                             long gl = SystemClock.elapsedRealtime();
                                             JsonValue json = SkeletonReader.read(scene.json);
                                             callback.ready(
-                                                    new Rig(
-                                                            scene,
-                                                            new TextureAtlas(
-                                                                    new FileHandle(scene.atlas)),
-                                                            json,
-                                                            cut));
+                                                    new Rig(scene, syncAtlas(scene), json, cut));
                                             Log.i(
                                                     "HEMotion",
                                                     "syncGlMs="
@@ -198,6 +192,23 @@ final class RigLoader {
                 });
     }
 
+    private static TextureAtlas syncAtlas(Library.Scene scene) {
+        FileHandle file = new FileHandle(scene.atlas);
+        TextureAtlasData atlas = new TextureAtlasData(file, file.parent(), false);
+        try {
+            for (var page : atlas.getPages())
+                page.texture =
+                        new AtlasTexture(
+                                page,
+                                TextureData.Factory.loadFromFile(
+                                        page.textureFile, page.format, page.useMipMaps));
+            return AtlasTexture.pack(atlas);
+        } catch (RuntimeException | OutOfMemoryError e) {
+            for (var page : atlas.getPages()) if (page.texture != null) page.texture.dispose();
+            throw e;
+        }
+    }
+
     void pump() throws Exception {
         Pending p = prepared;
         if (p == null) return;
@@ -205,14 +216,14 @@ final class RigLoader {
             if (p.next < p.sources.size()) {
                 TextureAtlasData.Page page = p.pages.getPages().get(p.next);
                 long gl = System.nanoTime();
-                page.texture = new Texture(p.sources.get(p.next++));
+                page.texture = new AtlasTexture(page, p.sources.get(p.next++));
                 page.texture.setFilter(page.minFilter, page.magFilter);
                 page.texture.setWrap(page.uWrap, page.vWrap);
                 Log.i("HEMotion", "uploadUs=" + (System.nanoTime() - gl) / 1000);
                 return;
             }
             prepared = null;
-            TextureAtlas atlas = new TextureAtlas(p.pages);
+            TextureAtlas atlas = AtlasTexture.pack(p.pages);
             long start = SystemClock.elapsedRealtime();
             Rig rig = new Rig(p.scene, atlas, p.json, p.cut);
             Log.i(

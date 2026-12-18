@@ -42,12 +42,14 @@ public class CatalogTest {
         Assume.assumeTrue(source != null);
         File root = new File(source, "skins");
         File audit = new File("../build/motion-audit");
+        File output = new File("../build/motion-v3");
+        assertTrue(output.isDirectory() || output.mkdirs());
         assertTrue(root.isDirectory());
         Gdx.gl = Gdx.gl20 = stub(GL20.class);
         Gdx.graphics = stub(Graphics.class);
         int count = 0;
         List<String> invalid = new ArrayList<>();
-        try (PrintWriter out = new PrintWriter(new File(audit, "frames.csv"), "UTF-8")) {
+        try (PrintWriter out = new PrintWriter(new File(output, "frames.csv"), "UTF-8")) {
             out.println(
                     "id,cut,pma,bytes,x,y,w,h,clips,visible,landscape,portrait,outside,missing,idleX,idleY,idleW,idleH");
             File[] folders = root.listFiles();
@@ -77,18 +79,49 @@ public class CatalogTest {
                 for (var page : data.getPages()) {
                     assertTrue(id, page.textureFile.exists());
                     assertEquals(id, page.pma, pages.pma);
+                    // Use real PNG dimensions without decoding 23 GiB of artwork.
+                    int w, h;
+                    try (DataInputStream in = new DataInputStream(page.textureFile.read())) {
+                        in.readFully(new byte[16]);
+                        w = in.readInt();
+                        h = in.readInt();
+                    }
                     page.texture =
-                            new Texture(
+                            new AtlasTexture(
+                                    page,
                                     new GLOnlyTextureData(
-                                            (int) page.width,
-                                            (int) page.height,
+                                            w,
+                                            h,
                                             0,
                                             GL20.GL_RGBA,
                                             GL20.GL_RGBA,
                                             GL20.GL_UNSIGNED_BYTE));
+                    assertEquals(id, 4L * w * h, AtlasTexture.bytes(page.texture));
+                    assertEquals(id, (int) page.width, page.texture.getWidth());
+                    assertEquals(id, (int) page.height, page.texture.getHeight());
                 }
-                Rig rig =
-                        new Rig(scene, new TextureAtlas(data), SkeletonReader.read(skeleton), cut);
+                TextureAtlas packed = AtlasTexture.pack(data);
+                assertEquals(data.getRegions().size, packed.getRegions().size);
+                for (int i = 0; i < data.getRegions().size; i++) {
+                    var raw = data.getRegions().get(i);
+                    var region = packed.getRegions().get(i);
+                    assertEquals(id, raw.left / raw.page.width, region.getU(), .001f);
+                    assertEquals(id, raw.top / raw.page.height, region.getV(), .001f);
+                    assertTrue(
+                            id
+                                    + "/"
+                                    + raw.name
+                                    + " "
+                                    + raw.degrees
+                                    + " "
+                                    + raw.rotate
+                                    + " "
+                                    + region.getU2()
+                                    + " "
+                                    + region.getV2(),
+                            region.getU2() <= 1.001f && region.getV2() <= 1.001f);
+                }
+                Rig rig = new Rig(scene, packed, SkeletonReader.read(skeleton), cut);
                 assertTrue(id, rig.frame.valid());
                 if (cut) {
                     for (boolean back : new boolean[] {false, true}) {

@@ -1,0 +1,156 @@
+"""Summarize QA framebuffer readbacks locally. Requires Pillow and NumPy."""
+import argparse
+import csv
+import html
+import json
+import re
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+
+def metrics(image, cut):
+    # RGB has already been blended over the player's background. The alpha channel
+    # is diagnostic (additive and straight-alpha slots do not encode coverage).
+    a = np.asarray(image)[::2, ::2].astype(np.int16)
+    rgb = a[:, :, :3]
+    clear = 153 if cut else [10, 12, 17]
+    occupied = np.abs(rgb - clear).max(axis=2) > 5
+    luma = (rgb @ [2, 5, 1]) / 8.
+    detail = np.minimum(64, np.abs(np.diff(luma, axis=0, prepend=luma[:1])) +
+                       np.abs(np.diff(luma, axis=1, prepend=luma[:, :1])))
+    detail[detail < 9] = 0
+
+    def axis(profile):
+        s = np.cumsum(profile)
+        if not s[-1]:
+            return 0., 0.
+        lo, hi = np.searchsorted(s, [.03 * s[-1], .97 * s[-1]]) / len(s)
+        return round(float(np.average(np.arange(len(s)) + .5, weights=profile) / len(s)), 3), round(hi-lo, 3)
+
+    x, w = axis(detail.sum(0))
+    y, h = axis(detail.sum(1))
+    dark = (rgb.max(2) <= 22)
+    blank = ~occupied | dark
+    rows, cols = blank.mean(1) > .99, blank.mean(0) > .99
+    bars = [round(float(np.cumprod(p).mean()), 3) for p in (cols, rows, cols[::-1], rows[::-1])]
+    flags = []
+    if cut:
+        if occupied.mean() < .03:
+            flags.append("weak-cut")
+    else:
+        if dark.mean() > .88 or detail.mean() < .5:
+            flags.append("low-detail")
+        if (a[:, :, 3] > 20).mean() < .12:
+            flags.append("low-alpha")
+        if min(w, h) < .25 or w * h < .21:
+            flags.append("small-detail")
+        if abs(x - .5) > .18 or abs(y - .5) > .18:
+            flags.append("off-centre")
+        if max(bars) > .28:
+            flags.append("margin")
+        if max((detail[:, :3].mean(), detail[:, -3:].mean(),
+                detail[:3].mean(), detail[-3:].mean())) > 9:
+            flags.append("edge-detail")
+    return dict(x=x, y=y, w=w, h=h, bars=bars, detail=round(detail.mean(), 2),
+                changed=round(occupied.mean(), 4), alpha=round((a[:, :, 3] > 20).mean(), 4),
+                flags=flags)
+
+
+def sheets(out, name, records):
+    for offset in range(0, len(records), 30):
+        subset = records[offset:offset+30]
+        sheet = Image.new("RGB", (1200, ((len(subset)+4)//5)*190), "#131820")
+        draw = ImageDraw.Draw(sheet)
+        for j, row in enumerate(subset):
+            x, y = j % 5 * 240, j // 5 * 190
+            with Image.open(out / row["path"]) as raw:
+                im = raw.convert("RGB")
+                im.thumbnail((236, 158))
+                sheet.paste(im, (x+(240-im.width)//2, y))
+            label = re.sub(r"prefabs_spine_|textures_bigs_character_|_spine$|_draw$", "", row["id"])
+            draw.text((x+4, y+159), label[:40], fill="#ebebeb")
+            draw.text((x+4, y+172), row["clip"][:21]+" "+",".join(row["flags"])[:22],
+                      fill="#ffb887" if row["flags"] else "#82c8ce")
+        sheet.save(out / f"{name}-{offset//30+1:02}.jpg", quality=90)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("run", help="Same --output as motion-sweep.py")
+    p.add_argument("--portrait", action="store_true")
+    p.add_argument("--compare", help="Optional prior QA run")
+    args = p.parse_args()
+    if not all(re.fullmatch("[a-zA-Z0-9_-]+", key) for key in [args.run, args.compare or "none"]):
+        p.error("Invalid run")
+    suffix = "-portrait" if args.portrait else "-visual"
+    root = Path("build/motion-v3")
+    out = root / (args.run + suffix)
+    rows, counts = [], Counter()
+    (out / "rgb").mkdir(exist_ok=True)
+    for src in [out, root / (args.run + "-forward" + suffix)]:
+        for file in sorted(src.glob("*/frames.json")):
+            meta = json.loads(file.read_text("utf8"))
+            before = None
+            for frame in meta["frames"]:
+                path = file.parent / frame["file"]
+                kind = frame["kind"]
+                counts[kind] += 1
+                with Image.open(path) as raw:
+                    values = metrics(raw, kind in ("forward", "back"))
+                    rgb = raw.convert("RGB")
+                # PNG alpha is a diagnostic channel. Do not let the HTML viewer multiply RGB again.
+                preview = Path("rgb") / (meta["id"] + "-" + frame["file"])
+                rgb.save(out / preview, compress_level=1)
+                row = dict(id=meta["id"], path=preview.as_posix(),
+                           pma=meta["pma"], tint=meta["tint"], **frame, **values)
+                if kind == "single":
+                    diff = np.abs(np.asarray(rgb, dtype=np.int16) - np.asarray(previous)).max(2)
+                    row["tintPixels"] = int((diff > 5).sum())
+                if kind == "idle":
+                    before = row
+                    if args.compare:
+                        ref = root / (args.compare + suffix) / row["id"] / "frames.json"
+                        if ref.exists() and json.loads(ref.read_text("utf8"))["frames"][0] == frame:
+                            with Image.open(ref.parent / frame["file"]) as old:
+                                diff = np.abs(np.asarray(rgb, dtype=np.int16) - np.asarray(old.convert("RGB")))
+                                row["delta"] = round((diff.max(2) > 8).mean(), 4)
+                elif before and kind != "single" and row["detail"] < .25 * before["detail"]:
+                    row["flags"].append("detail-loss")
+                previous = rgb
+                rows.append(row)
+    if not rows:
+        raise SystemExit("No QA frames")
+    with (out / "frames.csv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
+        writer.writeheader()
+        writer.writerows(rows)
+    flagged = [row for row in rows if row["flags"] and row["kind"] != "single"]
+    for name, sample in [("review", flagged), ("all", rows),
+                         ("idle", [row for row in rows if row["kind"] == "idle"])]:
+        sheets(out, name, sample)
+    with (out / "index.html").open("w", encoding="utf8") as index:
+        index.write('<meta charset=utf-8><title>HE Viewer · 画面复查</title>'
+                    '<style>body{background:#10151d;color:#edf2f9;font:14px system-ui}'
+                    'figure{width:320px;display:inline-block;margin:8px;vertical-align:top;overflow-wrap:anywhere}'
+                    'img{width:100%;height:215px;object-fit:contain}b{color:#ffc48a}</style>')
+        index.write(f'<h2>{len(rows)} 帧 · {len(flagged)} 帧待复查</h2>'
+                    '<input placeholder="编号 / 动作 / 异常" oninput="filterRows()">'
+                    '<label><input type=checkbox onchange="filterRows()">只看标记</label>'
+                    '<script>function filterRows(){let [q,b]=document.querySelectorAll("input");'
+                    'for(let f of document.querySelectorAll("figure")) f.style.display='
+                    '(!b.checked||f.querySelector("b").textContent)&&f.textContent.toLowerCase().includes('
+                    'q.value.toLowerCase())?"inline-block":"none"}</script><div>')
+        for row in rows:
+            title = html.escape(f'{row["id"]} · {row["kind"]} / {row["clip"]} · {row["seconds"]:.3f}s')
+            link = html.escape(row["path"])
+            index.write(f'<figure><a href="{link}"><img loading=lazy src="{link}"></a>'
+                        f'<figcaption>{title}<br><b>{", ".join(row["flags"])}</b></figcaption></figure>')
+        index.write("</div>")
+    print(counts, len(flagged), Counter(f for row in flagged for f in row["flags"]))
+
+
+if __name__ == "__main__":
+    main()
