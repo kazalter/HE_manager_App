@@ -94,6 +94,28 @@ final class Framing {
                 : exported;
     }
 
+    // Some single illustrations have a bottom-anchored prefab intended for a
+    // different host. Its top can fall below the middle of the exported artwork.
+    static Box illustration(
+            Box chosen, Box prefab, Box exported, boolean interactive, float faceY) {
+        if (chosen == null
+                || !chosen.equals(prefab)
+                || !exported.valid()
+                || !Rules.useExportedBounds(exported.w, exported.h)) return chosen;
+        if (!interactive && exported.h > 2 * prefab.h && exported.w > 1.5f * prefab.w)
+            return exported;
+        if (interactive
+                && Float.isFinite(faceY)
+                && faceY > prefab.y + prefab.h * .86f
+                && faceY < exported.y + exported.h
+                && faceY < prefab.y + prefab.h * 1.5f) {
+            float top = Math.min(exported.y + exported.h, faceY + prefab.h * .28f);
+            if (top > prefab.y + prefab.h)
+                return new Box(prefab.x, prefab.y, prefab.w, top - prefab.y);
+        }
+        return chosen;
+    }
+
     // Include initially enabled touch points without shrinking the scene where the
     // target aspect ratio already has enough spare space. Ignore distant helper nodes.
     static Box interactive(Box frame, List<JSONObject> zones) {

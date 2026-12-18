@@ -101,13 +101,31 @@ final class Rig {
         // A source mask is authoritative, otherwise use the prefab's authored viewport.
         composition = frame != null ? frame : Framing.choose(new Framing.Box(0, 0, 0, 0), ui, true);
         SkeletonData data = skeleton.getData();
-        if (frame == null)
-            frame =
-                    Framing.choose(
+        if (frame == null) {
+            boolean linked = cut || scene.data.has("scenes");
+            Framing.Box exported =
+                    new Framing.Box(data.getX(), data.getY(), data.getWidth(), data.getHeight());
+            frame = Framing.choose(exported, ui, linked);
+            if (!linked && composition != null && composition.equals(frame)) {
+                Bone face = skeleton.findBone("head");
+                if (face == null) face = skeleton.findBone("face");
+                if (skeleton.getScaleX() < 0)
+                    exported =
                             new Framing.Box(
-                                    data.getX(), data.getY(), data.getWidth(), data.getHeight()),
-                            ui,
-                            cut || scene.data.has("scenes"));
+                                    -exported.x() - exported.w(),
+                                    exported.y(),
+                                    exported.w(),
+                                    exported.h());
+                var actions = scene.data.optJSONArray("actions");
+                frame =
+                        Framing.illustration(
+                                frame,
+                                composition,
+                                exported,
+                                actions != null && actions.length() > 0,
+                                face != null && face.isActive() ? face.getWorldY() : Float.NaN);
+            }
+        }
         if (frame == null) {
             // A malformed export must not inherit a giant off-camera idle effect.
             Skeleton setup = new Skeleton(data);

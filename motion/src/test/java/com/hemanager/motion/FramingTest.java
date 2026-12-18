@@ -54,6 +54,16 @@ public class FramingTest {
     }
 
     @Test
+    public void singleIllustrationCanOutgrowItsBottomAnchoredPrefab() {
+        Box base = new Box(-1100, -80, 2200, 1250), art = new Box(-2600, 20, 5500, 4000);
+        assertEquals(art, Framing.illustration(base, base, art, false, Float.NaN));
+        assertEquals(
+                base, Framing.illustration(base, base, new Box(0, 0, 100000, 100000), false, 0));
+        assertEquals(base, Framing.illustration(base, base, art, true, 200));
+        assertTrue(Framing.illustration(base, base, art, true, 1100).h() > base.h());
+    }
+
+    @Test
     public void zoomAroundFingerAndPanWithViewportScale() {
         Framing v = new Framing();
         v.move(100, 50, 110, 60, 2, 3);

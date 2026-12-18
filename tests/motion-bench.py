@@ -75,11 +75,19 @@ def measure(tag):
         else "bench"
     )
     scale = 75 if tag == "low" else 100
-    launch = shell(
-        f"am start -W -S -n {pkg}/{activity} --es skin {args.skin} --es mode {mode} --ei percent {scale}"
-    )
-    if "Status: ok" not in launch:
-        raise RuntimeError(launch)
+    if tag == "gallery":
+        # The authenticated QA gallery owns the session and requested backdrop.
+        # Attach only to its actual foreground stage, never to a regular package.
+        activity = COMPONENT + "MotionActivity"
+        launch = "existing QA gallery player"
+        if pkg + "/" + activity not in shell("dumpsys window | grep mCurrentFocus="):
+            raise RuntimeError("Open the outfit from the QA gallery first")
+    else:
+        launch = shell(
+            f"am start -W -S -n {pkg}/{activity} --es skin {args.skin} --es mode {mode} --ei percent {scale}"
+        )
+        if "Status: ok" not in launch:
+            raise RuntimeError(launch)
     time.sleep(2)
     pid = shell("pidof " + pkg)
     if not pid.isdigit():
@@ -87,11 +95,17 @@ def measure(tag):
     log = "logcat -d -t 6000 --pid=" + pid + " -s HEMotion"
     for _ in range(16):
         info = shell(log)
-        if "ready " in info:
+        ready = next((line.split("ready ", 1)[1] for line in reversed(info.splitlines())
+                      if "ready " in line and (tag != "gallery" or "ready native " in line)), None)
+        if ready and (tag != "gallery" or "background ready " in info):
             break
         time.sleep(0.5)
-    if "ready " not in info:
+    if not ready:
         raise RuntimeError(info[-500:])
+    if tag == "gallery":
+        scenes = re.findall(r"scene ([A-Za-z0-9_-]+) zones=", info)
+        if not scenes or scenes[-1] != args.skin or "background ready " not in info:
+            raise RuntimeError("Expected gallery scene and a loaded game backdrop")
     layer_list = shell("dumpsys SurfaceFlinger --list")
     suffix = re.escape(pkg + "/" + activity)
     pattern = (
@@ -113,7 +127,7 @@ def measure(tag):
         "collect",
         tag,
         layer,
-        info.split("ready ", 1)[-1].splitlines()[0][:70],
+        ready[:70],
         flush=True,
     )
 
@@ -182,7 +196,7 @@ def measure(tag):
         over18=round(sum(x > 18 for x in delta) / len(delta) * 100, 3),
         stalls50=sum(x > 50 for x in delta),
         **snapshot(pkg),
-        ready=info.split("ready ", 1)[-1].splitlines()[0],
+        ready=ready,
         loop_cpu_us=[round(statistics.median(map(int, v))) for v in zip(*metrics)],
     )
     print(json.dumps(result), flush=True)
@@ -198,6 +212,7 @@ if __name__ == "__main__":
         raise SystemExit("Wrong device")
     if not set(args.runs) <= {
         "viewer",
+        "gallery",
         "web",
         "he",
         "low",
