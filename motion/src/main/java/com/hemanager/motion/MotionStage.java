@@ -31,7 +31,47 @@ final class MotionStage extends ApplicationAdapter {
     private TouchPlan plan;
     private AudioTimeline audioTimeline;
     private final Vector3 point = new Vector3();
-    boolean hints, paused, adjusting;
+
+    enum Interaction {
+        PLAY,
+        WATCH,
+        CAMERA
+    }
+
+    Interaction interaction = Interaction.PLAY;
+    volatile boolean hints;
+    boolean paused;
+    private boolean remember;
+
+    void setInteraction(Interaction value) {
+        cancelTouch();
+        interaction = value;
+        owner.trace("interaction=" + value);
+    }
+
+    private void saveCamera() {
+        if (!remember || current == null) return;
+        library.history()
+                .edit()
+                .putString("camera." + current.scene.id, current.view.encode(current.frame))
+                .apply();
+    }
+
+    void rememberCamera(boolean value) {
+        remember = value;
+        saveCamera();
+    }
+
+    void framing(Framing.Mode value) {
+        if (current == null || loading) return;
+        cancelTouch();
+        current.view.reset();
+        current.view.mode = value;
+        fit(current);
+        saveCamera();
+        owner.trace("framing=" + value);
+    }
+
     float speed = 1;
     private boolean waitingBody, prepared;
     private float bodyWait;
@@ -54,6 +94,7 @@ final class MotionStage extends ApplicationAdapter {
         this.initial = initial;
         this.mode = mode;
         this.start = start;
+        remember = mode.equals("play") && library.history().getBoolean("rememberCamera", true);
     }
 
     @Override
@@ -115,7 +156,7 @@ final class MotionStage extends ApplicationAdapter {
                 moving = pinched = false;
                 consumed = false;
                 pressedAt = System.nanoTime();
-                pending = !paused && !adjusting && !owner.revealArea(y);
+                pending = !paused && interaction == Interaction.PLAY && !owner.revealArea(y);
             }
             return true;
         }
@@ -127,6 +168,7 @@ final class MotionStage extends ApplicationAdapter {
             int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
             float unit = current.camera.viewportWidth / w;
             if (mask == 3) {
+                if (interaction == Interaction.WATCH) return true;
                 float tx = xs[1 - p], ty = ys[1 - p];
                 float distance = (float) Math.hypot(tx - ox, ty - oy);
                 float scale =
@@ -149,7 +191,9 @@ final class MotionStage extends ApplicationAdapter {
                 moving |= Math.hypot(nx - startX, ny - startY) > sx(owner.touchSlop());
                 beginSingle(moving);
                 if (consumed) plan.move(Math.round(nx), Math.round(ny));
-                else if (moving && (adjusting || current.view.zoom > 1)) {
+                else if (moving
+                        && (interaction == Interaction.CAMERA
+                                || interaction == Interaction.PLAY && current.view.zoom > 1)) {
                     current.view.move(
                             ox - w * .5f, oy - h * .5f, nx - w * .5f, ny - h * .5f, 1, unit);
                     fit(current);
@@ -171,8 +215,15 @@ final class MotionStage extends ApplicationAdapter {
             mask &= ~(1 << p);
             if (!pinched) {
                 if (consumed) plan.up(Math.round(sx(x)), Math.round(sy(y)));
-                else if (!moving && (paused || adjusting || owner.toolsHidden || !plan.fallback()))
-                    owner.toggleTools();
+                else if (!moving
+                        && (paused
+                                || interaction != Interaction.PLAY
+                                || owner.toolsHidden
+                                || !plan.fallback())) owner.toggleTools();
+            }
+            if (mask == 0 && (moving || pinched) && interaction != Interaction.WATCH) {
+                saveCamera();
+                owner.trace("camera zoom=" + current.view.zoom);
             }
             return true;
         }
@@ -187,6 +238,8 @@ final class MotionStage extends ApplicationAdapter {
         if (current != null) {
             current.view.reset();
             fit(current);
+            library.history().edit().remove("camera." + current.scene.id).apply();
+            owner.trace("camera reset");
         }
     }
 
@@ -264,6 +317,7 @@ final class MotionStage extends ApplicationAdapter {
         if (target != null) target.dispose();
         cut = target = null;
         loading = false;
+        owner.progress("");
         if (library.expired() && mode.equals("play")) {
             owner.runOnUiThread(owner::finish);
             return;
@@ -273,7 +327,38 @@ final class MotionStage extends ApplicationAdapter {
             advanceSample(true);
             return;
         }
-        owner.info("读取装束失败 · " + e.getClass().getSimpleName() + " · 返回后重试");
+        owner.info("");
+        if (mode.equals("play")) {
+            String retry = requested;
+            Rig previous = current;
+            owner.runOnUiThread(
+                    () -> {
+                        if (owner.isFinishing() || owner.isDestroyed()) return;
+                        new android.app.AlertDialog.Builder(owner)
+                                .setTitle("暂时无法读取装束")
+                                .setMessage("请检查网络连接或资源是否完整。")
+                                .setPositiveButton(
+                                        "重试",
+                                        (d, n) ->
+                                                owner.postRunnable(
+                                                        () -> {
+                                                            if (current == previous && !loading)
+                                                                load(
+                                                                        retry,
+                                                                        plan == null
+                                                                                ? null
+                                                                                : plan.transition(
+                                                                                        retry));
+                                                        }))
+                                .setNegativeButton(
+                                        previous == null ? "返回画廊" : "留在当前场景",
+                                        (d, n) -> {
+                                            if (previous == null) owner.finish();
+                                        })
+                                .setCancelable(previous != null)
+                                .show();
+                    });
+        }
     }
 
     private void swap() {
@@ -302,7 +387,17 @@ final class MotionStage extends ApplicationAdapter {
         owner.panel(null);
         if (mode.equals("play")) {
             library.watched(current.scene.id);
+            String origin = owner.getIntent().getStringExtra("origin");
+            library.history()
+                    .edit()
+                    .putString(
+                            "last." + (Library.valid(origin) ? origin : initial), current.scene.id)
+                    .apply();
             Cover.capture(current, batch, library, io);
+            if (remember)
+                current.view.restore(
+                        current.frame,
+                        library.history().getString("camera." + current.scene.id, null));
         }
         owner.info("");
         plan.resume(old, change);
@@ -399,7 +494,9 @@ final class MotionStage extends ApplicationAdapter {
         if (current == null || loading) return;
         cancelTouch();
         owner.panel(null);
+        String savedView = current.view.encode(current.frame);
         current.rewind(false);
+        current.view.restore(current.frame, savedView);
         fit(current);
         plan = new TouchPlan(current, owner, this::load);
         audioTimeline = new AudioTimeline(current);
@@ -414,6 +511,7 @@ final class MotionStage extends ApplicationAdapter {
     @Override
     public void resize(int w, int h) {
         if (w * h == 0) return;
+        owner.trace("viewport=" + w + "x" + h);
         cancelTouch();
         fit(current, w, h);
         fit(target, w, h);
@@ -522,6 +620,18 @@ final class MotionStage extends ApplicationAdapter {
                             + draws / frames / 1000
                             + " draws="
                             + flushes / frames);
+            Log.i(
+                    "HEMotion",
+                    "resident active="
+                            + current.textureBytes()
+                            + " inactive="
+                            + loader.retainedBytes()
+                            + " target="
+                            + (target == null ? 0 : target.textureBytes())
+                            + " cut="
+                            + (cut == null ? 0 : cut.textureBytes())
+                            + " lens="
+                            + (lens == null ? 0 : lens.textureBytes()));
             owner.stats(
                     frames * 1000000000L / (end - statsAt),
                     draws / frames / 1000,
@@ -543,6 +653,10 @@ final class MotionStage extends ApplicationAdapter {
         phone = null;
         samples = 0;
         load(next, null);
+    }
+
+    void trimMemory() {
+        if (!disposed) loader.trim();
     }
 
     void cancelTouch() {

@@ -48,11 +48,63 @@ public class MotionActivity extends AndroidApplication
     public void panel(Challenge.Frame state) {
         runOnUiThread(
                 () -> {
-                    if (!isFinishing() && challenge != null) challenge.show(state);
+                    if (!isFinishing() && challenge != null) {
+                        if (showingPanel != (state != null)) {
+                            showingPanel = state != null;
+                            scheduleHide();
+                        }
+                        challenge.show(state);
+                    }
                 });
     }
 
     private View canvas, tools;
+    private TextView modeButton;
+    private int interaction;
+    private int subtitleSize;
+    private boolean autoHide, showingPanel;
+    private final Runnable hide =
+            () -> {
+                if (this.foreground
+                        && !this.stopped
+                        && !this.toolsHidden
+                        && !showingPanel
+                        && hasWindowFocus()) toggleTools();
+            };
+
+    private void scheduleHide() {
+        if (tools == null) return;
+        tools.removeCallbacks(hide);
+        if (autoHide
+                && !toolsHidden
+                && !stopped
+                && !showingPanel
+                && !((android.view.accessibility.AccessibilityManager)
+                                getSystemService(ACCESSIBILITY_SERVICE))
+                        .isTouchExplorationEnabled()) tools.postDelayed(hide, 5500);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (tools != null) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) tools.removeCallbacks(hide);
+            else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) scheduleHide();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (showingPanel) {
+            if (stopped) notice("请先恢复播放");
+            else postRunnable(() -> stage.panelInput(-1));
+        } else if (interaction != 0) {
+            chooseMode(0);
+            if (toolsHidden) toggleTools();
+        } else super.onBackPressed();
+    }
+
     volatile boolean toolsHidden;
 
     boolean revealArea(int y) {
@@ -79,6 +131,7 @@ public class MotionActivity extends AndroidApplication
                 () -> {
                     if (tools == null) return;
                     toolsHidden = !toolsHidden;
+                    scheduleHide();
                     tools.setVisibility(toolsHidden ? View.GONE : View.VISIBLE);
                     if (toolsHidden && !prefs.getBoolean("revealHint", false)) {
                         Toast.makeText(this, "轻触画面顶部可显示操作栏", Toast.LENGTH_SHORT).show();
@@ -125,8 +178,15 @@ public class MotionActivity extends AndroidApplication
     }
 
     public static void open(Activity from, Library active, String id) {
+        open(from, active, id, id);
+    }
+
+    public static void open(Activity from, Library active, String id, String initial) {
         session = active;
-        from.startActivity(new Intent(from, MotionActivity.class).putExtra("skin", id));
+        from.startActivity(
+                new Intent(from, MotionActivity.class)
+                        .putExtra("skin", id)
+                        .putExtra("origin", initial));
     }
 
     protected Library source() throws Exception {
@@ -196,7 +256,10 @@ public class MotionActivity extends AndroidApplication
         frame.addView(surface);
         status = new TextView(this);
         status.setTextColor(Color.WHITE);
-        status.setTextSize(14);
+        subtitleSize = prefs.getInt("subtitle", 14);
+        autoHide = prefs.getBoolean("autoHide", true);
+        status.setTextSize(subtitleSize == 0 ? 14 : subtitleSize);
+        status.setMaxWidth(dp(640));
         status.setPadding(dp(14), dp(7), dp(14), dp(7));
         status.setBackground(panel(0xdb101b29, 12));
         status.setGravity(Gravity.CENTER);
@@ -211,18 +274,11 @@ public class MotionActivity extends AndroidApplication
             actions.setBackground(panel(0xd4162030, 24));
             actions.setPadding(dp(6), 0, dp(6), 0);
             button(actions, "返回", v -> finish());
+            button(actions, "互动", v -> interaction());
+            modeButton = (TextView) actions.getChildAt(1);
+            modeButton.setTextColor(0xff82e4cc);
             button(actions, "场景", v -> postRunnable(() -> stage.menu(true)));
-            button(actions, "动作", v -> postRunnable(() -> stage.menu(false)));
             button(actions, "语音", v -> postRunnable(stage::voices));
-            button(
-                    actions,
-                    "热区",
-                    v ->
-                            postRunnable(
-                                    () -> {
-                                        stage.hints = !stage.hints;
-                                        highlight(v, stage.hints);
-                                    }));
             button(
                     actions,
                     "暂停",
@@ -238,35 +294,9 @@ public class MotionActivity extends AndroidApplication
                                     if (value) stage.cancelTouch();
                                 });
                         schedule();
+                        scheduleHide();
                     });
-            button(
-                    actions,
-                    "调景",
-                    v ->
-                            postRunnable(
-                                    () -> {
-                                        stage.cancelTouch();
-                                        stage.adjusting = !stage.adjusting;
-                                        highlight(v, stage.adjusting);
-                                        runOnUiThread(
-                                                () ->
-                                                        Toast.makeText(
-                                                                        this,
-                                                                        stage.adjusting
-                                                                                ? "拖动平移，双指缩放。再点调景恢复互动"
-                                                                                : "已恢复角色互动",
-                                                                        Toast.LENGTH_SHORT)
-                                                                .show());
-                                    }));
-            button(actions, "复位", v -> postRunnable(stage::resetCamera));
-            button(
-                    actions,
-                    "重置",
-                    v -> {
-                        voice.stop();
-                        postRunnable(stage::reset);
-                    });
-            button(actions, "设置", v -> options());
+            button(actions, "更多", v -> more());
             button(actions, "收起", v -> toggleTools());
             addHostActions(frame, id);
             HorizontalScrollView strip = new HorizontalScrollView(this);
@@ -290,6 +320,24 @@ public class MotionActivity extends AndroidApplication
             addTrackBar(frame);
             frame.setOnApplyWindowInsetsListener(
                     (v, insets) -> {
+                        int bottom = Math.max(dp(16), insets.getSystemWindowInsetBottom());
+                        if (android.os.Build.VERSION.SDK_INT >= 29)
+                            bottom =
+                                    Math.max(
+                                            bottom,
+                                            insets.getMandatorySystemGestureInsets().bottom);
+                        var trackLayout = (FrameLayout.LayoutParams) trackBar.getLayoutParams();
+                        trackLayout.bottomMargin = bottom;
+                        trackBar.requestLayout();
+                        var statusLayout = (FrameLayout.LayoutParams) status.getLayoutParams();
+                        statusLayout.bottomMargin =
+                                bottom + (trackBar.getVisibility() == View.VISIBLE ? dp(60) : 0);
+                        status.requestLayout();
+                        if (challenge != null) {
+                            ((FrameLayout.LayoutParams) challenge.getLayoutParams()).bottomMargin =
+                                    bottom;
+                            challenge.requestLayout();
+                        }
                         if (android.os.Build.VERSION.SDK_INT >= 28
                                 && insets.getDisplayCutout() != null) {
                             var cutout = insets.getDisplayCutout();
@@ -432,11 +480,17 @@ public class MotionActivity extends AndroidApplication
                         voice.seek(b.getProgress());
                     }
                 });
+        seek.setContentDescription("音轨进度");
         trackBar.addView(seek, new LinearLayout.LayoutParams(0, dp(48), 1));
         trackTime = new TextView(this);
         trackTime.setTextColor(Color.WHITE);
         trackTime.setTextSize(12);
         trackBar.addView(trackTime);
+        trackTime.setPadding(dp(6), 0, dp(6), 0);
+        if (getResources().getConfiguration().screenWidthDp >= 600) {
+            button(trackBar, "−15秒", v -> voice.skip(-15000));
+            button(trackBar, "+15秒", v -> voice.skip(15000));
+        }
         button(trackBar, "结束", v -> voice.stop());
         FrameLayout.LayoutParams lp =
                 new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
@@ -463,7 +517,8 @@ public class MotionActivity extends AndroidApplication
         if (visible != (trackBar.getVisibility() == View.VISIBLE)) {
             trackBar.setVisibility(visible ? View.VISIBLE : View.GONE);
             ((FrameLayout.LayoutParams) status.getLayoutParams()).bottomMargin =
-                    dp(visible ? 78 : 16);
+                    ((FrameLayout.LayoutParams) trackBar.getLayoutParams()).bottomMargin
+                            + (visible ? dp(60) : 0);
             status.requestLayout();
         }
         if (!visible) return;
@@ -477,8 +532,12 @@ public class MotionActivity extends AndroidApplication
         if (!label.contentEquals(trackTime.getText())) trackTime.setText(label);
     }
 
-    public void caption(String text) {
+    public void audioNotice(String text) {
         info(text);
+    }
+
+    public void caption(String text) {
+        info(subtitleSize == 0 ? "" : text);
     }
 
     public void speak(String id, String file, String line) {
@@ -543,13 +602,82 @@ public class MotionActivity extends AndroidApplication
                 });
     }
 
+    private void chooseMode(int n) {
+        interaction = n;
+        modeButton.setText(new String[] {"互动", "观看", "镜头"}[n]);
+        postRunnable(() -> stage.setInteraction(MotionStage.Interaction.values()[n]));
+        if (n == 1 && !toolsHidden) toggleTools();
+        if (n == 2) notice("单指平移，双指缩放。返回可恢复互动");
+    }
+
+    private void interaction() {
+        new AlertDialog.Builder(this)
+                .setTitle("观看模式")
+                .setSingleChoiceItems(
+                        new String[] {"互动　轻触角色，双指缩放", "纯观看　轻触显示或隐藏操作栏", "镜头调整　单指平移，双指缩放"},
+                        interaction,
+                        (d, n) -> {
+                            d.dismiss();
+                            chooseMode(n);
+                        })
+                .show();
+    }
+
+    private void more() {
+        new AlertDialog.Builder(this)
+                .setTitle("观看选项")
+                .setItems(
+                        new String[] {
+                            "预览动作",
+                            stage.hints ? "隐藏互动热区" : "显示互动热区",
+                            "画面构图",
+                            "复位镜头",
+                            "重置互动",
+                            "播放设置"
+                        },
+                        (d, n) -> {
+                            switch (n) {
+                                case 0 -> postRunnable(() -> stage.menu(false));
+                                case 1 -> postRunnable(() -> stage.hints = !stage.hints);
+                                case 2 ->
+                                        new AlertDialog.Builder(this)
+                                                .setTitle("画面构图")
+                                                .setItems(
+                                                        new String[] {
+                                                            "适应画面 · 保留初始热区",
+                                                            "填充屏幕 · 可能裁切边缘",
+                                                            "原始构图 · 遮罩或预制体范围"
+                                                        },
+                                                        (dialog, k) ->
+                                                                postRunnable(
+                                                                        () ->
+                                                                                stage.framing(
+                                                                                        Framing.Mode
+                                                                                                .values()[
+                                                                                                k])))
+                                                .show();
+                                case 3 -> postRunnable(stage::resetCamera);
+                                case 4 -> {
+                                    voice.stop();
+                                    postRunnable(stage::reset);
+                                }
+                                case 5 -> options();
+                            }
+                        })
+                .show();
+    }
+
     private void options() {
         String[] rows = {
             "播放速度    " + speed + " ×",
             "音量    " + Math.round(volume * 100) + "%",
             "画质    " + quality + "%",
             "帧率    " + (rate == 0 ? "跟随系统" : rate + " FPS"),
-            "渲染统计    " + (enabledStats ? "开" : "关")
+            "渲染统计    " + (enabledStats ? "开" : "关"),
+            "字幕    " + (subtitleSize == 0 ? "关闭" : subtitleSize + " sp"),
+            "自动隐藏操作栏    " + (autoHide ? "开" : "关"),
+            "记住每套镜头    " + (library.history().getBoolean("rememberCamera", true) ? "开" : "关"),
+            "从上次场景继续    " + (library.history().getBoolean("resume", false) ? "开" : "关")
         };
         new AlertDialog.Builder(this)
                 .setTitle("播放设置")
@@ -561,6 +689,10 @@ public class MotionActivity extends AndroidApplication
                                 {"静音", "25%", "50%", "75%", "100%"},
                                 {"原分辨率", "75%"},
                                 {"跟随系统", "60 FPS", "90 FPS", "120 FPS"},
+                                {"关闭", "开启"},
+                                {"关闭", "小", "标准", "大", "特大"},
+                                {"关闭", "开启"},
+                                {"关闭", "开启"},
                                 {"关闭", "开启"}
                             };
                             new AlertDialog.Builder(this)
@@ -591,6 +723,33 @@ public class MotionActivity extends AndroidApplication
                                                         getWindow().setAttributes(params);
                                                         schedule();
                                                     }
+                                                    case 5 -> {
+                                                        subtitleSize =
+                                                                new int[] {0, 12, 14, 18, 22}[n];
+                                                        status.setTextSize(
+                                                                subtitleSize == 0
+                                                                        ? 14
+                                                                        : subtitleSize);
+                                                        if (subtitleSize == 0) caption("");
+                                                    }
+                                                    case 6 -> {
+                                                        autoHide = n == 1;
+                                                        scheduleHide();
+                                                    }
+                                                    case 7 -> {
+                                                        library.history()
+                                                                .edit()
+                                                                .putBoolean(
+                                                                        "rememberCamera", n == 1)
+                                                                .apply();
+                                                        postRunnable(
+                                                                () -> stage.rememberCamera(n == 1));
+                                                    }
+                                                    case 8 ->
+                                                            library.history()
+                                                                    .edit()
+                                                                    .putBoolean("resume", n == 1)
+                                                                    .apply();
                                                     case 4 -> {
                                                         enabledStats = n == 1;
                                                         stats.setVisibility(View.GONE);
@@ -598,6 +757,8 @@ public class MotionActivity extends AndroidApplication
                                                 }
                                                 voice.options(speed, volume);
                                                 prefs.edit()
+                                                        .putInt("subtitle", subtitleSize)
+                                                        .putBoolean("autoHide", autoHide)
                                                         .putInt("rate", rate)
                                                         .putInt("quality", quality)
                                                         .putFloat("speed", speed)
@@ -613,7 +774,10 @@ public class MotionActivity extends AndroidApplication
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) getWindow().getDecorView().setSystemUiVisibility(5894);
+        if (hasFocus) {
+            getWindow().getDecorView().setSystemUiVisibility(5894);
+            scheduleHide();
+        }
     }
 
     @Override
@@ -627,9 +791,19 @@ public class MotionActivity extends AndroidApplication
     @Override
     protected void onPause() {
         foreground = false;
+        if (tools != null) tools.removeCallbacks(hide);
         Choreographer.getInstance().removeFrameCallback(pacer);
         if (voice != null) voice.foreground(false);
         super.onPause();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (stage != null
+                && (level == TRIM_MEMORY_RUNNING_LOW
+                        || level == TRIM_MEMORY_RUNNING_CRITICAL
+                        || level >= TRIM_MEMORY_UI_HIDDEN)) postRunnable(stage::trimMemory);
     }
 
     @Override

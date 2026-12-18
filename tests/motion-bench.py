@@ -49,6 +49,8 @@ def snapshot(pkg):
     return dict(
         pss=value("TOTAL PSS"),
         graphics=value("Graphics"),
+        java=value("Java Heap"), native=value("Native Heap"), code=value("Code"),
+        stack=value("Stack"), privateOther=value("Private Other"), system=value("System"),
         temp=shell("dumpsys battery |grep temperature"),
     )
 
@@ -59,7 +61,7 @@ def monitor(pkg, stop):
         record = {"second": int(time.monotonic() - start), **snapshot(pkg)}
         with (ROOT / (args.output + "-memory.jsonl")).open("a") as out:
             out.write(json.dumps(record) + "\n")
-        if stop.wait(30):
+        if stop.wait(10 if args.seconds >= 120 else 3):
             break
 
 
@@ -73,9 +75,6 @@ def measure(tag):
         else "bench"
     )
     scale = 75 if tag == "low" else 100
-    for other in PACKAGES.values():
-        if other != pkg:
-            shell("am force-stop " + other)
     launch = shell(
         f"am start -W -S -n {pkg}/{activity} --es skin {args.skin} --es mode {mode} --ei percent {scale}"
     )
@@ -140,7 +139,7 @@ def measure(tag):
         + "'; echo endsample; sleep .48; done"
     )
     stop = threading.Event()
-    if args.seconds >= 120:
+    if args.seconds >= 20:
         threading.Thread(target=monitor, args=(pkg, stop), daemon=True).start()
     try:
         samples = shell(cmd, args.seconds + 30)

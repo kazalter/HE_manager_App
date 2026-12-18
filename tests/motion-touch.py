@@ -1,7 +1,7 @@
 """Inject Android display coordinates, checking foreground and matching only QA process logs.
 
 Run with the loopback fixture and the isolated release APK, default view and playback
-settings. Does not change system rotation, power, volume or login state.
+settings. Optional portrait cases restore the initial landscape lock in finally.
 """
 import argparse
 import json
@@ -13,7 +13,11 @@ import time
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("serial")
 p.add_argument("--only", help="Substring of the outfit ID")
+p.add_argument("--extended", action="store_true", help="Also run rotation and optional QA pinch probe")
+p.add_argument("--output", default="touch-v1")
 args = p.parse_args()
+if not re.fullmatch("[a-zA-Z0-9_-]+", args.output):
+    p.error("Invalid output")
 spec = json.loads(Path(__file__).with_name("motion-touch-v1.json").read_text("utf8"))
 pkg = "com.hemanager.viewer.qa"
 activity = pkg + "/com.hemanager.motion.BenchmarkActivity"
@@ -59,13 +63,28 @@ def replay(case):
     expect(pid, f"{spec['width']}x{spec['height']} mode=play", 0)
     expect(pid, "scene " + skin + " zones=", 0)
     output = []
+    observed = []
     for step in case["steps"]:
         time.sleep(step.get("afterMs", 450) / 1000)
         needle = step["expect"]
         before = log(pid)
         previous = before.count(needle)
         check_focus(pid)
-        if step.get("background"):
+        if "rotate" in step:
+            angle = step["rotate"]
+            if angle not in (0, 1):
+                raise ValueError("Invalid angle")
+            shell(f"wm user-rotation lock {angle}")
+            expect(pid, needle, previous)
+            check_focus(pid)
+        elif step.get("pinch"):
+            report = shell("am instrument -w -e pinch true com.hemanager.motionaudit/.Login")
+            if "pinch complete" not in report:
+                raise AssertionError("Pinch probe unavailable")
+            trace = expect(pid, needle, previous)
+            if abs(float(trace.split("=")[-1])-step["pinch"]) > .05:
+                raise AssertionError("Unexpected zoom")
+        elif step.get("background"):
             shell("input keyevent KEYCODE_HOME")
             expect(pid, needle, previous)
             shell("am start -W --activity-reorder-to-front " + command)
@@ -93,21 +112,23 @@ def replay(case):
             expect(pid, other, before.count(other))
             output.append(other)
         output.append(needle)
+        if step.get("action"):
+            observed.append({"skin": step.get("scene", skin), "id": step["action"]})
         print(skin, needle, flush=True)
-    return {"skin": skin, "passed": output}
+    return {"skin": skin, "passed": output, "observed": observed}
 
 
 if (shell("getprop ro.product.model"), shell("getprop ro.product.device")) != ("25032RP42C", "jinghu"):
     raise SystemExit("Wrong device")
 if shell("wm user-rotation") != "lock 1":
     raise SystemExit("Requires the original landscape lock")
-cases = [c for c in spec["cases"] if not args.only or args.only in c["skin"]]
+cases = [c for c in (spec["cases"] + (spec.get("extended", []) if args.extended else [])) if not args.only or args.only in c["skin"]]
 if not cases:
     p.error("No matching scenario")
 audit = Path("build/motion-audit")
 audit.mkdir(exist_ok=True, parents=True)
 failures = []
-with (audit / "touch-v1.jsonl").open("a", encoding="utf8") as result:
+with (audit / (args.output + ".jsonl")).open("a", encoding="utf8") as result:
     for case in cases:
         try:
             report = replay(case)
@@ -116,6 +137,11 @@ with (audit / "touch-v1.jsonl").open("a", encoding="utf8") as result:
             report = {"skin": case["skin"], "error": str(error)}
             failures.append(report)
             print(report, flush=True)
+        finally:
+            if any("rotate" in step for step in case["steps"]):
+                shell("wm user-rotation lock 1")
+                if shell("wm user-rotation") != "lock 1":
+                    raise RuntimeError("Landscape not restored")
         result.write(json.dumps(report) + "\n")
         result.flush()
 if failures:

@@ -37,7 +37,8 @@ public final class LibraryActivity extends Activity {
             };
     private final Set<String> absent = new HashSet<>();
     private final Set<String> fetching = new HashSet<>();
-    private int group;
+    private int group, sort;
+    private final Map<String, Long> sizes = new HashMap<>();
     private Runnable refresh;
     private SharedPreferences history;
     private boolean opened;
@@ -344,6 +345,7 @@ public final class LibraryActivity extends Activity {
 
     private void showLibrary() {
         history = library.history();
+        sort = history.getInt("sort", 0);
         LinearLayout page = column();
         int sw = getResources().getConfiguration().screenWidthDp;
         int gutter = sw >= 840 ? 36 : 16;
@@ -355,6 +357,24 @@ public final class LibraryActivity extends Activity {
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(.08f);
         bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView order = label("排序", 14, dim);
+        order.setGravity(Gravity.CENTER);
+        order.setOnClickListener(
+                v ->
+                        new AlertDialog.Builder(this)
+                                .setTitle("装束排序")
+                                .setSingleChoiceItems(
+                                        new String[] {"目录顺序", "按角色排列", "互动数量", "最近观看"},
+                                        sort,
+                                        (dialog, n) -> {
+                                            dialog.dismiss();
+                                            sort = n;
+                                            history.edit().putInt("sort", n).apply();
+                                            refresh.run();
+                                            gallery.setSelection(0);
+                                        })
+                                .show());
+        bar.addView(order, dp(56), dp(48));
         TextView cache = label("缓存", 14, dim);
         cache.setGravity(Gravity.CENTER);
         cache.setOnClickListener(v -> manageStorage());
@@ -384,7 +404,7 @@ public final class LibraryActivity extends Activity {
         ribbon.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
         tabs.clear();
-        String[] labels = {"全部", "收藏", "最近", "含互动", "多场景", "ASMR", "有语音"};
+        String[] labels = {"全部", "收藏", "最近", "含互动", "多场景", "ASMR", "有语音", "已缓存"};
         for (int i = 0; i < labels.length; i++) {
             int n = i;
             TextView tab = label(labels[i], 14, dim);
@@ -436,7 +456,33 @@ public final class LibraryActivity extends Activity {
                     }
                 };
         gallery.setAdapter(adapter);
-        gallery.setOnItemClickListener((a, view, pos, id) -> open(items.get(pos).optString("id")));
+        gallery.setOnItemClickListener(
+                (a, view, pos, id) -> {
+                    String key = items.get(pos).optString("id");
+                    boolean resume = history.getBoolean("resume", false);
+                    String last = resume ? history.getString("last." + key, null) : null;
+                    String target = Library.resolve(catalog, key, last);
+                    open(target == null ? key : target, key);
+                });
+        gallery.setOnItemLongClickListener(
+                (a, view, pos, id) -> {
+                    JSONObject rowItem = items.get(pos);
+                    String key = rowItem.optString("id"), role = rowItem.optString("character");
+                    new AlertDialog.Builder(this)
+                            .setTitle(rowItem.optString("name"))
+                            .setItems(
+                                    new String[] {"查看同一角色的装束", "从此场景打开", "管理这套装束的缓存"},
+                                    (dlg, n) -> {
+                                        if (n == 0) {
+                                            group = 0;
+                                            filter.setText(role);
+                                            gallery.setSelection(0);
+                                        } else if (n == 1) open(key);
+                                        else manageOutfit(key, rowItem.optString("name"));
+                                    })
+                            .show();
+                    return true;
+                });
         refresh =
                 () -> {
                     for (int i = 0; i < tabs.size(); i++) {
@@ -465,12 +511,26 @@ public final class LibraryActivity extends Activity {
                                             id.contains("_asmr")
                                                     || id.equals(item.optString("asmrScene"));
                                     case 6 -> item.optBoolean("voiceReady");
+                                    case 7 -> sizes.containsKey(id);
                                     default -> true;
                                 };
                         if (match) items.add(item);
                     }
-                    if (group == 2)
+                    if (group == 2 || sort == 3)
                         Collections.sort(items, (a, b) -> Long.compare(seen(b), seen(a)));
+                    else if (sort == 1) {
+                        java.text.Collator collator = java.text.Collator.getInstance(Locale.CHINA);
+                        Collections.sort(
+                                items,
+                                (a, b) ->
+                                        collator.compare(
+                                                a.optString("character"),
+                                                b.optString("character")));
+                    } else if (sort == 2)
+                        Collections.sort(
+                                items,
+                                (a, b) ->
+                                        Integer.compare(b.optInt("actions"), a.optInt("actions")));
                     title.setText(getString(R.string.catalog_count, items.size()));
                     empty.setText(
                             group == 1
@@ -496,6 +556,7 @@ public final class LibraryActivity extends Activity {
                     }
                 });
         refresh.run();
+        loadSizes();
         if (requested != null) {
             String target = Library.resolve(catalog, requested, requestedScene);
             requested = requestedScene = null;
@@ -505,8 +566,78 @@ public final class LibraryActivity extends Activity {
     }
 
     private void open(String id) {
+        open(id, id);
+    }
+
+    private void open(String id, String initial) {
         opened = true;
-        MotionActivity.open(this, library, id);
+        MotionActivity.open(this, library, id, initial);
+    }
+
+    private void loadSizes() {
+        Library client = library;
+        JSONArray rows = catalog;
+        io.execute(
+                () -> {
+                    Map<String, Long> found = new HashMap<>();
+                    for (int i = 0;
+                            i < rows.length() && !Thread.currentThread().isInterrupted();
+                            i++) {
+                        JSONObject row = rows.optJSONObject(i);
+                        if (!Library.dynamic(row)) continue;
+                        String key = row.optString("id");
+                        long bytes = client.outfitBytes(key);
+                        if (bytes > 0) found.put(key, bytes);
+                    }
+                    runOnUiThread(
+                            () -> {
+                                if (isDestroyed() || client != library) return;
+                                sizes.clear();
+                                sizes.putAll(found);
+                                refresh.run();
+                            });
+                });
+    }
+
+    private void manageOutfit(String id, String title) {
+        Library client = library;
+        long bytes = sizes.containsKey(id) ? sizes.get(id) : 0;
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(
+                        String.format(
+                                Locale.ROOT,
+                                "本机缓存 %.1f MiB。仅清除此场景已下载的文件，保留收藏和镜头。打开时仍需联网验证。",
+                                bytes / 1048576.0))
+                .setNegativeButton("取消", null)
+                .setPositiveButton(
+                        "清除此场景",
+                        (d, n) -> {
+                            gallery.setEnabled(false);
+                            io.execute(
+                                    () -> {
+                                        client.clearOutfit(id);
+                                        long left = client.outfitBytes(id);
+                                        runOnUiThread(
+                                                () -> {
+                                                    if (isDestroyed() || client != library) return;
+                                                    if (left == 0) sizes.remove(id);
+                                                    else sizes.put(id, left);
+                                                    covers.remove(id);
+                                                    absent.remove(id);
+                                                    gallery.setEnabled(true);
+                                                    refresh.run();
+                                                    Toast.makeText(
+                                                                    this,
+                                                                    left == 0
+                                                                            ? "缓存已清理"
+                                                                            : "部分文件仍在使用",
+                                                                    Toast.LENGTH_SHORT)
+                                                            .show();
+                                                });
+                                    });
+                        })
+                .show();
     }
 
     private boolean favorite(String id) {
@@ -574,7 +705,10 @@ public final class LibraryActivity extends Activity {
                                             ? R.string.action_count_voice
                                             : R.string.action_count,
                                     item.optInt("actions"));
-            subtitle.setText(getString(R.string.card_detail, character, detail));
+            subtitle.setText(
+                    getString(R.string.card_detail, character, detail)
+                            + (sizes.containsKey(id) ? "  ·  已缓存" : ""));
+            setContentDescription(character + " " + name.getText() + "，长按查看角色与缓存");
             int[] tones = {0xff234456, 0xff42405e, 0xff215055, 0xff593c4c, 0xff263e62};
             stamp.setBackground(
                     new GradientDrawable(
@@ -656,6 +790,7 @@ public final class LibraryActivity extends Activity {
                                                                                     true);
                                                                             covers.evictAll();
                                                                             absent.clear();
+                                                                            sizes.clear();
                                                                             refresh.run();
                                                                             Toast.makeText(
                                                                                             this,
@@ -687,6 +822,7 @@ public final class LibraryActivity extends Activity {
             login();
         } else if (opened && refresh != null) {
             opened = false;
+            loadSizes();
             absent.clear();
             refresh.run();
         }
@@ -701,6 +837,7 @@ public final class LibraryActivity extends Activity {
         covers.evictAll();
         absent.clear();
         fetching.clear();
+        sizes.clear();
         refresh = null;
         tabs.clear();
         group = 0;

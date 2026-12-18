@@ -7,8 +7,8 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.JsonValue;
 import com.esotericsoftware.spine.*;
-import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 import com.esotericsoftware.spine.attachments.*;
+import com.esotericsoftware.spine.utils.TwoColorPolygonBatch;
 
 import org.json.JSONObject;
 
@@ -23,7 +23,7 @@ final class Rig {
     private final TextureAtlas atlas;
     private boolean tint;
     private TwoColorPolygonBatch tinted;
-    Framing.Box frame, interactive;
+    Framing.Box frame, interactive, composition;
     final Framing view = new Framing();
     final String idle;
     private final Bone[] collapsible;
@@ -95,6 +95,8 @@ final class Rig {
             masks.add(new Framing.Box(x0, y0, x1 - x0, y1 - y0));
         }
         frame = Framing.mask(masks);
+        // A source mask is authoritative, otherwise use the prefab's authored viewport.
+        composition = frame != null ? frame : Framing.choose(new Framing.Box(0, 0, 0, 0), ui, true);
         SkeletonData data = skeleton.getData();
         if (frame == null)
             frame =
@@ -130,9 +132,14 @@ final class Rig {
 
     void fitCamera(int w, int h) {
         if (w <= 0 || h <= 0) return;
-        Framing.Box region = interactive == null ? frame : interactive;
+        Framing.Box region =
+                switch (view.mode) {
+                    case FIT -> interactive == null ? frame : interactive;
+                    case ORIGINAL -> composition == null ? frame : composition;
+                    case FILL -> frame;
+                };
         float fit = Math.max(region.w() / w, region.h() / h);
-        float unit = fit / view.zoom;
+        float unit = view.unit(region, w, h);
         camera.viewportWidth = w * unit;
         camera.viewportHeight = h * unit;
         float maxX = (frame.w() + camera.viewportWidth) * .45f;
@@ -147,6 +154,10 @@ final class Rig {
                 Math.max(
                         region.y() + region.h() - fit * h / 2,
                         Math.min(cameraY(), region.y() + fit * h / 2));
+        if (view.mode != Framing.Mode.FIT) {
+            cx = region.x() + region.w() / 2;
+            cy = region.y() + region.h() / 2;
+        }
         camera.position.set(cx + view.dx, cy + view.dy, 0);
     }
 

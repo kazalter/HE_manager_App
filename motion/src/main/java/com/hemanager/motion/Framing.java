@@ -54,8 +54,7 @@ final class Framing {
                             1440 / scale);
             if (prefab.valid()) return prefab;
         }
-        if (!exported.valid()
-                || !Rules.useExportedBounds(exported.w, exported.h)) return null;
+        if (!exported.valid() || !Rules.useExportedBounds(exported.w, exported.h)) return null;
         return signed < 0
                 ? new Box(-exported.x - exported.w, exported.y, exported.w, exported.h)
                 : exported;
@@ -81,9 +80,47 @@ final class Framing {
     }
 
     // Camera offsets are in world units. Keep the original pinch focus under the moving midpoint.
+    enum Mode {
+        FIT,
+        FILL,
+        ORIGINAL
+    }
+
+    Mode mode = Mode.FIT;
     float zoom = 1, dx, dy;
 
+    float unit(Box box, int w, int h) {
+        float x = box.w / w, y = box.h / h;
+        return (mode == Mode.FILL ? Math.min(x, y) : Math.max(x, y)) / zoom;
+    }
+
+    // Store offsets as fractions of the original frame, independent of pixels and orientation.
+    String encode(Box frame) {
+        return mode.name() + "," + zoom + "," + dx / frame.w + "," + dy / frame.h;
+    }
+
+    void restore(Box frame, String state) {
+        reset();
+        if (state == null) return;
+        try {
+            String[] parts = state.split(",");
+            if (parts.length != 4) return;
+            float z = Float.parseFloat(parts[1]),
+                    x = Float.parseFloat(parts[2]) * frame.w,
+                    y = Float.parseFloat(parts[3]) * frame.h;
+            if (z >= .4f && z <= 8 && Float.isFinite(x) && Float.isFinite(y)) {
+                mode = Mode.valueOf(parts[0]);
+                zoom = z;
+                dx = x;
+                dy = y;
+            }
+        } catch (IllegalArgumentException ignored) {
+            reset();
+        }
+    }
+
     void reset() {
+        mode = Mode.FIT;
         zoom = 1;
         dx = dy = 0;
     }

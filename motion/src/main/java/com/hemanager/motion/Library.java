@@ -87,6 +87,15 @@ public final class Library {
         return visit(cache, false);
     }
 
+    public long outfitBytes(String id) {
+        if (!valid(id)) return 0;
+        return visit(new File(cache, id), false);
+    }
+
+    public void clearOutfit(String id) {
+        if (valid(id)) visit(new File(cache, id), true);
+    }
+
     public void clearCache() {
         visit(cache, true);
     }

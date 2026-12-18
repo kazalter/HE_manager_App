@@ -29,6 +29,19 @@ final class RigLoader {
     private final boolean sync;
     private final long budget;
     private long retained;
+    private java.util.concurrent.Future<?> pendingTask;
+
+    static long cacheBudget(long available, long threshold, boolean low) {
+        // Reserve headroom for a target atlas, a cut and decode buffers under pressure.
+        long mib = 1024L * 1024;
+        long headroom = Math.max(0, available - threshold);
+        return low || headroom < 256 * mib ? 0 : Math.min(128 * mib, headroom / 8);
+    }
+
+    long retainedBytes() {
+        return retained;
+    }
+
     private volatile Pending prepared;
     private volatile boolean closed;
     private volatile int generation;
@@ -54,6 +67,8 @@ final class RigLoader {
             json = SkeletonReader.read(scene.json);
             try {
                 for (TextureAtlasData.Page page : pages.getPages()) {
+                    if (Thread.currentThread().isInterrupted())
+                        throw new java.util.concurrent.CancellationException();
                     TextureData data =
                             TextureData.Factory.loadFromFile(
                                     page.textureFile, page.format, page.useMipMaps);
@@ -81,10 +96,17 @@ final class RigLoader {
         android.app.ActivityManager am =
                 (android.app.ActivityManager)
                         owner.getSystemService(android.content.Context.ACTIVITY_SERVICE);
+        var memory = new android.app.ActivityManager.MemoryInfo();
+        am.getMemoryInfo(memory);
         budget =
-                sync || owner.mode().equals("async") || am.isLowRamDevice()
-                        ? 0
-                        : 128L * 1024 * 1024;
+                cacheBudget(
+                        memory.availMem,
+                        memory.threshold,
+                        memory.lowMemory
+                                || sync
+                                || owner.mode().equals("async")
+                                || am.isLowRamDevice());
+        Log.i("HEMotion", "cache budget=" + budget);
     }
 
     // Only keep previously displayed scenes during this one playback session.
@@ -119,6 +141,8 @@ final class RigLoader {
     synchronized void request(String id, boolean cut, Callback callback, Failure failed) {
         if (closed || io.isShutdown()) return;
         int ticket = ++generation;
+        if (pendingTask != null) pendingTask.cancel(true);
+        pendingTask = null;
         owner.progress("");
         if (prepared != null) {
             prepared.free();
@@ -131,65 +155,80 @@ final class RigLoader {
             callback.ready(hit);
             return;
         }
-        io.execute(
-                () -> {
-                    try {
-                        long start = SystemClock.elapsedRealtime();
-                        Library.Scene scene =
-                                library.load(
-                                        id,
-                                        owner.mode().equals("play")
-                                                ? label -> {
-                                                    if (!closed && generation == ticket)
-                                                        owner.progress("正在下载 · " + label);
+        pendingTask =
+                io.submit(
+                        () -> {
+                            try {
+                                long start = SystemClock.elapsedRealtime();
+                                Library.Scene scene =
+                                        library.load(
+                                                id,
+                                                owner.mode().equals("play")
+                                                        ? label -> {
+                                                            if (!closed && generation == ticket)
+                                                                owner.progress("正在下载 · " + label);
+                                                        }
+                                                        : null);
+                                if (closed
+                                        || ticket != generation
+                                        || Thread.currentThread().isInterrupted()) return;
+                                long fetched = SystemClock.elapsedRealtime();
+                                if (sync) {
+                                    // QA reference: same files and rig, synchronous GL-thread
+                                    // loading.
+                                    owner.postRunnable(
+                                            () -> {
+                                                if (closed || ticket != generation) return;
+                                                try {
+                                                    long gl = SystemClock.elapsedRealtime();
+                                                    JsonValue json =
+                                                            SkeletonReader.read(scene.json);
+                                                    callback.ready(
+                                                            new Rig(
+                                                                    scene,
+                                                                    syncAtlas(scene),
+                                                                    json,
+                                                                    cut));
+                                                    Log.i(
+                                                            "HEMotion",
+                                                            "syncGlMs="
+                                                                    + (SystemClock.elapsedRealtime()
+                                                                            - gl));
+                                                } catch (Exception e) {
+                                                    failed.accept(e);
                                                 }
-                                                : null);
-                        long fetched = SystemClock.elapsedRealtime();
-                        if (sync) {
-                            // QA reference: same files and rig, synchronous GL-thread loading.
-                            owner.postRunnable(
-                                    () -> {
-                                        if (closed || ticket != generation) return;
-                                        try {
-                                            long gl = SystemClock.elapsedRealtime();
-                                            JsonValue json = SkeletonReader.read(scene.json);
-                                            callback.ready(
-                                                    new Rig(scene, syncAtlas(scene), json, cut));
-                                            Log.i(
-                                                    "HEMotion",
-                                                    "syncGlMs="
-                                                            + (SystemClock.elapsedRealtime() - gl));
-                                        } catch (Exception e) {
-                                            failed.accept(e);
-                                        }
-                                    });
-                            return;
-                        }
-                        Pending next = new Pending(scene, cut, callback, failed);
-                        Log.i(
-                                "HEMotion",
-                                "fetchMs="
-                                        + (fetched - start)
-                                        + " prepareMs="
-                                        + (SystemClock.elapsedRealtime() - fetched));
-                        synchronized (this) {
-                            if (closed || ticket != generation) next.free();
-                            else prepared = next;
-                        }
-                    } catch (Exception | OutOfMemoryError problem) {
-                        Exception e =
-                                problem instanceof Exception error
-                                        ? error
-                                        : new java.io.IOException("内存不足");
-                        owner.postRunnable(
-                                () -> {
-                                    if (!closed && generation == ticket) {
-                                        owner.progress("");
-                                        failed.accept(e);
-                                    }
-                                });
-                    }
-                });
+                                            });
+                                    return;
+                                }
+                                Pending next = new Pending(scene, cut, callback, failed);
+                                long decoded = 0;
+                                for (TextureData data : next.sources)
+                                    decoded += 4L * data.getWidth() * data.getHeight();
+                                Log.i("HEMotion", "decodedBytes=" + decoded);
+                                Log.i(
+                                        "HEMotion",
+                                        "fetchMs="
+                                                + (fetched - start)
+                                                + " prepareMs="
+                                                + (SystemClock.elapsedRealtime() - fetched));
+                                synchronized (this) {
+                                    if (closed || ticket != generation) next.free();
+                                    else prepared = next;
+                                }
+                            } catch (Exception | OutOfMemoryError problem) {
+                                Exception e =
+                                        problem instanceof Exception error
+                                                ? error
+                                                : new java.io.IOException("内存不足");
+                                owner.postRunnable(
+                                        () -> {
+                                            if (!closed && generation == ticket) {
+                                                owner.progress("");
+                                                failed.accept(e);
+                                            }
+                                        });
+                            }
+                        });
     }
 
     private static TextureAtlas syncAtlas(Library.Scene scene) {
@@ -260,6 +299,7 @@ final class RigLoader {
 
     synchronized void dispose() {
         closed = true;
+        if (pendingTask != null) pendingTask.cancel(true);
         trim();
         if (prepared != null) {
             prepared.free();

@@ -46,6 +46,33 @@ public class FramingTest {
     }
 
     @Test
+    public void compositionAndOffsetsSurviveRotationAndScaleChanges() {
+        Framing v = new Framing();
+        Box frame = new Box(-10, -10, 2000, 1000);
+        assertEquals(2, v.unit(frame, 1000, 1000), .001);
+        v.mode = Framing.Mode.FILL;
+        assertEquals(1, v.unit(frame, 1000, 1000), .001);
+        v.move(0, 0, -100, 30, 2, 1);
+        String saved = v.encode(frame);
+        v.restore(new Box(0, 0, 4000, 2000), saved);
+        assertEquals(Framing.Mode.FILL, v.mode);
+        assertEquals(100, v.dx, .001);
+        assertEquals(30, v.dy, .001);
+        v.restore(frame, "ORIGINAL,NaN,1,1");
+        assertEquals(Framing.Mode.FIT, v.mode);
+        assertEquals(1, v.zoom, 0);
+    }
+
+    @Test
+    public void budgetShrinksBeforeTheLowMemoryThreshold() {
+        long m = 1024L * 1024;
+        assertEquals(128 * m, RigLoader.cacheBudget(4096 * m, 512 * m, false));
+        assertEquals(64 * m, RigLoader.cacheBudget(1024 * m, 512 * m, false));
+        assertEquals(0, RigLoader.cacheBudget(700 * m, 512 * m, false));
+        assertEquals(0, RigLoader.cacheBudget(4096 * m, 512 * m, true));
+    }
+
+    @Test
     public void alphaBelongsToPageHeader() throws IOException {
         String page = "a.png\nsize: 1,1\npma:\ttrue\npart\nbounds: 0,0,1,1\n";
         assertTrue(new AtlasPages(new StringReader(page + "\nb.png\npma:true")).pma);

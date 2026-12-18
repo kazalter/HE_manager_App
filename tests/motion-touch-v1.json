@@ -6,31 +6,31 @@
     {
       "skin": "prefabs_spine_70360_skin_ra05_spine",
       "steps": [
-        {"tap": [1465,561], "expect": "play id=2 clip=click1_1"},
-        {"afterMs": 4500, "tap": [1987,1007], "expect": "idle=idle2"},
-        {"afterMs": 2000, "tap": [2565,1510], "expect": "play id=11 clip=guochang"}
+        {"tap": [1465,561], "action":"2", "expect": "play id=2 clip=click1_1"},
+        {"afterMs": 4500, "tap": [1987,1007], "action":"5", "expect": "idle=idle2"},
+        {"afterMs": 2000, "tap": [2565,1510], "action":"11", "expect": "play id=11 clip=guochang"}
       ]
     },
     {
       "skin": "textures_bigs_character_7036_skin131_ra_draw",
       "steps": [
-        {"swipe": [2405,1577,2405,1380,650], "expect": "drag progress=", "split": 0.14, "tolerance": 0.002}
+        {"swipe": [2405,1577,2405,1380,650], "action":"6", "expect": "drag progress=", "split": 0.14, "tolerance": 0.002}
       ]
     },
     {
       "skin": "prefabs_spine_30490_skin_mareerouge06b_spine",
       "steps": [
-        {"tap": [1596,912], "expect": "play id=10 clip=ring track=10 step=1", "also": ["play id=13 clip=click5"]},
-        {"afterMs": 1200, "tap": [2079,1531], "expect": "play id=20 clip=click1_2 track=20 step=1"},
-        {"afterMs": 1600, "tap": [975,747], "expect": "scene prefabs_spine_30490_skin_mareerouge06c_spine",
+        {"tap": [1596,912], "action":"13", "expect": "play id=10 clip=ring track=10 step=1", "also": ["play id=13 clip=click5"]},
+        {"afterMs": 1200, "tap": [2079,1531], "action":"20", "expect": "play id=20 clip=click1_2 track=20 step=1"},
+        {"afterMs": 1600, "tap": [975,747], "action":"16", "expect": "scene prefabs_spine_30490_skin_mareerouge06c_spine",
          "also": ["play id=16 clip=guochang4", "play id=30 clip=ring track=30 step=1", "play id=45 clip=click1_3 track=45 step=1"]}
       ]
     },
     {
       "skin": "textures_bigs_character_7031_skin114_atum_draw",
       "steps": [
-        {"tap": [1243,730], "expect": "play id=7 clip=click5"},
-        {"afterMs": 5200, "swipe": [985,650,1430,920,1600], "expect": "lens begin"}
+        {"tap": [1243,730], "action":"7", "expect": "play id=7 clip=click5"},
+        {"afterMs": 5200, "swipe": [985,650,1430,920,1600], "action":"8", "expect": "lens begin"}
       ]
     },
     {
@@ -45,7 +45,7 @@
       "skin": "prefabs_spine_60160_skin_aymur05_spine",
       "steps": [
         {"tap": [1005,743], "expect": "idle=idle2"},
-        {"afterMs": 2100, "tap": [1166,1499], "expect": "play id=10 clip=click7"}
+        {"afterMs": 2100, "tap": [1166,1499], "action":"10", "expect": "play id=10 clip=click7"}
       ]
     },
     {
@@ -84,7 +84,7 @@
     {
       "skin": "prefabs_spine_70030_skin_poseidon05_spine",
       "steps": [
-        {"tap": [1525,1143], "expect": "play id=3 clip="},
+        {"tap": [1525,1143], "action":"3", "expect": "play id=3 clip="},
         {"afterMs": 7000, "tap": [185,1192], "expect": "panel open PAIR"},
         {"afterMs": 2000, "tap": [1309,2013], "expect": "play id=14 clip=click5"},
         {"afterMs": 1000, "tap": [1890,2013], "expect": "play id=12 clip=click4_e"}
@@ -94,10 +94,42 @@
       "skin": "prefabs_spine_78030_skin_crimsoneyes03a_spine",
       "steps": [
         {"tap": [540,635], "expect": "scene prefabs_spine_78030_skin_crimsoneyes03b_spine"},
-        {"afterMs": 2500, "tap": [2434,696], "expect": "panel open DRAW"},
+        {"afterMs": 2500, "tap": [2434,696], "scene":"prefabs_spine_78030_skin_crimsoneyes03b_spine", "action":"13", "expect": "panel open DRAW"},
         {"afterMs": 950, "tap": [1973,1900], "expect": "panel closed"},
         {"afterMs": 900, "tap": [546,691], "expect": "play id=11 clip=guochang"},
         {"afterMs": 4700, "background": true, "expect": "trim atlasBytes="}
+      ]
+    },
+    {
+      "skin": "textures_bigs_character_3018_skin133_machairodus_draw",
+      "steps": [
+        {"tap":[1879,745],"action":"13","expect":"play id=13 clip=click7_2"},
+        {"afterMs":5100,"tap":[1623,924],"action":"2","expect":"play id=2 clip=click1"},
+        {"afterMs":1700,"swipe":[1188,857,1372,1181,850],"action":"3","expect":"prop hit","also":["play id=3 clip=click2"]}
+      ]
+    },
+    {
+      "skin":"prefabs_spine_70360_skin_ra05_spine",
+      "steps":[
+        {"tap":[1465,561],"action":"2","expect":"play id=2 clip=click1_1"},
+        {"afterMs":4600,"tap":[1465,561],"action":"2","expect":"play id=2 clip=click1_2"}
+      ]
+    }
+  ],
+  "extended":[
+    {
+      "skin":"prefabs_spine_70360_skin_ra05_spine",
+      "steps":[
+        {"rotate":0,"expect":"viewport=2136x3200"},
+        {"afterMs":1000,"tap":[978,1262],"action":"2","expect":"play id=2 clip=click1_1"},
+        {"rotate":1,"expect":"viewport=3200x2136"}
+      ]
+    },
+    {
+      "skin":"prefabs_spine_70360_skin_ra05_spine",
+      "steps":[
+        {"pinch":2,"expect":"camera zoom="},
+        {"tap":[1330,230],"action":"2","expect":"play id=2 clip=click1_1"}
       ]
     }
   ]
