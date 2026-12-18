@@ -77,6 +77,22 @@ class Fixture(BaseHTTPRequestHandler):
             asset = (web / path[1:]).resolve()
             if not asset.is_relative_to(web) or not asset.is_file():
                 return self.send_error(404)
+        byte_range = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+        if byte_range and asset.parent.name == "voice":
+            start, end = map(int, byte_range.groups())
+            size = asset.stat().st_size
+            end = min(size - 1, end)
+            if start > end or end - start >= 2 * 1024 * 1024:
+                return self.send_error(416)
+            self.send_response(206)
+            self.send_header("Content-Type", mimetypes.guess_type(asset.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.end_headers()
+            with asset.open("rb") as file:
+                file.seek(start)
+                self.wfile.write(file.read(end - start + 1))
+            return
         self.reply(
             asset.read_bytes(),
             mimetypes.guess_type(asset.name)[0] or "application/octet-stream",

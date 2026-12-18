@@ -44,8 +44,15 @@ public final class WebBenchmarkActivity extends Activity {
                         return true;
                     }
                 });
-        setContentView(view);
-        view.loadUrl("http://127.0.0.1:18732/index.html?skin=" + id);
+        String target = getIntent().getStringExtra("scene");
+        String scene = Library.valid(target) ? target : id;
+        if (getIntent().getBooleanExtra("link", false)) {
+            android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+            root.addView(view);
+            ViewerLink.add(this, root, id, () -> scene);
+            setContentView(root);
+        } else setContentView(view);
+        view.loadUrl("http://127.0.0.1:18732/index.html?skin=" + scene);
     }
 
     @Override

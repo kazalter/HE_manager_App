@@ -31,8 +31,8 @@ final class RigLoader {
     private final long budget;
     private long retained;
     private volatile Pending prepared;
-    private boolean closed;
-    private int generation;
+    private volatile boolean closed;
+    private volatile int generation;
 
     private static final class Pending {
         final Library.Scene scene;
@@ -120,6 +120,7 @@ final class RigLoader {
     synchronized void request(String id, boolean cut, Callback callback, Failure failed) {
         if (closed || io.isShutdown()) return;
         int ticket = ++generation;
+        owner.progress("");
         if (prepared != null) {
             prepared.free();
             prepared = null;
@@ -135,7 +136,15 @@ final class RigLoader {
                 () -> {
                     try {
                         long start = SystemClock.elapsedRealtime();
-                        Library.Scene scene = library.load(id);
+                        Library.Scene scene =
+                                library.load(
+                                        id,
+                                        owner.mode().equals("play")
+                                                ? label -> {
+                                                    if (!closed && generation == ticket)
+                                                        owner.progress("正在下载 · " + label);
+                                                }
+                                                : null);
                         long fetched = SystemClock.elapsedRealtime();
                         if (sync) {
                             // QA reference: same files and rig, synchronous GL-thread loading.
@@ -180,7 +189,10 @@ final class RigLoader {
                                         : new java.io.IOException("内存不足");
                         owner.postRunnable(
                                 () -> {
-                                    if (!closed && generation == ticket) failed.accept(e);
+                                    if (!closed && generation == ticket) {
+                                        owner.progress("");
+                                        failed.accept(e);
+                                    }
                                 });
                     }
                 });
@@ -221,6 +233,7 @@ final class RigLoader {
                             + (rig.frame.x() + rig.frame.w() / 2)
                             + ","
                             + (rig.frame.y() + rig.frame.h() / 2));
+            owner.progress("");
             p.callback.ready(rig);
         } catch (Exception | OutOfMemoryError problem) {
             Exception e =
@@ -229,6 +242,7 @@ final class RigLoader {
                 prepared = null;
                 p.free();
             }
+            owner.progress("");
             p.failed.accept(e);
         }
     }

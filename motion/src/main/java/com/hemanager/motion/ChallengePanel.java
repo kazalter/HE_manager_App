@@ -11,6 +11,8 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 
+@android.annotation.SuppressLint(
+        "ViewConstructor") // Programmatic only, requires a live input sink.
 final class ChallengePanel extends LinearLayout {
     interface Input {
         void send(int index);

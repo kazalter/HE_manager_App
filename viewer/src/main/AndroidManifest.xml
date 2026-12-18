@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.hemanager.mobile" />
+        <package android:name="com.hemanager.mobile.motionqa" />
+    </queries>
     <application
         android:label="HE Viewer"
         android:icon="@drawable/ic_viewer"

@@ -1,0 +1,4 @@
+<resources>
+    <string name="motion_stats">渲染 %1$d FPS　·　%2$d × %3$d　·　%4$d μs　·　%5$d 批次</string>
+    <string name="motion_time">%1$s / %2$s</string>
+</resources>

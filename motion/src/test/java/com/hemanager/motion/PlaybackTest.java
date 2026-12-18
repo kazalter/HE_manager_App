@@ -12,6 +12,12 @@ import java.util.*;
 
 public class PlaybackTest implements TouchPlan.Output {
     private int opens;
+    private long clock;
+
+    public long inputNanos() {
+        return clock;
+    }
+
     private final List<String> speech = new ArrayList<>();
 
     public void speak(String id, String file, String text) {
@@ -108,7 +114,7 @@ public class PlaybackTest implements TouchPlan.Output {
             time = at;
             if (e.has("tap")) {
                 JSONArray point = e.getJSONArray("tap");
-                boolean hit = p.down(point.getInt(0), point.getInt(1), 0, 0);
+                boolean hit = p.down(point.getInt(0), point.getInt(1), 0, 0, clock);
                 assertEquals(e.getBoolean("hit"), hit);
                 if (hit) p.up(0, 0);
             }
@@ -144,10 +150,12 @@ public class PlaybackTest implements TouchPlan.Output {
     public void holdAndCancelLens() throws Exception {
         TouchPlan p =
                 scene("[{id:'2',name:'',gesture:6,object:{layer:'lens'},rects:[[0,0,30,30,0]]}]");
-        assertTrue(p.down(0, 0, 10, 20));
-        run(p, 11);
+        assertTrue(p.down(0, 0, 10, 20, clock));
+        clock = 299999999;
+        run(p, 24);
         assertFalse(p.lensActive());
-        run(p, 2);
+        clock++;
+        p.tick(.001f);
         assertTrue(p.lensActive());
         p.cancel();
         assertFalse(p.lensActive());

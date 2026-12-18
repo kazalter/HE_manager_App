@@ -56,6 +56,18 @@ public class RulesTest {
     }
 
     @Test
+    public void linksRequireAnInstalledRelatedScene() throws Exception {
+        JSONArray rows =
+                new JSONArray(
+                        "[{id:'a',installed:true,scenes:['a','b','c','d']},{id:'b',installed:true},{id:'c',installed:true,still:true},{id:'d'},{id:'e',installed:true}]");
+        assertEquals("a", Library.resolve(rows, "a", null));
+        assertEquals("b", Library.resolve(rows, "a", "b"));
+        for (String id : new String[] {"c", "d", "e", "a/../b", "https://x", "x?token=x", ""})
+            assertNull(Library.resolve(rows, "a", id));
+        assertNull(Library.resolve(rows, "missing", "b"));
+    }
+
+    @Test
     public void rejectNonCatalogPaths() throws Exception {
         Library.checkId("a_01-2");
         assertThrows(java.io.IOException.class, () -> Library.checkId(".."));

@@ -16,6 +16,8 @@ import java.util.concurrent.ExecutorService;
 final class MotionStage extends ApplicationAdapter {
     private final MotionActivity owner;
     private final RigLoader loader;
+    private final ExecutorService io;
+    private final Library library;
     private final String initial, mode;
     private final long start;
     private PolygonSpriteBatch batch;
@@ -45,6 +47,8 @@ final class MotionStage extends ApplicationAdapter {
             String mode,
             long start) {
         this.owner = owner;
+        this.library = library;
+        this.io = io;
         this.loader = new RigLoader(owner, library, io);
         this.initial = initial;
         this.mode = mode;
@@ -65,7 +69,19 @@ final class MotionStage extends ApplicationAdapter {
         private final float[] xs = new float[2], ys = new float[2];
         private int mask;
         private float startX, startY;
-        private boolean consumed, moving, pinched;
+        private boolean consumed, moving, pinched, pending;
+        private long pressedAt;
+
+        // Wait briefly for the second pointer before picking up a prop, interrupting
+        // an intro or starting a drag. A quick tap is committed on release.
+        void beginSingle(boolean force) {
+            if (!pending || mask != 1 || pinched) return;
+            if (!force && System.nanoTime() - pressedAt < 85000000L) return;
+            pending = false;
+            current.camera.unproject(point.set(startX, startY, 0));
+            consumed =
+                    plan.down(point.x, point.y, Math.round(startX), Math.round(startY), pressedAt);
+        }
 
         private float sx(int x) {
             return x * Gdx.graphics.getWidth() / (float) Math.max(1, owner.viewWidth());
@@ -77,6 +93,7 @@ final class MotionStage extends ApplicationAdapter {
 
         void clear() {
             mask = 0;
+            pending = false;
             if (plan != null) plan.cancel();
         }
 
@@ -88,18 +105,16 @@ final class MotionStage extends ApplicationAdapter {
             ys[p] = sy(y);
             mask |= 1 << p;
             if (mask == 3) {
+                pending = false;
                 plan.cancel();
                 pinched = true;
             } else {
                 startX = xs[p];
                 startY = ys[p];
                 moving = pinched = false;
-                current.camera.unproject(point.set(startX, startY, 0));
-                consumed =
-                        !paused
-                                && !adjusting
-                                && plan.down(
-                                        point.x, point.y, Math.round(startX), Math.round(startY));
+                consumed = false;
+                pressedAt = System.nanoTime();
+                pending = !paused && !adjusting && !owner.revealArea(y);
             }
             return true;
         }
@@ -131,6 +146,7 @@ final class MotionStage extends ApplicationAdapter {
                 fit(current);
             } else if (!pinched) {
                 moving |= Math.hypot(nx - startX, ny - startY) > sx(owner.touchSlop());
+                beginSingle(moving);
                 if (consumed) plan.move(Math.round(nx), Math.round(ny));
                 else if (moving && (adjusting || current.view.zoom > 1)) {
                     current.view.move(
@@ -149,11 +165,13 @@ final class MotionStage extends ApplicationAdapter {
 
         @Override
         public boolean touchUp(int x, int y, int p, int button) {
+            if (p == 0) beginSingle(true);
             if (!touchDragged(x, y, p)) return false;
             mask &= ~(1 << p);
             if (!pinched) {
                 if (consumed) plan.up(Math.round(sx(x)), Math.round(sy(y)));
-                else if (!moving && (paused || adjusting || !plan.fallback())) owner.toggleTools();
+                else if (!moving && (paused || adjusting || owner.toolsHidden || !plan.fallback()))
+                    owner.toggleTools();
             }
             return true;
         }
@@ -261,10 +279,16 @@ final class MotionStage extends ApplicationAdapter {
         autoLens = false;
         sceneTime = 0;
         current = target;
+        owner.sceneId = current.scene.id;
         target = null;
         TouchPlan old = plan;
         plan = new TouchPlan(current, owner, this::load);
         owner.panel(null);
+        if (mode.equals("play")) {
+            library.watched(current.scene.id);
+            Cover.capture(current, batch, library, io);
+        }
+        owner.info("");
         plan.resume(old, change);
         fit(current);
         if (cut == null) loading = false;
@@ -279,7 +303,6 @@ final class MotionStage extends ApplicationAdapter {
                         autoLens = mode.equals("lens");
                     },
                     e -> owner.info("无法加载透镜图层"));
-        owner.info("");
         Log.i(
                 "HEMotion",
                 "scene "
@@ -296,8 +319,13 @@ final class MotionStage extends ApplicationAdapter {
                         + current.camera.position.y);
     }
 
+    void voices() {
+        if (current != null && !loading)
+            owner.chooseVoice(current.scene.id, current.scene.data.optJSONArray("tracks"));
+    }
+
     void menu(boolean scenes) {
-        if (current == null || loading) return;
+        if (current == null || loading || plan.hasPanel()) return;
         Rig selected = current;
         java.util.List<String> ids = new java.util.ArrayList<>(),
                 labels = new java.util.ArrayList<>();
@@ -334,6 +362,10 @@ final class MotionStage extends ApplicationAdapter {
                                             owner.postRunnable(
                                                     () -> {
                                                         if (current != selected || loading) return;
+                                                        if (paused) {
+                                                            owner.info("请先恢复播放");
+                                                            return;
+                                                        }
                                                         if (scenes) {
                                                             if (!ids.get(i)
                                                                     .equals(current.scene.id))
@@ -414,6 +446,7 @@ final class MotionStage extends ApplicationAdapter {
         }
         long begin = System.nanoTime();
         if (!mode.equals("freeze") && !paused) {
+            input.beginSingle(false);
             if (mode.equals("script")) plan.replay();
             plan.tick(dt);
             current.update(dt);
@@ -465,6 +498,10 @@ final class MotionStage extends ApplicationAdapter {
                             + draws / frames / 1000
                             + " draws="
                             + flushes / frames);
+            owner.stats(
+                    frames * 1000000000L / (end - statsAt),
+                    draws / frames / 1000,
+                    flushes / frames);
             frames = updates = draws = flushes = 0;
             statsAt = end;
         }

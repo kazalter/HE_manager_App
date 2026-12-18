@@ -1,10 +1,16 @@
 package com.hemanager.viewer;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.*;
+import android.util.LruCache;
 import android.view.*;
 import android.widget.*;
 
@@ -21,7 +27,21 @@ public final class LibraryActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private Library library;
     private JSONArray catalog;
-    private String address, requested;
+    private String address, requested, requestedScene;
+    private final LruCache<String, Bitmap> covers =
+            new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(String id, Bitmap image) {
+                    return image.getByteCount();
+                }
+            };
+    private final Set<String> absent = new HashSet<>();
+    private final Set<String> fetching = new HashSet<>();
+    private int group;
+    private Runnable refresh;
+    private SharedPreferences history;
+    private boolean opened;
+    private final List<TextView> tabs = new ArrayList<>();
     private static final String OPEN = "com.hemanager.viewer.OPEN";
     private int ink, dim, accent, bg, surface;
     private EditText filter;
@@ -45,30 +65,51 @@ public final class LibraryActivity extends Activity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("pendingSkin", requested);
+        out.putString("pendingScene", requestedScene);
+        out.putInt("group", group);
         if (filter != null) out.putString("query", filter.getText().toString());
         if (gallery != null) out.putInt("firstVisible", gallery.getFirstVisiblePosition());
     }
 
     @Override
     public void onCreate(Bundle saved) {
-        boolean night =
-                (getResources().getConfiguration().uiMode
-                                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        if (!night) setTheme(android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
-        ink = night ? 0xffe5ebf6 : 0xff132338;
-        dim = night ? 0xffa3b5ca : 0xff4f6278;
-        accent = night ? 0xff7be6cc : 0xff006b59;
-        bg = night ? 0xff0c121a : 0xfff1f5f9;
-        surface = night ? 0xff192431 : 0xffffffff;
-        if (!night)
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        ink = 0xffeef4fd;
+        dim = 0xffa6b9d1;
+        accent = 0xff82e6cc;
+        bg = 0xff0b111b;
+        surface = 0xff182435;
         address = getPreferences(MODE_PRIVATE).getString("server", "");
-        if (saved != null) requested = saved.getString("pendingSkin");
-        else if (OPEN.equals(getIntent().getAction())) {
-            String id = getIntent().getStringExtra("skin");
-            if (id != null && id.matches("[A-Za-z0-9_-]{1,180}")) requested = id;
+        if (saved != null) {
+            requested = saved.getString("pendingSkin");
+            requestedScene = saved.getString("pendingScene");
+            group = saved.getInt("group", 0);
+        } else if (OPEN.equals(getIntent().getAction())) {
+            String from = getCallingPackage();
+            String allowed =
+                    getPackageName().endsWith(".qa")
+                            ? "com.hemanager.mobile.motionqa"
+                            : "com.hemanager.mobile";
+            if (!allowed.equals(from)
+                    || getPackageManager().checkSignatures(getPackageName(), from)
+                            != PackageManager.SIGNATURE_MATCH
+                    || getIntent().getData() != null
+                    || getIntent().getClipData() != null) {
+                finish();
+                return;
+            }
+            Bundle extras = getIntent().getExtras();
+            if (extras == null || !Arrays.asList("skin", "scene").containsAll(extras.keySet())) {
+                finish();
+                return;
+            }
+            requested = getIntent().getStringExtra("skin");
+            requestedScene = getIntent().getStringExtra("scene");
+            if (!Library.valid(requested)
+                    || requestedScene != null && !Library.valid(requestedScene)) {
+                finish();
+                return;
+            }
         }
         if (session != null) {
             library = session.client;
@@ -78,7 +119,43 @@ public final class LibraryActivity extends Activity {
                 filter.setText(saved.getString("query", ""));
                 gallery.setSelection(saved.getInt("firstVisible", 0));
             }
-        } else login();
+        } else {
+            FrameLayout page = root();
+            page.addView(
+                    new ProgressBar(this),
+                    new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            io.execute(
+                    () -> {
+                        try {
+                            Library savedClient = Library.restore(this);
+                            if (savedClient == null) {
+                                runOnUiThread(this::login);
+                                return;
+                            }
+                            JSONArray rows = savedClient.catalog();
+                            runOnUiThread(
+                                    () -> {
+                                        if (isFinishing() || isDestroyed()) return;
+                                        session = new Session(savedClient, rows);
+                                        catalog = rows;
+                                        library = savedClient;
+                                        showLibrary();
+                                    });
+                        } catch (Exception failure) {
+                            if (failure instanceof Library.Expired) Library.forget(this);
+                            runOnUiThread(
+                                    () -> {
+                                        if (isDestroyed() || isFinishing()) return;
+                                        login();
+                                        Toast.makeText(
+                                                        this,
+                                                        "未能恢复会话，请检查网络或重新登录",
+                                                        Toast.LENGTH_SHORT)
+                                                .show();
+                                    });
+                        }
+                    });
+        }
     }
 
     private int dp(int n) {
@@ -141,6 +218,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private void login() {
+        if (isDestroyed() || isFinishing()) return;
         FrameLayout page = root();
         ScrollView scroll = new ScrollView(this);
         LinearLayout body = column();
@@ -159,7 +237,7 @@ public final class LibraryActivity extends Activity {
         TextView title = label("连接媒体库", 30, ink);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         body.addView(title);
-        body.addView(label("使用 HE Manager 账号登录，凭据仅在当前会话中使用。", 14, dim));
+        body.addView(label("使用 HE Manager 账号登录。密码不会保存。", 14, dim));
         EditText server =
                 field(
                         "HE 服务地址（含 http:// 或 https://）",
@@ -178,6 +256,11 @@ public final class LibraryActivity extends Activity {
         body.addView(server);
         body.addView(user);
         body.addView(password);
+        CheckBox remember = new CheckBox(this);
+        remember.setText("在本机加密保存登录状态");
+        remember.setTextColor(dim);
+        remember.setMinHeight(dp(48));
+        body.addView(remember);
         TextView connect = label("连接并浏览装束", 16, bg);
         connect.setGravity(Gravity.CENTER);
         connect.setBackground(
@@ -209,6 +292,7 @@ public final class LibraryActivity extends Activity {
                         info.setText("请填写账号和密码");
                         return;
                     }
+                    boolean persist = remember.isChecked();
                     connect.setEnabled(false);
                     info.setText("正在读取装束目录…");
                     io.execute(
@@ -217,6 +301,22 @@ public final class LibraryActivity extends Activity {
                                     Library client = new Library(this, url, name);
                                     client.login(name, secret);
                                     JSONArray rows = client.catalog();
+                                    if (isDestroyed() || isFinishing()) {
+                                        client.cancel();
+                                        return;
+                                    }
+                                    try {
+                                        client.remember(persist);
+                                    } catch (Exception error) {
+                                        Library.forget(this);
+                                        runOnUiThread(
+                                                () ->
+                                                        Toast.makeText(
+                                                                        this,
+                                                                        "无法使用系统密钥，本次仅在内存登录",
+                                                                        Toast.LENGTH_LONG)
+                                                                .show());
+                                    }
                                     runOnUiThread(
                                             () -> {
                                                 if (isDestroyed() || isFinishing()) return;
@@ -243,87 +343,147 @@ public final class LibraryActivity extends Activity {
     }
 
     private void showLibrary() {
+        history = library.history();
         LinearLayout page = column();
-        page.setPadding(dp(18), dp(12), dp(18), 0);
+        int sw = getResources().getConfiguration().screenWidthDp;
+        int gutter = sw >= 840 ? 36 : 16;
+        page.setPadding(dp(gutter), dp(8), dp(gutter), 0);
         root().addView(page);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(label("HE   /   VIEWER", 15, accent), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView exit = label("退出登录", 15, dim);
+        TextView brand = label("HE   /   VIEWER", 14, accent);
+        brand.setTypeface(Typeface.DEFAULT_BOLD);
+        brand.setLetterSpacing(.08f);
+        bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cache = label("缓存", 14, dim);
+        cache.setGravity(Gravity.CENTER);
+        cache.setOnClickListener(v -> manageStorage());
+        bar.addView(cache, dp(64), dp(48));
+        TextView exit = label("退出登录", 14, dim);
         exit.setGravity(Gravity.CENTER);
-        bar.addView(exit, dp(96), dp(48));
         exit.setOnClickListener(
                 v -> {
+                    Library.forget(this);
                     disconnect();
                     login();
                 });
+        bar.addView(exit, dp(84), dp(48));
         page.addView(bar);
-        TextView title = label("交错战线", 25, ink);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(sw >= 660 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("交错战线", sw >= 660 ? 28 : 23, ink);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
-        EditText search = field("搜索已安装的动态装束", InputType.TYPE_CLASS_TEXT);
-        filter = search;
-        page.addView(search);
-        GridView grid = new GridView(this);
-        gallery = grid;
-        grid.setNumColumns(GridView.AUTO_FIT);
-        grid.setColumnWidth(dp(210));
-        grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-        grid.setHorizontalSpacing(dp(12));
-        grid.setVerticalSpacing(dp(12));
-        page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (sw >= 660) head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        else head.addView(title);
+        filter = field("搜索角色、装束或编号", InputType.TYPE_CLASS_TEXT);
+        filter.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        head.addView(filter, new LinearLayout.LayoutParams(sw >= 660 ? dp(340) : -1, -2));
+        page.addView(head);
+        HorizontalScrollView ribbon = new HorizontalScrollView(this);
+        ribbon.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        tabs.clear();
+        String[] labels = {"全部", "收藏", "最近", "含互动", "多场景", "ASMR", "有语音"};
+        for (int i = 0; i < labels.length; i++) {
+            int n = i;
+            TextView tab = label(labels[i], 14, dim);
+            tab.setGravity(Gravity.CENTER);
+            tab.setOnClickListener(
+                    v -> {
+                        group = n;
+                        refresh.run();
+                        gallery.setSelection(0);
+                    });
+            row.addView(tab, dp(n > 2 ? 82 : 66), dp(48));
+            tabs.add(tab);
+        }
+        ribbon.addView(row);
+        ribbon.setPadding(0, dp(8), 0, dp(12));
+        page.addView(ribbon);
+        gallery = new GridView(this);
+        int columns = Math.max(1, (sw - 2 * gutter + 12) / (sw >= 660 ? 210 : 154));
+        gallery.setNumColumns(columns);
+        gallery.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+        gallery.setHorizontalSpacing(dp(12));
+        gallery.setVerticalSpacing(dp(14));
+        gallery.setClipToPadding(false);
+        gallery.setPadding(0, 0, 0, dp(24));
+        page.addView(gallery, new LinearLayout.LayoutParams(-1, 0, 1));
         TextView empty = label("", 16, dim);
         empty.setGravity(Gravity.CENTER);
         page.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
-        grid.setEmptyView(empty);
-        ArrayList<JSONObject> displayed = new ArrayList<>();
+        gallery.setEmptyView(empty);
+        ArrayList<JSONObject> items = new ArrayList<>();
         BaseAdapter adapter =
                 new BaseAdapter() {
                     public int getCount() {
-                        return displayed.size();
+                        return items.size();
                     }
 
-                    public JSONObject getItem(int position) {
-                        return displayed.get(position);
+                    public JSONObject getItem(int pos) {
+                        return items.get(pos);
                     }
 
-                    public long getItemId(int p) {
-                        return p;
+                    public long getItemId(int pos) {
+                        return pos;
                     }
 
-                    public View getView(int p, View reusable, ViewGroup parent) {
-                        LinearLayout card = (LinearLayout) reusable;
-                        if (card == null) {
-                            card = column();
-                            card.setBackground(panel(surface));
-                            card.setPadding(dp(12), dp(8), dp(12), dp(8));
-                            card.addView(label("", 13, accent));
-                            card.addView(label("", 18, ink));
-                            card.addView(label("", 13, dim));
-                            for (int i = 0; i < 3; i++) {
-                                TextView text = (TextView) card.getChildAt(i);
-                                text.setSingleLine();
-                                text.setEllipsize(TextUtils.TruncateAt.END);
-                            }
-                        }
-                        JSONObject row = getItem(p);
-                        ((TextView) card.getChildAt(0)).setText(row.optString("character"));
-                        ((TextView) card.getChildAt(1)).setText(row.optString("name"));
-                        ((TextView) card.getChildAt(2))
-                                .setText(
-                                        getString(
-                                                row.optBoolean("voiceReady")
-                                                        ? R.string.action_count_voice
-                                                        : R.string.action_count,
-                                                row.optInt("actions")));
-                        return card;
+                    public View getView(int pos, View reusable, ViewGroup parent) {
+                        Card c = reusable == null ? new Card() : (Card) reusable;
+                        c.bind(getItem(pos));
+                        return c;
                     }
                 };
-        grid.setAdapter(adapter);
-        grid.setOnItemClickListener(
-                (a, v, pos, id) ->
-                        MotionActivity.open(this, library, displayed.get(pos).optString("id")));
-        TextWatcher watcher =
+        gallery.setAdapter(adapter);
+        gallery.setOnItemClickListener((a, view, pos, id) -> open(items.get(pos).optString("id")));
+        refresh =
+                () -> {
+                    for (int i = 0; i < tabs.size(); i++) {
+                        tabs.get(i).setBackground(i == group ? panel(0xff1b423f) : null);
+                        tabs.get(i).setTextColor(i == group ? accent : dim);
+                        tabs.get(i).setSelected(i == group);
+                    }
+                    items.clear();
+                    String query = filter.getText().toString().trim().toLowerCase(Locale.ROOT);
+                    for (int i = 0; i < catalog.length(); i++) {
+                        JSONObject item = catalog.optJSONObject(i);
+                        if (!Library.dynamic(item)) continue;
+                        String id = item.optString("id");
+                        if (!(item.optString("character") + " " + item.optString("name") + " " + id)
+                                .toLowerCase(Locale.ROOT)
+                                .contains(query)) continue;
+                        boolean match =
+                                switch (group) {
+                                    case 1 -> favorite(id);
+                                    case 2 -> seen(item) > 0;
+                                    case 3 -> item.optInt("actions") > 0;
+                                    case 4 ->
+                                            item.optJSONArray("scenes") != null
+                                                    && item.optJSONArray("scenes").length() > 1;
+                                    case 5 ->
+                                            id.contains("_asmr")
+                                                    || id.equals(item.optString("asmrScene"));
+                                    case 6 -> item.optBoolean("voiceReady");
+                                    default -> true;
+                                };
+                        if (match) items.add(item);
+                    }
+                    if (group == 2)
+                        Collections.sort(items, (a, b) -> Long.compare(seen(b), seen(a)));
+                    title.setText(getString(R.string.catalog_count, items.size()));
+                    empty.setText(
+                            group == 1
+                                    ? "点封面上的星标收藏装束"
+                                    : group == 2
+                                            ? "观看过的装束会显示在这里"
+                                            : getString(
+                                                    query.isEmpty() && group == 0
+                                                            ? R.string.empty_catalog
+                                                            : R.string.empty_search));
+                    adapter.notifyDataSetChanged();
+                };
+        filter.addTextChangedListener(
                 new TextWatcher() {
                     public void beforeTextChanged(
                             CharSequence s, int start, int count, int after) {}
@@ -331,44 +491,197 @@ public final class LibraryActivity extends Activity {
                     public void onTextChanged(CharSequence s, int start, int before, int count) {}
 
                     public void afterTextChanged(Editable s) {
-                        displayed.clear();
-                        String query = s.toString().trim().toLowerCase(Locale.ROOT);
-                        for (int i = 0; i < catalog.length(); i++) {
-                            JSONObject row = catalog.optJSONObject(i);
-                            if (row == null
-                                    || !row.optBoolean("installed")
-                                    || row.optBoolean("still")) continue;
-                            String text =
-                                    row.optString("character")
-                                            + " "
-                                            + row.optString("name")
-                                            + " "
-                                            + row.optString("id");
-                            if (text.toLowerCase(Locale.ROOT).contains(query)) displayed.add(row);
-                        }
-                        title.setText(getString(R.string.catalog_count, displayed.size()));
-                        empty.setText(
-                                query.isEmpty() ? R.string.empty_catalog : R.string.empty_search);
-                        adapter.notifyDataSetChanged();
+                        refresh.run();
+                        gallery.setSelection(0);
                     }
-                };
-        search.addTextChangedListener(watcher);
-        watcher.afterTextChanged(search.getText());
+                });
+        refresh.run();
         if (requested != null) {
-            String id = requested;
-            requested = null;
-            for (JSONObject row : displayed)
-                if (id.equals(row.optString("id"))) {
-                    MotionActivity.open(this, library, id);
-                    return;
-                }
-            Toast.makeText(this, "在当前媒体库中找不到这套动态装束", Toast.LENGTH_SHORT).show();
+            String target = Library.resolve(catalog, requested, requestedScene);
+            requested = requestedScene = null;
+            if (target != null) open(target);
+            else Toast.makeText(this, "未在当前媒体库找到对应装束或场景", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void open(String id) {
+        opened = true;
+        MotionActivity.open(this, library, id);
+    }
+
+    private boolean favorite(String id) {
+        return history.getBoolean("star." + id, false);
+    }
+
+    private long seen(JSONObject item) {
+        return history.getLong("seen." + item.optString("id"), 0);
+    }
+
+    private final class Card extends LinearLayout {
+        private final TextView stamp, star, name, subtitle;
+        private final ImageView image;
+        private String id;
+
+        Card() {
+            super(LibraryActivity.this);
+            setOrientation(VERTICAL);
+            setBackground(panel(surface));
+            setClipToOutline(true);
+            FrameLayout top = new FrameLayout(LibraryActivity.this);
+            stamp = label("", 32, 0xbbe7f5ff);
+            stamp.setGravity(Gravity.CENTER);
+            stamp.setTypeface(Typeface.DEFAULT_BOLD);
+            top.addView(stamp, new FrameLayout.LayoutParams(-1, -1));
+            image = new ImageView(LibraryActivity.this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            top.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            star = label("", 24, ink);
+            star.setGravity(Gravity.CENTER);
+            star.setBackground(panel(0x72101a26));
+            star.setFocusable(false);
+            top.addView(
+                    star, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
+            star.setOnClickListener(
+                    v -> {
+                        history.edit().putBoolean("star." + id, !favorite(id)).apply();
+                        refresh.run();
+                    });
+            addView(
+                    top,
+                    -1,
+                    dp(getResources().getConfiguration().screenWidthDp >= 660 ? 131 : 100));
+            name = label("", 16, ink);
+            subtitle = label("", 12, dim);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            for (TextView t : new TextView[] {name, subtitle}) {
+                t.setSingleLine();
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                addView(t);
+            }
+            name.setPadding(dp(12), dp(12), dp(10), 0);
+            subtitle.setPadding(dp(12), dp(5), dp(8), dp(12));
+        }
+
+        void bind(JSONObject item) {
+            id = item.optString("id");
+            String character = item.optString("character", "交错画廊");
+            name.setText(item.optString("name"));
+            String detail =
+                    id.contains("_asmr")
+                            ? "ASMR"
+                            : getString(
+                                    item.optBoolean("voiceReady")
+                                            ? R.string.action_count_voice
+                                            : R.string.action_count,
+                                    item.optInt("actions"));
+            subtitle.setText(getString(R.string.card_detail, character, detail));
+            int[] tones = {0xff234456, 0xff42405e, 0xff215055, 0xff593c4c, 0xff263e62};
+            stamp.setBackground(
+                    new GradientDrawable(
+                            GradientDrawable.Orientation.TL_BR,
+                            new int[] {
+                                tones[(character.hashCode() & 0x7fffffff) % tones.length],
+                                0xff12212e
+                            }));
+            stamp.setText(
+                    character.substring(
+                            0,
+                            character.offsetByCodePoints(
+                                    0,
+                                    Math.min(2, character.codePointCount(0, character.length())))));
+            star.setText(favorite(id) ? "★" : "☆");
+            star.setTextColor(favorite(id) ? 0xffffd783 : ink);
+            star.setContentDescription((favorite(id) ? "取消收藏 " : "收藏 ") + name.getText());
+            image.setImageBitmap(covers.get(id));
+            loadCover(id);
+        }
+    }
+
+    private void loadCover(String id) {
+        if (covers.get(id) != null
+                || absent.contains(id)
+                || fetching.contains(id)
+                || io.isShutdown()) return;
+        Library client = library;
+        fetching.add(id);
+        io.execute(
+                () -> {
+                    Bitmap image = null;
+                    try {
+                        java.io.File path = client.cover(id);
+                        if (path.isFile()) image = BitmapFactory.decodeFile(path.getAbsolutePath());
+                    } catch (Exception ignored) {
+                    }
+                    Bitmap result = image;
+                    runOnUiThread(
+                            () -> {
+                                fetching.remove(id);
+                                if (isDestroyed() || library != client) return;
+                                if (result != null) {
+                                    covers.put(id, result);
+                                    gallery.invalidateViews();
+                                } else absent.add(id);
+                            });
+                });
+    }
+
+    private void manageStorage() {
+        Library client = library;
+        io.execute(
+                () -> {
+                    long mb = client.cacheBytes() / 1048576;
+                    runOnUiThread(
+                            () -> {
+                                if (isDestroyed() || library != client) return;
+                                new AlertDialog.Builder(this)
+                                        .setTitle("本机缓存 · " + mb + " MiB")
+                                        .setMessage("清理当前账号下载的骨骼、贴图、封面和语音。收藏、观看记录和服务器文件会保留。")
+                                        .setNegativeButton("取消", null)
+                                        .setPositiveButton(
+                                                "清理缓存",
+                                                (dialog, which) -> {
+                                                    gallery.setEnabled(false);
+                                                    io.execute(
+                                                            () -> {
+                                                                client.clearCache();
+                                                                long remaining =
+                                                                        client.cacheBytes();
+                                                                runOnUiThread(
+                                                                        () -> {
+                                                                            if (isDestroyed()
+                                                                                    || library
+                                                                                            != client)
+                                                                                return;
+                                                                            gallery.setEnabled(
+                                                                                    true);
+                                                                            covers.evictAll();
+                                                                            absent.clear();
+                                                                            refresh.run();
+                                                                            Toast.makeText(
+                                                                                            this,
+                                                                                            remaining
+                                                                                                            == 0
+                                                                                                    ? "缓存已清理"
+                                                                                                    : "部分文件仍在使用",
+                                                                                            Toast
+                                                                                                    .LENGTH_SHORT)
+                                                                                    .show();
+                                                                        });
+                                                            });
+                                                })
+                                        .show();
+                            });
+                });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (opened && refresh != null) {
+            opened = false;
+            absent.clear();
+            refresh.run();
+        }
         if (library != null && (session == null || library != session.client)) {
             disconnect();
             login();
@@ -381,6 +694,12 @@ public final class LibraryActivity extends Activity {
             library.cancel();
             MotionActivity.disconnect(library);
         }
+        covers.evictAll();
+        absent.clear();
+        fetching.clear();
+        refresh = null;
+        tabs.clear();
+        group = 0;
         library = null;
         catalog = null;
         filter = null;
@@ -389,7 +708,7 @@ public final class LibraryActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing() && !isChangingConfigurations()) disconnect();
+        covers.evictAll();
         io.shutdownNow();
         super.onDestroy();
     }

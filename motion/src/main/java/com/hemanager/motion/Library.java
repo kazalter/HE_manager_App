@@ -21,7 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.concurrent.TimeUnit;
 
-/** All paths are relative to one authenticated origin. Tokens live only in memory. */
+/**
+ * All paths are relative to one authenticated origin. Optional session persistence is isolated in
+ * SessionVault.
+ */
 public final class Library {
     private static final String ROOT = "l2d/models/crosscore/";
     private final OkHttpClient http =
@@ -32,10 +35,74 @@ public final class Library {
                     .build();
     private final HttpUrl base;
     private final File cache;
+    private final String account;
+    private final Context context;
+
+    interface Progress {
+        void report(String label);
+    }
+
+    public static Library restore(Context context) throws Exception {
+        JSONObject payload = SessionVault.open(context);
+        if (payload == null) return null;
+        Library lib = new Library(context, payload.getString("api"), payload.getString("account"));
+        lib.token = payload.getString("access");
+        return lib;
+    }
+
+    public void remember(boolean persist) throws Exception {
+        if (!persist) SessionVault.clear(context);
+        else if (!closed && !token.isEmpty())
+            SessionVault.save(context, base.toString(), account, token);
+    }
+
+    public static void forget(Context context) {
+        SessionVault.clear(context);
+    }
+
+    public android.content.SharedPreferences history() {
+        return context.getSharedPreferences("library-" + cache.getName(), Context.MODE_PRIVATE);
+    }
+
+    void watched(String id) {
+        history().edit().putLong("seen." + id, System.currentTimeMillis()).apply();
+    }
+
+    public File cover(String id) throws IOException {
+        checkId(id);
+        return new File(cache, id + "/preview/cover.png");
+    }
+
+    private static long visit(File root, boolean remove) {
+        long bytes = 0;
+        if (root.isDirectory()) {
+            File[] children = root.listFiles();
+            if (children != null) for (File child : children) bytes += visit(child, remove);
+        } else bytes = root.length();
+        if (remove && !root.delete() && root.exists() && !root.isDirectory()) return 0;
+        return bytes;
+    }
+
+    public long cacheBytes() {
+        return visit(cache, false);
+    }
+
+    public void clearCache() {
+        visit(cache, true);
+    }
+
+    public static final class Expired extends IOException {
+        Expired() {
+            super("请重新登录");
+        }
+    }
+
     private volatile String token = "";
     private volatile boolean closed;
 
     public Library(Context context, String server, String account) throws Exception {
+        this.context = context.getApplicationContext();
+        this.account = account;
         base = HttpUrl.get(server.trim().replaceAll("/+$", "") + "/");
         if (!base.username().isEmpty()
                 || !base.password().isEmpty()
@@ -59,10 +126,17 @@ public final class Library {
     }
 
     private Response execute(Request.Builder builder) throws IOException {
-        Response r = http.newCall(builder.build()).execute();
+        return execute(builder, false);
+    }
+
+    private Response execute(Request.Builder builder, boolean audio) throws IOException {
+        okhttp3.Call call = http.newCall(builder.build());
+        if (audio) call.timeout().timeout(5, TimeUnit.MINUTES);
+        Response r = call.execute();
         if (r.isSuccessful() && r.body() != null) return r;
         r.close();
-        throw new IOException(r.code() == 401 ? "请重新登录" : "HE 请求失败 HTTP " + r.code());
+        if (r.code() == 401) throw new Expired();
+        throw new IOException("HE 请求失败 HTTP " + r.code());
     }
 
     public void login(String user, String password) throws Exception {
@@ -84,14 +158,46 @@ public final class Library {
         }
     }
 
+    public static boolean valid(String id) {
+        return id != null && id.matches("[A-Za-z0-9_-]{1,180}");
+    }
+
+    public static boolean dynamic(JSONObject row) {
+        return row != null
+                && row.optBoolean("installed")
+                && !row.optBoolean("still")
+                && valid(row.optString("id"));
+    }
+
+    public static String resolve(JSONArray rows, String id, String scene) {
+        JSONObject source = null, target = null;
+        if (!valid(id) || scene != null && !valid(scene)) return null;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (!dynamic(row)) continue;
+            if (id.equals(row.optString("id"))) source = row;
+            if (scene != null && scene.equals(row.optString("id"))) target = row;
+        }
+        if (source == null) return null;
+        if (scene == null || scene.equals(id)) return id;
+        JSONArray list = source.optJSONArray("scenes");
+        if (target != null && list != null)
+            for (int j = 0; j < list.length(); j++)
+                if (scene.equals(list.optString(j))) return scene;
+        return null;
+    }
+
     static void checkId(String id) throws IOException {
         if (id == null || !id.matches("[A-Za-z0-9_-]{1,180}")) throw new IOException("无效装束编号");
     }
 
     private File file(String id, String name, boolean audio) throws Exception {
+        return file(id, name, audio, null);
+    }
+
+    private File file(String id, String name, boolean audio, Progress progress) throws Exception {
         checkId(id);
-        if (!name.matches("[\\p{L}\\p{N}_ -][\\p{L}\\p{N}_. -]{0,210}") || name.contains(".."))
-            throw new IOException("无效素材名");
+        if (!validFile(name)) throw new IOException("无效素材名");
         String part = audio ? "voice/" : "";
         File folder = new File(cache, id + "/" + part);
         if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory())
@@ -100,20 +206,56 @@ public final class Library {
         long age = System.currentTimeMillis() - path.lastModified();
         if (path.isFile() && path.length() > 0 && age >= 0 && age < TimeUnit.HOURS.toMillis(1))
             return path;
+        return transfer(id, name, audio, progress, part, folder, path);
+    }
+
+    private static boolean validFile(String name) {
+        return name.matches("[\\p{L}\\p{N}_ -][\\p{L}\\p{N}_. -]{0,210}") && !name.contains("..");
+    }
+
+    AudioSource stream(String id, String name) throws IOException {
+        checkId(id);
+        if (!validFile(name)) throw new IOException("无效音轨");
+        return new AudioSource(http, request(ROOT + id + "/files/voice/" + name).build());
+    }
+
+    private File transfer(
+            String id,
+            String name,
+            boolean audio,
+            Progress progress,
+            String part,
+            File folder,
+            File path)
+            throws Exception {
         File tmp = File.createTempFile("part", ".tmp", folder);
         try {
-            try (Response r = execute(request(ROOT + id + "/files/" + part + name));
+            try (Response r = execute(request(ROOT + id + "/files/" + part + name), audio);
                     InputStream in = r.body().byteStream();
                     FileOutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
-                long size = 0;
+                long size = 0, last = android.os.SystemClock.elapsedRealtime();
+                long total = r.body().contentLength();
                 for (int n; (n = in.read(buf)) != -1; ) {
-                    if ((size += n) > 128L * 1024 * 1024) throw new IOException("素材过大");
+                    if ((size += n) > (audio ? 512L : 128L) * 1024 * 1024)
+                        throw new IOException("素材过大");
                     out.write(buf, 0, n);
+                    if (Thread.currentThread().isInterrupted())
+                        throw new java.io.InterruptedIOException();
+                    if (progress != null
+                            && android.os.SystemClock.elapsedRealtime() - last >= 250) {
+                        last = android.os.SystemClock.elapsedRealtime();
+                        progress.report(
+                                (name.endsWith("json") ? "骨骼" : "图集")
+                                        + "  "
+                                        + (total > 0
+                                                ? size * 100 / total + "%"
+                                                : size / 1024 + " KiB"));
+                    }
                 }
                 if (size == 0) throw new IOException("空素材");
             }
-            if (!tmp.renameTo(path)) throw new IOException("无法保存缓存");
+            if (closed || !tmp.renameTo(path)) throw new IOException("无法保存缓存");
             return path;
         } finally {
             tmp.delete();
@@ -136,7 +278,7 @@ public final class Library {
         }
     }
 
-    Scene load(String id) throws Exception {
+    Scene load(String id, Progress progress) throws Exception {
         checkId(id);
         JSONObject data;
         try (Response r = execute(request(ROOT + id + "/scene"))) {
@@ -147,8 +289,9 @@ public final class Library {
         try (java.io.FileReader in = new java.io.FileReader(atlas)) {
             pages = new AtlasPages(in);
         }
-        for (String page : pages.names) file(id, page, false);
-        Scene scene = new Scene(id, atlas, file(id, "character.json", false), data, pages.pma);
+        for (String page : pages.names) file(id, page, false, progress);
+        Scene scene =
+                new Scene(id, atlas, file(id, "character.json", false, progress), data, pages.pma);
         JSONArray actions = data.optJSONArray("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             JSONObject prop = actions.getJSONObject(i).optJSONObject("object");

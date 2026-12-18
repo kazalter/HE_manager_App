@@ -36,6 +36,11 @@ final class TouchPlan implements Challenge.Player {
 
         int touchSlop();
 
+        // Gesture deadlines are measured in real time even at 0.5x or 2x playback.
+        default long inputNanos() {
+            return System.nanoTime();
+        }
+
         String replayStep(String id, int step);
     }
 
@@ -64,7 +69,7 @@ final class TouchPlan implements Challenge.Player {
     private int prevX, prevY;
     private float distance;
     private Layer drag;
-    private float pressedAt;
+    private long pressedAt;
     private int demoIndex;
     private float nextDemo = 1;
     int lensX, lensY;
@@ -106,7 +111,7 @@ final class TouchPlan implements Challenge.Player {
         JSONObject a = byId.get(id);
         if (a == null || !visible(a)) return;
         JSONArray p = a.optJSONArray("rects").optJSONArray(0);
-        down((float) p.optDouble(0), (float) p.optDouble(1), 600, 600);
+        down((float) p.optDouble(0), (float) p.optDouble(1), 600, 600, owner.inputNanos());
         if (drag != null) move(600, 420);
         up(600, drag == null ? 600 : 420);
     }
@@ -485,7 +490,7 @@ final class TouchPlan implements Challenge.Player {
         if (pressed != null
                 && pressed.optInt("gesture") == 6
                 && !lensHeld
-                && now - pressedAt >= .3f
+                && owner.inputNanos() - pressedAt >= 300000000L
                 && !busy()) {
             lensHeld = true;
             clicked.add(pressed.optString("id"));
@@ -649,7 +654,7 @@ final class TouchPlan implements Challenge.Player {
         return false;
     }
 
-    boolean down(float x, float y, int px, int py) {
+    boolean down(float x, float y, int px, int py, long started) {
         if (entering()) {
             remove(layer(1));
             debounce = 0;
@@ -659,7 +664,7 @@ final class TouchPlan implements Challenge.Player {
             owner.clearVoice();
             return true;
         }
-        pressedAt = now;
+        pressedAt = started;
         lensX = prevX = px;
         lensY = prevY = py;
         distance = 0;
