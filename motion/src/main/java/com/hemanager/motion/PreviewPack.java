@@ -16,6 +16,32 @@ final class PreviewPack {
 
     static final int LIMIT = 40 * 1024 * 1024;
 
+    static boolean isMenu(String key) {
+        return key != null && key.matches("menu_(0[1-9]|[12][0-9]|3[0-3])");
+    }
+
+    static boolean isBackdrop(String key) {
+        return "street".equals(key) || "yard".equals(key) || isMenu(key);
+    }
+
+    static List<String> backgrounds(JSONObject revisions) {
+        List<String> allowed = new ArrayList<>();
+        if (revisions != null) {
+            for (Iterator<String> it = revisions.keys(); it.hasNext(); ) {
+                String key = it.next();
+                if (isBackdrop(key)) allowed.add(key);
+            }
+        }
+        Collections.sort(allowed);
+        return allowed;
+    }
+
+    static String label(JSONObject names, String key) {
+        if (names == null || !(names.opt(key) instanceof String name)) return "";
+        name = name.trim();
+        return name.length() <= 32 && !name.matches("(?s).*[\\p{C}\\p{Zl}\\p{Zp}].*") ? name : "";
+    }
+
     static String digest(MessageDigest hash) {
         return String.format(Locale.ROOT, "%064x", new java.math.BigInteger(1, hash.digest()));
     }
@@ -58,7 +84,7 @@ final class PreviewPack {
                     boolean cover = group.equals("covers");
                     JSONObject revisions = doc.optJSONObject(group);
                     if (revisions == null) continue;
-                    for (String key : cover ? allowed : Arrays.asList("street", "yard")) {
+                    for (String key : cover ? allowed : backgrounds(revisions)) {
                         if (!Library.valid(key) || !revisions.has(key)) continue;
                         ZipEntry entry = zip.getEntry(group + "/" + key + ".jpg");
                         if (entry == null) throw new IOException("预览包缺图");
@@ -74,6 +100,15 @@ final class PreviewPack {
                             throw new IOException("预览包校验失败");
                         check.verify(tmp, cover ? 640 : 2048);
                         if (cover) count++;
+                        else if (isMenu(key)) {
+                            String name = label(doc.optJSONObject("backgroundNames"), key);
+                            File label = File.createTempFile("name", ".tmp", dir);
+                            pending.put(label, new File(dir, key + ".label"));
+                            try (DataOutputStream out =
+                                    new DataOutputStream(new FileOutputStream(label))) {
+                                out.writeUTF(name);
+                            }
+                        }
                     }
                 }
             }

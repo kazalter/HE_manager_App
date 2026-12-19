@@ -55,7 +55,8 @@ class Fixture(BaseHTTPRequestHandler):
                 return self.send_error(401)
             catalog = crosscore.list_skins()
             rows = [r for r in catalog["skins"] if r["id"] in allowed]
-            return self.reply(json.dumps({"skins": rows, "backgrounds": catalog.get("backgrounds", {})}).encode())
+            return self.reply(json.dumps({"skins": rows, "backgrounds": catalog.get("backgrounds", {}),
+                                          "backgroundNames": catalog.get("backgroundNames", {})}).encode())
         if path.startswith("/l2d/models/crosscore/previews/"):
             if self.headers.get("Authorization") != "Bearer local-fixture":
                 return self.send_error(401)

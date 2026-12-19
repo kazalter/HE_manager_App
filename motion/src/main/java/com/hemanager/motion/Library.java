@@ -37,7 +37,9 @@ public final class Library {
     private final File cache;
     private final String account;
     private final Context context;
-    private volatile JSONObject backgrounds;
+    private volatile JSONObject backgrounds, backgroundNames;
+    private volatile java.util.Map<String, String> installedNames =
+            java.util.Collections.emptyMap();
     private final java.util.Map<String, String> revisions =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -177,6 +179,8 @@ public final class Library {
             JSONArray rows = result.getJSONArray("skins");
             revisions.clear();
             backgrounds = result.optJSONObject("backgrounds");
+            backgroundNames = result.optJSONObject("backgroundNames");
+            loadNames();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (!dynamic(row)) continue;
@@ -205,14 +209,54 @@ public final class Library {
             JSONObject row = rows.optJSONObject(i);
             if (dynamic(row)) ids.add(row.optString("id"));
         }
-        return PreviewPack.install(
-                in,
-                cache,
-                ids,
-                (file, side) -> {
-                    if (closed || expired) throw new IOException("会话已关闭");
-                    verifyImage(file, side);
-                });
+        int count =
+                PreviewPack.install(
+                        in,
+                        cache,
+                        ids,
+                        (file, side) -> {
+                            if (closed || expired) throw new IOException("会话已关闭");
+                            verifyImage(file, side);
+                        });
+        loadNames();
+        return count;
+    }
+
+    private void loadNames() {
+        java.util.Map<String, String> names = new java.util.TreeMap<>();
+        File dir = new File(cache, ".imported");
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File file : files) {
+                String name = file.getName();
+                if (!name.endsWith(".label") || file.length() > 150) continue;
+                String key = name.substring(0, name.length() - 6);
+                if (!PreviewPack.isMenu(key)) continue;
+                try (java.io.DataInputStream in =
+                        new java.io.DataInputStream(new java.io.FileInputStream(file))) {
+                    names.put(key, in.readUTF());
+                } catch (IOException ignored) {
+                    // Optional label. A broken sidecar must not affect the gallery.
+                }
+            }
+        }
+        installedNames = names;
+    }
+
+    java.util.List<String> menuBackdrops() {
+        java.util.Set<String> keys = new java.util.TreeSet<>(installedNames.keySet());
+        keys.addAll(PreviewPack.backgrounds(backgrounds));
+        java.util.List<String> menus = new java.util.ArrayList<>();
+        for (String key : keys) if (PreviewPack.isMenu(key) && hasBackdrop(key)) menus.add(key);
+        return menus;
+    }
+
+    String menuName(String key) {
+        String name =
+                remoteBackground(key)
+                        ? PreviewPack.label(backgroundNames, key)
+                        : installedNames.get(key);
+        return name == null || name.isEmpty() ? "菜单背景 " + key.substring(5) : name;
     }
 
     private File imported(String group, String key) {
@@ -221,13 +265,13 @@ public final class Library {
 
     private boolean remoteBackground(String key) {
         JSONObject bg = backgrounds;
-        return ("street".equals(key) || "yard".equals(key))
+        return PreviewPack.isBackdrop(key)
                 && bg != null
                 && bg.optString(key).matches("[a-f0-9]{64}");
     }
 
     public boolean hasBackdrop(String key) {
-        return ("street".equals(key) || "yard".equals(key))
+        return PreviewPack.isBackdrop(key)
                 && (remoteBackground(key) || imported("backgrounds", key).isFile());
     }
 
@@ -249,8 +293,16 @@ public final class Library {
 
     File backdrop(String key) throws Exception {
         if (!hasBackdrop(key)) throw new IOException("未提供该背景");
-        if (!remoteBackground(key)) return imported("backgrounds", key);
-        return image("backgrounds", key, backgrounds.getString(key), 2 * 1024 * 1024);
+        File local = imported("backgrounds", key);
+        if (!remoteBackground(key)) return local;
+        try {
+            return image("backgrounds", key, backgrounds.getString(key), 2 * 1024 * 1024);
+        } catch (Expired expired) {
+            throw expired;
+        } catch (IOException failure) {
+            if (local.isFile() && !closed && !expired) return local;
+            throw failure;
+        }
     }
 
     // Only the authenticated catalog can opt in to previews. No addresses or file

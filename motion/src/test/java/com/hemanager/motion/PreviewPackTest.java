@@ -95,4 +95,60 @@ public class PreviewPackTest {
             System.out.println("verified covers=" + count);
         }
     }
+
+    @Test
+    public void onlySupportedMenuKeysAndSingleLineLabels() throws Exception {
+        org.json.JSONObject names = new org.json.JSONObject();
+        names.put("menu_01", "First");
+        names.put("menu_33", "line\nline");
+        names.put("menu_1", "short");
+        names.put("menu_34", "overflow");
+        names.put("menu_00", "zero");
+        names.put("../menu_06", "outside");
+        assertEquals(List.of("menu_01", "menu_33"), PreviewPack.backgrounds(names));
+        assertEquals("First", PreviewPack.label(names, "menu_01"));
+        assertEquals("", PreviewPack.label(names, "menu_33"));
+    }
+
+    @Test
+    public void validMenuImageAndLabelInstallInAccountCacheOnly() throws Exception {
+        File cache = temp.newFolder();
+        byte[] data = new byte[] {1, 2, 3};
+        MessageDigest h = MessageDigest.getInstance("SHA-256");
+        h.update(data);
+        String rev = PreviewPack.digest(h);
+        org.json.JSONObject index =
+                new org.json.JSONObject()
+                        .put("version", 1)
+                        .put("covers", new org.json.JSONObject().put("a", rev))
+                        .put(
+                                "backgrounds",
+                                new org.json.JSONObject().put("menu_02", rev).put("menu_77", rev))
+                        .put(
+                                "backgroundNames",
+                                new org.json.JSONObject().put("menu_02", "Test scene"));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
+            zip.putNextEntry(new ZipEntry("index.json"));
+            zip.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            for (String name : List.of("covers/a.jpg", "backgrounds/menu_02.jpg")) {
+                zip.putNextEntry(new ZipEntry(name));
+                zip.write(data);
+            }
+        }
+        assertEquals(
+                1,
+                PreviewPack.install(
+                        new ByteArrayInputStream(bytes.toByteArray()),
+                        cache,
+                        Set.of("a"),
+                        (file, side) -> {}));
+        assertTrue(new File(cache, ".imported/backgrounds-menu_02.jpg").isFile());
+        assertFalse(new File(cache, ".imported/backgrounds-menu_77.jpg").exists());
+        try (DataInputStream name =
+                new DataInputStream(
+                        new FileInputStream(new File(cache, ".imported/menu_02.label")))) {
+            assertEquals("Test scene", name.readUTF());
+        }
+    }
 }
