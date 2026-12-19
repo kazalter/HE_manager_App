@@ -37,8 +37,11 @@ public final class LibraryActivity extends Activity {
                 }
             };
     private final Set<String> absent = new HashSet<>();
+    private final Set<String> retried = new HashSet<>();
     private volatile int thumbnailGeneration;
     private boolean galleryPaused;
+    private TextView reload;
+    private long lastCheck;
     private final Set<String> fetching = new HashSet<>();
     private int group, sort;
     private final Map<String, Long> sizes = new HashMap<>();
@@ -58,6 +61,7 @@ public final class LibraryActivity extends Activity {
     private static final class Session {
         final Library client;
         final JSONArray rows;
+        final long checkedAt = android.os.SystemClock.elapsedRealtime();
 
         Session(Library client, JSONArray rows) {
             this.client = client;
@@ -364,10 +368,17 @@ public final class LibraryActivity extends Activity {
         root().addView(page);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = label("HE   /   VIEWER", 14, accent);
+        TextView brand = label(sw < 440 ? "HE" : "HE   /   VIEWER", 14, accent);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(.08f);
+        brand.setSingleLine();
         bar.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        lastCheck = session.checkedAt;
+        reload = label(getString(R.string.catalog_reload), 14, dim);
+        reload.setGravity(Gravity.CENTER);
+        reload.setContentDescription(getString(R.string.catalog_reload_description));
+        reload.setOnClickListener(v -> reloadCatalog(true));
+        bar.addView(reload, dp(62), dp(48));
         TextView order = label("排序", 14, dim);
         order.setGravity(Gravity.CENTER);
         order.setOnClickListener(
@@ -568,6 +579,7 @@ public final class LibraryActivity extends Activity {
                 });
         refresh.run();
         loadSizes();
+        refreshIfStale();
         if (requested != null) {
             String origin = requested;
             String target = Library.resolve(catalog, origin, requestedScene);
@@ -575,6 +587,87 @@ public final class LibraryActivity extends Activity {
             if (target != null) open(target, origin);
             else Toast.makeText(this, "未在当前媒体库找到对应装束或场景", Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void refreshIfStale() {
+        if (!opened
+                && reload != null
+                && android.os.SystemClock.elapsedRealtime() - lastCheck >= 300_000)
+            reloadCatalog(false);
+    }
+
+    private void reloadCatalog(boolean manual) {
+        if (library == null || !reload.isEnabled() || io.isShutdown()) return;
+        Library client = library;
+        lastCheck = android.os.SystemClock.elapsedRealtime();
+        reload.setEnabled(false);
+        reload.setText(R.string.catalog_loading);
+        io.execute(
+                () -> {
+                    JSONArray rows = null;
+                    try {
+                        rows = client.catalog();
+                    } catch (Exception ignored) {
+                        // Preserve the last usable catalog across a temporary network outage.
+                    }
+                    JSONArray result = rows;
+                    runOnUiThread(
+                            () -> {
+                                if (isDestroyed()
+                                        || isFinishing()
+                                        || client != library
+                                        || session == null
+                                        || session.client != client) return;
+                                reload.setEnabled(true);
+                                reload.setText(R.string.catalog_reload);
+                                if (client.expired()) {
+                                    if (!galleryPaused) endExpiredSession();
+                                    return;
+                                }
+                                if (result == null) {
+                                    if (manual)
+                                        Toast.makeText(
+                                                        this,
+                                                        R.string.catalog_reload_failed,
+                                                        Toast.LENGTH_SHORT)
+                                                .show();
+                                    return;
+                                }
+                                catalog = result;
+                                session = new Session(client, result);
+                                resetThumbnails();
+                                refresh.run();
+                                loadSizes();
+                                if (manual && !galleryPaused) {
+                                    int count = client.previewCount();
+                                    Toast.makeText(
+                                                    this,
+                                                    count == 0
+                                                            ? getString(
+                                                                    R.string.catalog_without_covers)
+                                                            : getString(
+                                                                    R.string.catalog_with_covers,
+                                                                    count),
+                                                    Toast.LENGTH_SHORT)
+                                            .show();
+                                }
+                            });
+                });
+    }
+
+    private void endExpiredSession() {
+        Library.forget(this);
+        disconnect();
+        login();
+        Toast.makeText(this, "登录已失效，请重新连接媒体库", Toast.LENGTH_LONG).show();
+    }
+
+    private void resetThumbnails() {
+        thumbnailGeneration++;
+        fetching.clear();
+        absent.clear();
+        retried.clear();
+        covers.evictAll();
     }
 
     private void open(String id) {
@@ -742,7 +835,7 @@ public final class LibraryActivity extends Activity {
                 || covers.get(id) != null
                 || absent.contains(id)
                 || fetching.contains(id)
-                || io.isShutdown()) return;
+                || thumbnails.isShutdown()) return;
         Library client = library;
         fetching.add(id);
         int generation = thumbnailGeneration;
@@ -762,6 +855,10 @@ public final class LibraryActivity extends Activity {
                                         || isDestroyed()
                                         || library != client) return;
                                 fetching.remove(id);
+                                if (client.expired()) {
+                                    if (!galleryPaused && !opened) endExpiredSession();
+                                    return;
+                                }
                                 if (result != null) {
                                     covers.put(id, result);
                                     // A full grid rebind can evict and re-request the first tile
@@ -773,6 +870,26 @@ public final class LibraryActivity extends Activity {
                                             break;
                                         }
                                     }
+                                } else if (client.hasRemoteCover(id) && retried.add(id)) {
+                                    // Retry once, only while this outfit is still on screen.
+                                    // An unlisted local cover is not a network failure.
+                                    absent.add(id);
+                                    gallery.postDelayed(
+                                            () -> {
+                                                if (generation != thumbnailGeneration
+                                                        || client != library
+                                                        || isDestroyed()
+                                                        || isFinishing()) return;
+                                                absent.remove(id);
+                                                for (int i = 0; i < gallery.getChildCount(); i++) {
+                                                    if (gallery.getChildAt(i) instanceof Card tile
+                                                            && id.equals(tile.id)) {
+                                                        loadCover(id);
+                                                        break;
+                                                    }
+                                                }
+                                            },
+                                            1500);
                                 } else absent.add(id);
                             });
                 });
@@ -807,8 +924,7 @@ public final class LibraryActivity extends Activity {
                     runOnUiThread(
                             () -> {
                                 if (isDestroyed() || client != library) return;
-                                covers.evictAll();
-                                absent.clear();
+                                resetThumbnails();
                                 refresh.run();
                                 Toast.makeText(
                                                 this,
@@ -866,8 +982,7 @@ public final class LibraryActivity extends Activity {
                                                                                 return;
                                                                             gallery.setEnabled(
                                                                                     true);
-                                                                            covers.evictAll();
-                                                                            absent.clear();
+                                                                            resetThumbnails();
                                                                             sizes.clear();
                                                                             refresh.run();
                                                                             Toast.makeText(
@@ -890,13 +1005,11 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        // An opaque player owns the screen now. Keep files on disk, drop bitmap
+        // The gallery is hidden. Keep files on disk, drop bitmap
         // references and discard any late results from the hidden gallery.
-        if (gallery != null && opened) {
+        if (gallery != null) {
             galleryPaused = true;
-            thumbnailGeneration++;
-            fetching.clear();
-            covers.evictAll();
+            resetThumbnails();
             for (int i = 0; i < gallery.getChildCount(); i++)
                 if (gallery.getChildAt(i) instanceof Card card) card.image.setImageDrawable(null);
         }
@@ -905,21 +1018,23 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        boolean returning = galleryPaused;
         galleryPaused = false;
         if (library != null
                 && (session == null || library != session.client || library.expired())) {
             if (session != null && library == session.client && library.expired()) {
-                Library.forget(this);
-                Toast.makeText(this, "登录已失效，请重新连接媒体库", Toast.LENGTH_LONG).show();
+                endExpiredSession();
+                return;
             }
             disconnect();
             login();
-        } else if (opened && refresh != null) {
+        } else if ((opened || returning) && refresh != null) {
             opened = false;
             loadSizes();
             absent.clear();
             refresh.run();
         }
+        refreshIfStale();
     }
 
     private void disconnect() {
@@ -928,10 +1043,7 @@ public final class LibraryActivity extends Activity {
             library.cancel();
             MotionActivity.disconnect(library);
         }
-        thumbnailGeneration++;
-        covers.evictAll();
-        absent.clear();
-        fetching.clear();
+        resetThumbnails();
         sizes.clear();
         refresh = null;
         tabs.clear();
@@ -941,6 +1053,7 @@ public final class LibraryActivity extends Activity {
         catalog = null;
         filter = null;
         gallery = null;
+        reload = null;
     }
 
     @Override

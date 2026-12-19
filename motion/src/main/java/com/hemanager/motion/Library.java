@@ -40,8 +40,7 @@ public final class Library {
     private volatile JSONObject backgrounds, backgroundNames;
     private volatile java.util.Map<String, String> installedNames =
             java.util.Collections.emptyMap();
-    private final java.util.Map<String, String> revisions =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile java.util.Map<String, String> revisions = java.util.Collections.emptyMap();
 
     interface Progress {
         void report(String label);
@@ -177,16 +176,18 @@ public final class Library {
         try (Response r = execute(request(ROOT + "catalog"))) {
             JSONObject result = new JSONObject(r.body().string());
             JSONArray rows = result.getJSONArray("skins");
-            revisions.clear();
-            backgrounds = result.optJSONObject("backgrounds");
-            backgroundNames = result.optJSONObject("backgroundNames");
-            loadNames();
+            java.util.Map<String, String> next = new java.util.HashMap<>();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (!dynamic(row)) continue;
                 String digest = row.optString("preview");
-                if (digest.matches("[a-f0-9]{64}")) revisions.put(row.optString("id"), digest);
+                if (digest.matches("[a-f0-9]{64}")) next.put(row.optString("id"), digest);
             }
+            // Readers on the three thumbnail workers must never see a half-built index.
+            loadNames();
+            backgroundNames = result.optJSONObject("backgroundNames");
+            backgrounds = result.optJSONObject("backgrounds");
+            revisions = next;
             return rows;
         }
     }
@@ -275,6 +276,14 @@ public final class Library {
                 && (remoteBackground(key) || imported("backgrounds", key).isFile());
     }
 
+    public int previewCount() {
+        return revisions.size();
+    }
+
+    public boolean hasRemoteCover(String id) {
+        return revisions.containsKey(id);
+    }
+
     public File thumbnail(String id) throws Exception {
         checkId(id);
         String rev = revisions.get(id);
@@ -294,9 +303,11 @@ public final class Library {
     File backdrop(String key) throws Exception {
         if (!hasBackdrop(key)) throw new IOException("未提供该背景");
         File local = imported("backgrounds", key);
-        if (!remoteBackground(key)) return local;
+        JSONObject current = backgrounds;
+        String digest = current == null ? "" : current.optString(key);
+        if (!digest.matches("[a-f0-9]{64}")) return local;
         try {
-            return image("backgrounds", key, backgrounds.getString(key), 2 * 1024 * 1024);
+            return image("backgrounds", key, digest, 2 * 1024 * 1024);
         } catch (Expired expired) {
             throw expired;
         } catch (IOException failure) {
@@ -313,7 +324,7 @@ public final class Library {
         if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory())
             throw new IOException("预览目录不可用");
         File path = new File(dir, revision + ".jpg");
-        if (path.isFile() && path.length() <= limit) return path;
+        if (path.isFile() && path.length() > 0 && path.length() <= limit) return path;
         File tmp = File.createTempFile("tile", ".tmp", dir);
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");

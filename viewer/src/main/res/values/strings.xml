@@ -3,6 +3,12 @@
     <item type="id" name="account"/>
     <string name="address_missing">请填写 HE 服务地址</string>
     <string name="catalog_count">交错战线　%1$d</string>
+    <string name="catalog_reload">刷新</string>
+    <string name="catalog_loading">更新中</string>
+    <string name="catalog_reload_description">刷新目录和封面</string>
+    <string name="catalog_reload_failed">刷新失败，已保留原目录，请检查网络</string>
+    <string name="catalog_without_covers">目录已更新，服务器未提供封面</string>
+    <string name="catalog_with_covers">目录已更新，服务器提供 %1$d 张封面</string>
     <string name="action_count">%1$d 项互动</string>
     <string name="action_count_voice">%1$d 项互动　·　语音</string>
     <string name="empty_catalog">暂无动态装束，请先在 HE Manager 中导入。</string>
