@@ -398,11 +398,14 @@ final class MotionStage extends ApplicationAdapter {
         if (mode.equals("play")) {
             library.watched(current.scene.id);
             String origin = owner.getIntent().getStringExtra("origin");
-            library.history()
-                    .edit()
-                    .putString(
-                            "last." + (Library.valid(origin) ? origin : initial), current.scene.id)
-                    .apply();
+            if (change == null || !change.optBoolean("panel")) {
+                library.history()
+                        .edit()
+                        .putString(
+                                "last." + (Library.valid(origin) ? origin : initial),
+                                current.scene.id)
+                        .apply();
+            }
             Cover.capture(current, batch, library, io);
             if (remember)
                 current.view.restore(

@@ -54,8 +54,29 @@ public class MotionActivity extends AndroidApplication
                             scheduleHide();
                         }
                         challenge.show(state);
+                        placeBottomOverlays();
                     }
                 });
+    }
+
+    private int bottomInset;
+
+    private void placeBottomOverlays() {
+        if (status == null || challenge == null) return;
+        int bottom = Math.max(dp(16), bottomInset);
+        if (trackBar != null && trackBar.getVisibility() == View.VISIBLE) {
+            bottom += Math.max(dp(48), trackBar.getHeight()) + dp(8);
+        }
+        setBottom(challenge, bottom);
+        if (challenge.getVisibility() == View.VISIBLE) bottom += challenge.getHeight() + dp(8);
+        setBottom(status, bottom);
+    }
+
+    private void setBottom(View child, int margin) {
+        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) child.getLayoutParams();
+        if (layout.bottomMargin == margin) return;
+        layout.bottomMargin = margin;
+        child.requestLayout();
     }
 
     private View canvas, tools;
@@ -326,18 +347,9 @@ public class MotionActivity extends AndroidApplication
                                     Math.max(
                                             bottom,
                                             insets.getMandatorySystemGestureInsets().bottom);
-                        var trackLayout = (FrameLayout.LayoutParams) trackBar.getLayoutParams();
-                        trackLayout.bottomMargin = bottom;
-                        trackBar.requestLayout();
-                        var statusLayout = (FrameLayout.LayoutParams) status.getLayoutParams();
-                        statusLayout.bottomMargin =
-                                bottom + (trackBar.getVisibility() == View.VISIBLE ? dp(60) : 0);
-                        status.requestLayout();
-                        if (challenge != null) {
-                            ((FrameLayout.LayoutParams) challenge.getLayoutParams()).bottomMargin =
-                                    bottom;
-                            challenge.requestLayout();
-                        }
+                        bottomInset = bottom;
+                        setBottom(trackBar, bottom);
+                        placeBottomOverlays();
                         if (android.os.Build.VERSION.SDK_INT >= 28
                                 && insets.getDisplayCutout() != null) {
                             var cutout = insets.getDisplayCutout();
@@ -357,6 +369,12 @@ public class MotionActivity extends AndroidApplication
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         panelLayout.bottomMargin = dp(18);
         frame.addView(challenge, panelLayout);
+        View.OnLayoutChangeListener overlays =
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    if (b - t != ob - ot) placeBottomOverlays();
+                };
+        challenge.addOnLayoutChangeListener(overlays);
+        if (trackBar != null) trackBar.addOnLayoutChangeListener(overlays);
         setContentView(frame);
     }
 
@@ -516,10 +534,7 @@ public class MotionActivity extends AndroidApplication
         if (trackBar == null) return;
         if (visible != (trackBar.getVisibility() == View.VISIBLE)) {
             trackBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-            ((FrameLayout.LayoutParams) status.getLayoutParams()).bottomMargin =
-                    ((FrameLayout.LayoutParams) trackBar.getLayoutParams()).bottomMargin
-                            + (visible ? dp(60) : 0);
-            status.requestLayout();
+            placeBottomOverlays();
         }
         if (!visible) return;
         if (!seek.isPressed()) {
@@ -626,7 +641,9 @@ public class MotionActivity extends AndroidApplication
     private void background() {
         java.util.List<String> keys = new java.util.ArrayList<>();
         java.util.List<String> labels = new java.util.ArrayList<>();
-        for (String key : new String[] {"street", "yard", "soft", "dark"}) {
+        java.util.List<String> options = new java.util.ArrayList<>(library.menuBackdrops());
+        java.util.Collections.addAll(options, "street", "yard", "soft", "dark");
+        for (String key : options) {
             if (!key.equals("soft") && !key.equals("dark") && !library.hasBackdrop(key)) continue;
             keys.add(key);
             labels.add(
@@ -634,7 +651,8 @@ public class MotionActivity extends AndroidApplication
                         case "street" -> "街景";
                         case "yard" -> "木桶庭院";
                         case "soft" -> "柔光渐变";
-                        default -> "深色";
+                        case "dark" -> "深色";
+                        default -> library.menuName(key);
                     });
         }
         int selected = keys.indexOf(library.history().getString("background", "street"));

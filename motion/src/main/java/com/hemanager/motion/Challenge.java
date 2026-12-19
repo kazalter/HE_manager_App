@@ -37,6 +37,10 @@ final class Challenge {
         boolean trigger(int id, boolean force);
 
         void resetTrack(int id);
+
+        default void rhythmVoice() {}
+
+        default void panelTrace(String event) {}
     }
 
     record Frame(
@@ -44,9 +48,31 @@ final class Challenge {
             String status,
             String[] labels,
             boolean locked,
+            boolean canRestart,
             float value,
             float aim,
-            float[] notes) {}
+            float[] notes) {
+        String indicatorLabel() {
+            if (kind == Kind.TIMING) return aim > 60 ? "指针在绿区" : aim < 40 ? "指针在红区" : "指针在中间";
+            if (kind == Kind.METER) return "当前进度 " + (int) value + "%";
+            if (kind != Kind.RHYTHM) return "";
+            if (labels.length == 1) return "爆发阶段";
+            int lanes = 0;
+            for (int i = 0; i < notes.length; i += 2) {
+                float y = notes[i + 1];
+                if (y > HIT_TOP && y < HIT_BOTTOM) lanes |= 1 << (int) notes[i];
+            }
+            return switch (lanes) {
+                case 1 -> "左侧音符在绿区";
+                case 2 -> "右侧音符在绿区";
+                case 3 -> "两侧音符在绿区";
+                default -> "等待音符";
+            };
+        }
+    }
+
+    static final float HIT_TOP = 1179f / 1850;
+    static final float HIT_BOTTOM = 1385f / 1850;
 
     static String help(Kind kind) {
         return switch (kind) {
@@ -67,6 +93,8 @@ final class Challenge {
     private float time, until, timer, value, cooldown, reload, fever, refresh = .5f;
     private int hp = 3, rival = 3, score, ammo = 12, round, waiting, result;
     private boolean locked = true, repeated;
+    private float reloadEnd, target, lastInput;
+    private boolean charging;
     private Runnable pending;
     private String text = "";
     private final int[] targets = new int[10];
@@ -80,7 +108,8 @@ final class Challenge {
         this.player = player;
         this.random = random;
         timer = kind == Kind.RHYTHM ? 30 : 15;
-        value = kind == Kind.METER ? 20 : 30;
+        target = kind == Kind.METER ? 20 : 30;
+        value = kind == Kind.METER ? 0 : target;
         until =
                 switch (kind) {
                     case RHYTHM, PAIR -> 1.5f;
@@ -103,6 +132,7 @@ final class Challenge {
     private void end(int id) {
         locked = true;
         result = id;
+        player.panelTrace("result=" + id + " score=" + score);
         pending = null;
     }
 
@@ -119,6 +149,10 @@ final class Challenge {
     void complete(String id) {
         if (waiting != 0 && id.equals(String.valueOf(waiting)) && result == 0) {
             waiting = 0;
+            if (kind == Kind.RHYTHM) {
+                unlock();
+                return;
+            }
             if (hp == 0) leave();
             else after(.6f, this::unlock);
         }
@@ -126,6 +160,20 @@ final class Challenge {
 
     boolean finishing() {
         return result != 0;
+    }
+
+    boolean canRestart() {
+        if (locked || finishing() || player.busy()) return false;
+        return kind != Kind.PAIR || player.progress(14) >= 0 && player.progress(15) >= 0;
+    }
+
+    void prepareRestart() {
+        if (kind == Kind.DRAW) player.resetTrack(17);
+        if (kind == Kind.CHOOSE) player.resetTrack(10);
+        if (kind == Kind.PAIR) {
+            player.resetTrack(14);
+            player.resetTrack(15);
+        }
     }
 
     void press(int index) {
@@ -153,23 +201,25 @@ final class Challenge {
             }
             case METER -> {
                 if (!player.busy()) play(9);
-                value = Math.min(100, value + 18);
-                cooldown = time + .1f;
-                if (value == 100) end(10);
+                target = Math.min(100, target + 18);
+                lastInput = time;
+                if (target == 100) locked = true;
             }
             case TIMING -> {
                 float marker = aim();
-                if (marker > 60) value = Math.min(100, value + 30);
+                if (marker > 60) target = Math.min(100, value + 30);
                 else if (marker < 40) {
-                    value = Math.max(0, value - 10);
+                    target = Math.max(0, value - 10);
                     hp--;
                 } else return;
-                after(marker > 60 ? 1 : 1f / 3, this::unlock);
-                if (value == 100 || hp == 0 || value == 0) end(value == 100 ? 12 : 13);
+                charging = true;
+                locked = true;
+                text = marker > 60 ? "命中" : "失误";
+                if (hp == 0) end(13);
             }
             case TARGETS -> shoot(index);
             case RHYTHM -> {
-                if (index < 2) beat(index);
+                if (index < (fever > 0 ? 1 : 2) && timer > .5f) beat(index);
             }
         }
     }
@@ -197,7 +247,8 @@ final class Challenge {
                             2,
                             () -> {
                                 if (hand == opponent) {
-                                    unlock();
+                                    if (draw) unlock();
+                                    else after(.5f, this::unlock);
                                     return;
                                 }
                                 if (roll < .6) {
@@ -205,7 +256,10 @@ final class Challenge {
                                         if (draw) {
                                             play(18);
                                             after(13, () -> end(-1));
-                                        } else after(.1f, () -> end(11));
+                                        } else {
+                                            play(10);
+                                            after(.1f, () -> end(11));
+                                        }
                                     } else {
                                         play((draw ? 17 : 8) - rival);
                                         play(draw ? 17 : 10);
@@ -236,6 +290,10 @@ final class Challenge {
 
     private void shoot(int i) {
         if (i >= 10 || ammo == 0 || time < cooldown) return;
+        if (reloadEnd > 0) {
+            reloadEnd = 0;
+            player.panelTrace("reload interrupted");
+        }
         score += targets[i];
         targets[i] = 0;
         boolean empty = true;
@@ -266,34 +324,40 @@ final class Challenge {
             }
             refresh = time + 6.1f;
         }
+        if (reloadEnd > 0 && time >= reloadEnd) {
+            ammo = 12;
+            reloadEnd = 0;
+            player.panelTrace("reload complete");
+        }
         if (reload > 0 && time >= reload && ammo <= 4) {
             play(11);
             reload = 0;
-            cooldown = time + 1;
-            after(
-                    1,
-                    () -> {
-                        ammo = 12;
-                        unlock();
-                    });
+            reloadEnd = time + 1;
         }
     }
 
     private void beat(int lane) {
         if (fever > 0) {
             play(round == 2 ? 8 : 6 + random.nextInt(2));
+            player.rhythmVoice();
             return;
         }
         play((round == 0 ? 4 : 6) + lane);
         for (int i = 0; i < notes.size(); i++) {
             Note note = notes.get(i);
-            float y = (time - note.at) * 925;
-            if (note.lane != lane || y <= 1179 || y >= 1385) continue;
+            float y = (time - note.at) * .5f;
+            if (note.lane != lane || y <= HIT_TOP || y >= HIT_BOTTOM) continue;
             text = "命中";
+            player.rhythmVoice();
             notes.remove(i);
             if (++score >= 6) {
                 fever = 6;
-                play(++round == 1 ? 9 : 10);
+                waiting = ++round == 1 ? 9 : 10;
+                locked = true;
+                if (!player.trigger(waiting, true)) {
+                    waiting = 0;
+                    unlock();
+                }
                 notes.clear();
                 Arrays.fill(beats, time + 8);
             }
@@ -306,6 +370,10 @@ final class Challenge {
         if (fever > 0) {
             if ((fever -= dt) <= 0) {
                 if (round >= 2) end(11);
+                else if (waiting != 0) {
+                    waiting = 0;
+                    unlock();
+                }
                 score = 0;
             }
             return;
@@ -322,6 +390,37 @@ final class Challenge {
             }
     }
 
+    private void timing(float dt) {
+        if (charging) {
+            float gap = target - value;
+            if (Math.abs(gap) <= 30 * dt + .0001f) {
+                value = target;
+                charging = false;
+                if (value == 100 || value == 0) end(value == 100 ? 12 : 13);
+                else unlock();
+            } else value += Math.signum(gap) * 30 * dt;
+        }
+        // A winning input before the deadline is allowed to finish filling the gauge.
+        timer = Math.max(0, timer - dt);
+        if (timer == 0 && !finishing() && target < 100) end(13);
+    }
+
+    private void meter(float dt) {
+        // The source advances one percentage point per update. Normalise to 60 Hz
+        // so 120 Hz devices don't shorten the initial fill or the last press.
+        if (time <= 1) return;
+        if (target > value) {
+            value = Math.min(target, value + Math.min(dt, time - 1) * 60);
+            lastInput = time;
+            if (value >= 100) end(10);
+            else if (value >= 20) locked = false;
+        } else if (time > lastInput + .1f) {
+            value = Math.max(0, value - Math.min(dt, time - lastInput - .1f) * 2);
+            target = value;
+            if (value <= 0) end(12);
+        }
+    }
+
     /** Returns true when control should return to the scene. */
     boolean tick(float dt) {
         time += dt;
@@ -336,12 +435,12 @@ final class Challenge {
             pending = null;
             until = Float.POSITIVE_INFINITY;
             if (task != null) task.run();
-            else unlock();
+            else if (kind != Kind.METER) unlock();
         }
         if (kind == Kind.TARGETS) shooting(dt);
-        if (kind == Kind.TIMING && !finishing() && (timer -= dt) <= 0) end(13);
-        if (!locked && kind == Kind.RHYTHM) rhythm(dt);
-        if (!locked && kind == Kind.METER && time > cooldown && (value -= dt * 2) <= 0) end(12);
+        if (kind == Kind.TIMING && !finishing()) timing(dt);
+        if ((!locked || fever > 0) && kind == Kind.RHYTHM) rhythm(dt);
+        if (kind == Kind.METER) meter(dt);
         return false;
     }
 
@@ -358,7 +457,8 @@ final class Challenge {
                     case PAIR -> "左右组合";
                     case METER -> "进度 " + (int) value + "%";
                     case TIMING -> "机会 " + hp + seconds;
-                    case TARGETS -> score + " 分 · 余弹 " + ammo + seconds;
+                    case TARGETS ->
+                            score + " 分 · " + (reloadEnd > 0 ? "换弹中 " : "余弹 ") + ammo + seconds;
                     case RHYTHM -> score + "/6 · 爆发 " + round + "/2" + seconds;
                 };
         String[] labels =
@@ -385,6 +485,11 @@ final class Challenge {
             points[2 * i] = n.lane;
             points[2 * i + 1] = (time - n.at) * .5f;
         }
-        return new Frame(kind, summary + "  " + text, labels, locked, value, aim(), points);
+        boolean disabled =
+                locked
+                        || (kind == Kind.TARGETS && ammo == 0)
+                        || (kind == Kind.RHYTHM && timer <= .5f);
+        return new Frame(
+                kind, summary + "  " + text, labels, disabled, canRestart(), value, aim(), points);
     }
 }

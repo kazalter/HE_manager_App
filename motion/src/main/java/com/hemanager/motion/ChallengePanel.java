@@ -19,7 +19,7 @@ final class ChallengePanel extends LinearLayout {
     }
 
     private final Input input;
-    private final TextView title, help;
+    private final TextView title, help, restart;
     private final LinearLayout rows;
     private final Indicator indicator;
     private final ArrayList<TextView> buttons = new ArrayList<>();
@@ -37,6 +37,11 @@ final class ChallengePanel extends LinearLayout {
         title.setTextSize(14);
         title.setTextColor(0xffedf3ff);
         header.addView(title, new LayoutParams(0, -2, 1));
+        restart = button(-2);
+        restart.setText("重来");
+        restart.setBackground(null);
+        restart.setTextColor(0xff84e6cd);
+        header.addView(restart, dp(56), dp(48));
         TextView leave = button(-1);
         leave.setText("退出");
         leave.setBackground(null);
@@ -86,6 +91,8 @@ final class ChallengePanel extends LinearLayout {
         }
         setVisibility(VISIBLE);
         if (last == null || !last.status().equals(frame.status())) title.setText(frame.status());
+        restart.setEnabled(frame.canRestart());
+        restart.setAlpha(frame.canRestart() ? 1f : .4f);
         boolean rhythm = frame.kind() == Challenge.Kind.RHYTHM;
         if (last == null
                 || last.kind() != frame.kind()
@@ -126,7 +133,12 @@ final class ChallengePanel extends LinearLayout {
             t.setAlpha(frame.locked() ? .5f : 1f);
         }
         last = frame;
-        if (indicator.getVisibility() == VISIBLE) indicator.invalidate();
+        if (indicator.getVisibility() == VISIBLE) {
+            String label = frame.indicatorLabel();
+            if (!label.equals(indicator.getContentDescription()))
+                indicator.setContentDescription(label);
+            indicator.invalidate();
+        }
     }
 
     private final class Indicator extends View {
@@ -146,7 +158,7 @@ final class ChallengePanel extends LinearLayout {
             if (last == null) return;
             if (last.kind() == Challenge.Kind.RHYTHM) {
                 rect(c, 0, 0, 1, 1, 0xff1a293b);
-                rect(c, 0, .6373f, 1, .7486f, 0xff197d69);
+                rect(c, 0, Challenge.HIT_TOP, 1, Challenge.HIT_BOTTOM, 0xff197d69);
                 rect(c, .497f, 0, .503f, 1, 0xff101723);
                 float[] ns = last.notes();
                 for (int i = 0; i < ns.length; i += 2) {

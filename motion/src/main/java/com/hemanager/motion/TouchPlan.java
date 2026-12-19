@@ -631,6 +631,37 @@ final class TouchPlan implements Challenge.Player {
         }
     }
 
+    @Override
+    public void panelTrace(String event) {
+        owner.trace("panel " + kind + " " + event);
+    }
+
+    // Only use the three original hit lines when present in this scene's
+    // authenticated track listing. Do not substitute the other damage cues.
+    private final List<JSONObject> rhythmHits = new ArrayList<>();
+    private boolean checkedHits;
+
+    @Override
+    public void rhythmVoice() {
+        if (kind != Challenge.Kind.RHYTHM) return;
+        if (!checkedHits) {
+            checkedHits = true;
+            JSONArray tracks = rig.scene.data.optJSONArray("tracks");
+            for (int i = 0; tracks != null && i < tracks.length(); i++) {
+                JSONObject line = tracks.optJSONObject(i);
+                if (line != null && rhythmHit(line.optString("file"))) rhythmHits.add(line);
+            }
+        }
+        if (rhythmHits.isEmpty()) return;
+        JSONObject line = rhythmHits.get(random.nextInt(rhythmHits.size()));
+        owner.speak(rig.scene.id, line.optString("file"), line.optString("text"));
+        panelTrace("hit voice");
+    }
+
+    static boolean rhythmHit(String file) {
+        return file.matches("Lycoris_Radiata_(19|20|22)[.](wav|ogg|m4a|mp3)");
+    }
+
     public void resetTrack(int id) {
         remove(ref(String.valueOf(id)));
     }
@@ -669,7 +700,13 @@ final class TouchPlan implements Challenge.Player {
     void press(int index) {
         if (game != null) {
             if (game.finishing()) return;
-            game.press(index);
+            if (index == -2) {
+                if (!game.canRestart()) return;
+                game.prepareRestart();
+                owner.clearVoice();
+                game = new Challenge(kind, this, new Random());
+                panelTrace("restart");
+            } else game.press(index);
             panelAt = 0;
         }
     }

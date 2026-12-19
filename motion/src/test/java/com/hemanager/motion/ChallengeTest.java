@@ -63,14 +63,22 @@ public class ChallengeTest implements Challenge.Player {
     public void meterAndTimingCanWinAndRejectLockedInput() {
         Challenge meter = new Challenge(Challenge.Kind.METER, this, new Random(1));
         meter.tick(1.1f);
+        assertTrue(meter.frame().locked());
+        meter.press(0);
+        meter.tick(.3f);
+        assertEquals(20, meter.frame().value(), .01);
         for (int i = 0; i < 5; i++) meter.press(0);
+        assertTrue(meter.frame().locked());
+        meter.tick(1.5f);
         assertTrue(meter.tick(.01f));
         assertEquals(10, (int) played.get(played.size() - 1));
         Challenge timing = new Challenge(Challenge.Kind.TIMING, this, new Random(2));
         for (int i = 0; i < 3; i++) {
-            timing.tick(i == 0 ? 1 : 2);
+            timing.tick(1);
             timing.press(0);
             timing.press(0);
+            assertTrue(timing.frame().locked());
+            timing.tick(1);
             assertEquals(Math.min(100, 60 + 30 * i), timing.frame().value(), .001);
         }
         assertTrue(timing.tick(.01f));
@@ -98,6 +106,12 @@ public class ChallengeTest implements Challenge.Player {
         Challenge g = new Challenge(Challenge.Kind.RHYTHM, this, new Random(1));
         for (int i = 0; i < 5000; i++) {
             if (g.tick(.01f)) break;
+            if (g.frame().locked() && played.contains(9) && !g.finishing()) {
+                int before = played.size();
+                g.press(0);
+                assertEquals(before, played.size());
+                g.complete(played.contains(10) ? "10" : "9");
+            }
             float[] notes = g.frame().notes();
             for (int j = 0; j < notes.length; j += 2)
                 if (notes[j + 1] > .66 && notes[j + 1] < .7) g.press((int) notes[j]);
@@ -180,5 +194,98 @@ public class ChallengeTest implements Challenge.Player {
         game.complete("12");
         game.tick(.61f);
         assertFalse(game.frame().locked());
+    }
+
+    @Test
+    public void remainingRoundsInterruptReloadButEmptyMagazineCannot() {
+        Challenge g = new Challenge(Challenge.Kind.TARGETS, this, new Random(3));
+        g.tick(.6f);
+        for (int i = 0; i < 8; i++) {
+            g.press(0);
+            g.tick(.22f);
+        }
+        g.tick(3f);
+        assertEquals(11, (int) played.get(played.size() - 1));
+        assertTrue(g.frame().status().contains("换弹中 4"));
+        g.press(2);
+        assertEquals(10, (int) played.get(played.size() - 1));
+        g.tick(1.2f);
+        assertTrue(g.frame().status().contains("余弹 3"));
+        for (int i = 0; i < 3; i++) {
+            g.press(1);
+            g.tick(.22f);
+        }
+        g.tick(.6f);
+        int previous = played.size();
+        g.press(2);
+        assertEquals(previous, played.size());
+        assertTrue(g.frame().locked());
+        g.tick(1.05f);
+        assertTrue(g.frame().status().contains("余弹 12"));
+    }
+
+    @Test
+    public void lastTimedHitFinishesAfterDeadline() {
+        Challenge g = new Challenge(Challenge.Kind.TIMING, this, new Random(1));
+        g.tick(1);
+        g.press(0);
+        g.tick(2);
+        g.press(0);
+        g.tick(11.9f);
+        assertEquals(90, g.frame().value(), .01);
+        g.press(0);
+        g.tick(.12f);
+        assertFalse(g.finishing());
+        g.tick(.33f);
+        assertTrue(g.tick(.01f));
+        assertEquals(List.of(12), played);
+    }
+
+    @Test
+    public void threeBadHitsAndEveryExplicitExitSettle() {
+        Challenge timing = new Challenge(Challenge.Kind.TIMING, this, new Random(2));
+        for (int i = 0; i < 3; i++) {
+            timing.tick(2);
+            timing.press(0);
+        }
+        assertTrue(timing.tick(.1f));
+        assertEquals(List.of(13), played);
+        for (Challenge.Kind kind : Challenge.Kind.values()) {
+            played.clear();
+            Challenge g = new Challenge(kind, this, new Random(3));
+            g.press(-1);
+            assertFalse(g.canRestart());
+            assertTrue(g.tick(.01f));
+            assertEquals(kind.exit > 0 ? List.of(kind.exit) : List.of(), played);
+        }
+    }
+
+    @Test
+    public void chooseFinalSegmentPrecedesResult() {
+        Challenge g =
+                new Challenge(
+                        Challenge.Kind.CHOOSE,
+                        this,
+                        new Random() {
+                            public double nextDouble() {
+                                return .1;
+                            }
+                        });
+        g.tick(.6f);
+        for (int i = 0; i < 3; i++) {
+            g.press(0);
+            g.tick(3);
+            g.tick(2);
+            g.tick(2.6f);
+        }
+        assertTrue(g.tick(.01f));
+        assertEquals(List.of(5, 6, 10, 5, 7, 10, 5, 10, 11), played);
+    }
+
+    @Test
+    public void hitLinesAreScopedToOriginalVoiceSet() {
+        assertTrue(TouchPlan.rhythmHit("Lycoris_Radiata_22.wav"));
+        assertFalse(TouchPlan.rhythmHit("Lycoris_Radiata_21.wav"));
+        assertFalse(TouchPlan.rhythmHit("../Lycoris_Radiata_19.wav"));
     }
 }
