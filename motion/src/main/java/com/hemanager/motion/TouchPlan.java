@@ -54,6 +54,8 @@ final class TouchPlan implements Challenge.Player {
     private final Set<String> clicked = new HashSet<>();
     private final Map<String, Integer> variants = new HashMap<>();
     private final List<Layer> layers = new ArrayList<>();
+    // Action IDs belong to the whole outfit. Keep only step numbers, never old rigs or entries.
+    private final Map<String, Integer> inactiveSteps = new HashMap<>();
     private final List<String> events = new ArrayList<>();
     private final List<String> taps = new ArrayList<>();
     private final Random random = new Random();
@@ -119,10 +121,14 @@ final class TouchPlan implements Challenge.Player {
         up(600, drag == null ? 600 : 420);
     }
 
-    JSONObject transition(String target) {
+    JSONObject prepareTransition(String target) {
         for (JSONObject a : actions) {
             JSONObject sw = a.optJSONObject("switch");
-            if (sw != null && target.equals(sw.optString("target")) && visible(a)) return sw;
+            if (sw != null && target.equals(sw.optString("target")) && visible(a)) {
+                // The scene menu and retry route skip play(), including the switch's resets.
+                resetSteps(a);
+                return sw;
+            }
         }
         JSONObject tip = rig.scene.data.optJSONObject("tipSwitch");
         return tip != null && target.equals(tip.optString("target")) ? tip : null;
@@ -289,11 +295,29 @@ final class TouchPlan implements Challenge.Player {
         rig.state.setEmptyAnimation(l.track, l.step > 0 ? .1f : .35f);
     }
 
+    private void resetSteps(JSONObject a) {
+        JSONArray reset = a.optJSONArray("reset7");
+        for (int i = 0; reset != null && i < reset.length(); i++) {
+            String key = reset.optString(i);
+            inactiveSteps.remove(key);
+            remove(ref(key));
+        }
+    }
+
     // The HE schema maps source track numbers to destination action ids.
     private Map<String, Integer> snapshot() {
         Map<String, Integer> steps = new HashMap<>();
-        for (Layer l : layers) if (l.step > 0) steps.put(String.valueOf(l.track), l.step);
+        for (Layer l : layers)
+            if (l.step > 0 && !l.finalStep) steps.put(String.valueOf(l.track), l.step);
         return steps;
+    }
+
+    private void restoreStep(JSONObject a, int step) {
+        JSONArray steps = a.optJSONArray("clicks");
+        if (steps != null
+                && step < steps.length()
+                && steps.optDouble(step - 1, 0) > 0
+                && exists(a.optString("name"))) start(a, true, step);
     }
 
     private void inherit(Map<String, Integer> saved, JSONObject map) {
@@ -303,15 +327,12 @@ final class TouchPlan implements Challenge.Player {
             Integer step = saved.get(from);
             JSONObject a = byId.get(map.optString(from));
             if (a == null) continue;
+            inactiveSteps.remove(a.optString("id"));
             if (step == null) {
                 remove(layer(Rules.track(a)));
                 continue;
             }
-            JSONArray steps = a.optJSONArray("clicks");
-            if (steps != null
-                    && step <= steps.length()
-                    && steps.optDouble(step - 1, 0) > 0
-                    && exists(a.optString("name"))) start(a, true, step);
+            restoreStep(a, step);
         }
     }
 
@@ -319,7 +340,19 @@ final class TouchPlan implements Challenge.Player {
         if (change == null) return;
         if (kind == Challenge.Kind.RHYTHM) openGame();
         start(byId.get(change.optString("follow")), true, 0);
-        if (old != null) inherit(old.snapshot(), change.optJSONObject("map"));
+        JSONObject map = change.optJSONObject("map");
+        if (old == null || map == null || map.length() == 0) return;
+        // A mapped switch transfers shared tracks but also keeps scene-local controls
+        // for the return trip. A switch without a map starts with a clean slate.
+        inactiveSteps.putAll(old.inactiveSteps);
+        for (Layer l : old.layers)
+            if (l.step > 0 && !l.finalStep && !map.has(String.valueOf(l.track)))
+                inactiveSteps.put(l.a.optString("id"), l.step);
+        inherit(old.snapshot(), map);
+        for (JSONObject a : actions) {
+            Integer step = inactiveSteps.remove(a.optString("id"));
+            if (step != null && layer(Rules.track(a)) == null) restoreStep(a, step);
+        }
     }
 
     private String variant(JSONObject a) {
@@ -361,6 +394,7 @@ final class TouchPlan implements Challenge.Player {
         // A direct scene hotspot (e.g. ASMR) has no body animation or bridge to wait for.
         if (change != null && change.optInt("ms") == 0 && !change.has("via")) {
             if (!force && !automatic && !visible(a)) return false;
+            resetSteps(a);
             switcher.change(change.optString("target"), change);
             return true;
         }
@@ -392,8 +426,7 @@ final class TouchPlan implements Challenge.Player {
             pose(old);
             return true;
         }
-        JSONArray reset = restored == 0 ? a.optJSONArray("reset7") : null;
-        for (int i = 0; reset != null && i < reset.length(); i++) remove(ref(reset.optString(i)));
+        if (restored == 0) resetSteps(a);
         old = layer(track);
         int step =
                 multi
@@ -591,6 +624,8 @@ final class TouchPlan implements Challenge.Player {
         JSONObject idle = pendingIdle.optJSONObject("idle");
         Map<String, Integer> saved = snapshot();
         JSONArray keep = idle.optJSONArray("keep");
+        for (Iterator<String> it = inactiveSteps.keySet().iterator(); it.hasNext(); )
+            if (!Rules.member(keep, it.next())) it.remove();
         for (int i = layers.size() - 1; i >= 0; i--) {
             Layer l = layers.get(i);
             boolean retain = l.track == Rules.track(pendingIdle);

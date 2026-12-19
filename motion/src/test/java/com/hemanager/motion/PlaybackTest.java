@@ -67,6 +67,7 @@ public class PlaybackTest implements TouchPlan.Output {
  "animations":{"idle":{},"in":{},
    "panel":{"events":[{"name":"SpineUI"}]},
    "linked":{"events":[{"time":0.1,"name":"TriggerIndex_3"},{"time":1,"name":"unused"}]},
+   "selector":{"events":[{"time":0.1,"name":"TriggerIndex_3"},{"time":0.4,"name":"TriggerIndex_3"},{"time":0.8,"name":"TriggerIndex_3"},{"time":1,"name":"unused"}]},
    "body":{"events":[{"time":1,"name":"TriggerIndex_3"}]},
    "step":{"bones":{"root":{"rotate":[{"value":0},{"time":1,"value":90}]}}}}}
 """);
@@ -76,6 +77,59 @@ public class PlaybackTest implements TouchPlan.Output {
 
     private void run(TouchPlan p, int ticks) {
         for (int i = 0; i < ticks; i++) p.tick(.025f);
+    }
+
+    @Test
+    public void roundTripRestoresSelectorWithoutReplayingItsLinkedAction() throws Exception {
+        String first =
+                "[{id:'2',type:7,name:'selector',clicks:[0.3,0.7,1],audio:[{text:'select'}]},"
+                    + "{id:'3',type:7,trackIndex:30,name:'step',clicks:[0.2,0.6,1],audio:[{text:'apply'}]}]";
+        String second = "[{id:'4',type:7,name:'step',clicks:[0.1,0.5,1]}]";
+        JSONObject forward = new JSONObject("{map:{30:'4'}}");
+        JSONObject back = new JSONObject("{map:{4:'3'}}");
+        TouchPlan a = scene(first);
+        for (int i = 1; i <= 3; i++) {
+            assertTrue(a.trigger(2, false));
+            run(a, 50);
+            TouchPlan b = scene(second);
+            b.resume(a, forward);
+            assertEquals(new int[] {10, 50, 0}[i - 1], b.progress(4));
+            a = scene(first);
+            a.resume(b, back);
+            run(a, 30);
+            assertEquals(new int[] {30, 70, 0}[i - 1], a.progress(2));
+            assertEquals(new int[] {20, 60, 0}[i - 1], a.progress(3));
+            assertEquals(i * 2, speech.size());
+        }
+    }
+
+    @Test
+    public void explicitResetAndUnmappedSwitchDiscardInactiveSteps() throws Exception {
+        String first =
+                "[{id:'2',type:7,name:'step',clicks:[0.3,1]},"
+                        + "{id:'3',type:7,name:'step',clicks:[0.6,1]}]";
+        String second =
+                "[{id:'4',type:7,name:'step',clicks:[0.2,1]},"
+                        + "{id:'5',name:'idle',reset7:[2]},"
+                        + "{id:'6',reset7:[2],switch:{target:'a',map:{4:'3'}}}]";
+        JSONObject forward = new JSONObject("{map:{3:'4'}}");
+        JSONObject back = new JSONObject("{map:{4:'3'}}");
+        for (String mode : Arrays.asList("reset", "clear", "mapped", "menu")) {
+            TouchPlan a = scene(first);
+            assertTrue(a.trigger(2, true));
+            assertTrue(a.trigger(3, true));
+            run(a, 40);
+            TouchPlan b = scene(second);
+            b.resume(a, forward);
+            if (mode.equals("reset")) assertTrue(b.trigger(5, true));
+            a = scene(first);
+            if (mode.equals("clear")) a.resume(b, new JSONObject());
+            else if (mode.equals("menu")) a.resume(b, b.prepareTransition("a"));
+            else if (mode.equals("mapped")) a.resume(b, new JSONObject("{map:{4:'3',6:'2'}}"));
+            else a.resume(b, back);
+            assertEquals(0, a.progress(2));
+            assertEquals(mode.equals("clear") ? 0 : 60, a.progress(3));
+        }
     }
 
     @Test

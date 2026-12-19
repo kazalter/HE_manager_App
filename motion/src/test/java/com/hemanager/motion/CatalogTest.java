@@ -49,6 +49,7 @@ public class CatalogTest {
         Gdx.graphics = stub(Graphics.class);
         int count = 0;
         List<String> invalid = new ArrayList<>();
+        Map<String, Rig> linked = new HashMap<>();
         try (PrintWriter out = new PrintWriter(new File(output, "frames.csv"), "UTF-8")) {
             out.println(
                     "id,cut,pma,bytes,x,y,w,h,clips,visible,landscape,portrait,outside,missing,idleX,idleY,idleW,idleH");
@@ -139,6 +140,8 @@ public class CatalogTest {
                 JSONArray actions = json.getJSONArray("actions");
                 for (int i = 0; i < actions.length(); i++) {
                     JSONObject action = actions.getJSONObject(i);
+                    JSONObject change = action.optJSONObject("switch");
+                    if (change != null && change.has("map")) linked.put(id, rig);
                     String name = action.optString("name");
                     if (!name.isEmpty()
                             && rig.skeleton.getData().findAnimation(name) == null
@@ -221,15 +224,70 @@ public class CatalogTest {
                                 + ","
                                 + span.y);
                 out.flush();
-                rig.dispose();
+                if (!linked.containsKey(id)) rig.dispose();
                 count++;
             }
+            checkTransfers(linked);
         } finally {
+            for (Rig rig : linked.values()) rig.dispose();
             Gdx.gl = Gdx.gl20 = null;
             Gdx.graphics = null;
         }
         assertTrue(count > 0);
         assertTrue(invalid.toString(), invalid.isEmpty());
+    }
+
+    // Exercise each configured source track independently, including routes behind hidden
+    // buttons. This checks the transfer itself. Device replays check how the buttons are reached.
+    private void checkTransfers(Map<String, Rig> linked) throws JSONException {
+        int checked = 0;
+        for (Rig from : linked.values()) {
+            JSONArray actions = from.scene.data.getJSONArray("actions");
+            for (int i = 0; i < actions.length(); i++) {
+                JSONObject sw = actions.getJSONObject(i).optJSONObject("switch");
+                if (sw == null || !sw.has("map")) continue;
+                Rig to = linked.get(sw.getString("target"));
+                if (to == null && System.getenv("HE_MOTION_FILTER") != null) continue;
+                assertNotNull(sw.toString(), to);
+                JSONObject map = sw.getJSONObject("map");
+                for (Iterator<String> keys = map.keys(); keys.hasNext(); ) {
+                    String track = keys.next();
+                    JSONObject source = action(from, track, true);
+                    JSONObject target = action(to, map.getString(track), false);
+                    JSONArray stops = target.getJSONArray("clicks");
+                    assertEquals(source.getJSONArray("clicks").length(), stops.length());
+                    from.rewind(false);
+                    TouchPlan old = new TouchPlan(from, new PlaybackTest(), (id, change) -> fail());
+                    for (int n = 0; n < stops.length(); n++) {
+                        assertTrue(old.trigger(source.getInt("id"), true));
+                        for (int frame = 0; frame < 120; frame++) old.tick(.05f);
+                        to.rewind(false);
+                        TouchPlan next =
+                                new TouchPlan(to, new PlaybackTest(), (id, change) -> fail());
+                        next.resume(old, sw);
+                        int expected =
+                                n + 1 == stops.length()
+                                        ? 0
+                                        : Math.round((float) stops.getDouble(n) * 100);
+                        assertEquals(
+                                from.scene.id + "/" + track + " step " + (n + 1),
+                                expected,
+                                next.progress(target.getInt("id")));
+                        checked++;
+                    }
+                }
+            }
+        }
+        System.out.println("Transfer checkpoints: " + checked);
+    }
+
+    private JSONObject action(Rig rig, String key, boolean byTrack) throws JSONException {
+        JSONArray actions = rig.scene.data.getJSONArray("actions");
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject a = actions.getJSONObject(i);
+            if (key.equals(byTrack ? String.valueOf(Rules.track(a)) : a.optString("id"))) return a;
+        }
+        throw new AssertionError(rig.scene.id + "/" + key);
     }
 
     private int count(Rig rig, TouchPlan plan, int w, int h) {

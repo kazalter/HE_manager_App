@@ -4,6 +4,25 @@
   "width": 3200, "height": 2136,
   "cases": [
     {
+      "skin": "prefabs_spine_cg0077_changinginprivate_a",
+      "steps": [
+        {"tap": [702,1639], "action":"5", "expect": "play id=5 clip=click4_ui1 track=5 step=1"},
+        {"afterMs": 1200, "tap": [508,1119], "action":"9", "expect": "play id=9 clip=click4_ui1_4 track=9 step=1",
+         "also": ["play id=15 clip=click4_ui2_4a track=15 step=1"]},
+        {"afterMs": 900, "tap": [508,1119], "action":"9", "expect": "play id=9 clip=click4_ui1_4 track=9 step=2",
+         "also": ["play id=15 clip=click4_ui2_4a track=15 step=2"]},
+        {"afterMs": 900, "tap": [702,1639], "action":"5", "expect": "play id=5 clip=click4_ui1 track=5 step=2"},
+        {"afterMs": 1200, "tap": [2368,1567], "action":"26", "expect": "scene prefabs_spine_cg0077_changinginprivate_b",
+         "also": ["play id=22 clip=click4_ui3_4a track=22 step=2"]},
+        {"afterMs": 3200, "tap": [1600,1098], "scene":"prefabs_spine_cg0077_changinginprivate_b", "action":"27",
+         "expect": "scene prefabs_spine_cg0077_changinginprivate_a",
+         "also": ["play id=9 clip=click4_ui1_4 track=9 step=2", "play id=15 clip=click4_ui2_4a track=15 step=2"]},
+        {"afterMs": 3200, "tap": [702,1639], "action":"5", "expect": "play id=5 clip=click4_ui1 track=5 step=1"},
+        {"afterMs": 1200, "tap": [508,1119], "action":"9", "expect": "play id=9 clip=click4_ui1_4 track=9 step=3",
+         "also": ["play id=15 clip=click4_ui2_4a track=15 step=3"]}
+      ]
+    },
+    {
       "skin": "prefabs_spine_70360_skin_ra05_spine",
       "steps": [
         {"tap": [1465,561], "action":"2", "expect": "play id=2 clip=click1_1"},
@@ -22,8 +41,18 @@
       "steps": [
         {"tap": [1596,912], "action":"13", "expect": "play id=10 clip=ring track=10 step=1", "also": ["play id=13 clip=click5"]},
         {"afterMs": 1200, "tap": [2079,1531], "action":"20", "expect": "play id=20 clip=click1_2 track=20 step=1"},
+        {"afterMs": 1600, "tap": [2301,721], "action":"19", "expect": "play id=19 clip=click16_2 track=19 step=1"},
         {"afterMs": 1600, "tap": [975,747], "action":"16", "expect": "scene prefabs_spine_30490_skin_mareerouge06c_spine",
-         "also": ["play id=16 clip=guochang4", "play id=30 clip=ring track=30 step=1", "play id=45 clip=click1_3 track=45 step=1"]}
+         "also": ["play id=16 clip=guochang4", "play id=30 clip=ring track=30 step=1", "play id=45 clip=click1_3 track=45 step=1"]},
+        {"afterMs": 4100, "tap": [2264,1257], "scene":"prefabs_spine_30490_skin_mareerouge06c_spine", "action":"38",
+         "expect":"play id=38 clip=click17 track=38 step=1"},
+        {"afterMs": 1600, "tap": [1620,1099], "scene":"prefabs_spine_30490_skin_mareerouge06c_spine", "action":"40",
+         "expect":"scene prefabs_spine_30490_skin_mareerouge06b_spine",
+         "also":["play id=10 clip=ring track=10 step=1", "play id=20 clip=click1_2 track=20 step=1", "play id=19 clip=click16_2 track=19 step=1"]},
+        {"afterMs": 4100, "tap": [2301,721], "action":"19", "expect":"play id=19 clip=click16_2 track=19 step=2"},
+        {"afterMs": 1600, "tap": [975,747], "action":"16", "expect":"scene prefabs_spine_30490_skin_mareerouge06c_spine zones=8"},
+        {"afterMs": 4100, "tap": [2264,1257], "scene":"prefabs_spine_30490_skin_mareerouge06c_spine", "action":"38",
+         "expect":"play id=38 clip=click17 track=38 step=1"}
       ]
     },
     {

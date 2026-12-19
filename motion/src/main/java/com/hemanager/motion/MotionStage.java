@@ -357,8 +357,9 @@ final class MotionStage extends ApplicationAdapter {
                                                                         retry,
                                                                         plan == null
                                                                                 ? null
-                                                                                : plan.transition(
-                                                                                        retry));
+                                                                                : plan
+                                                                                        .prepareTransition(
+                                                                                                retry));
                                                         }))
                                 .setNegativeButton(
                                         previous == null ? "返回画廊" : "留在当前场景",
@@ -495,7 +496,7 @@ final class MotionStage extends ApplicationAdapter {
                                                                     .equals(current.scene.id))
                                                                 load(
                                                                         ids.get(i),
-                                                                        plan.transition(
+                                                                        plan.prepareTransition(
                                                                                 ids.get(i)));
                                                         } else plan.preview(ids.get(i));
                                                     }))
