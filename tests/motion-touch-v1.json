@@ -150,5 +150,55 @@
         {"tap":[1330,230],"action":"2","expect":"play id=2 clip=click1_1"}
       ]
     }
+  ],
+  "panels": [
+    {"kind":"METER","steps":[
+      {"afterMs":1750,"tap":[1846,1760],"expect":"panel METER restart"},
+      {"afterMs":1630,"burst":[1600,2013,6],"expect":"panel METER result=10","also":["play id=9 clip=click7_a","play id=10 clip=click7_b","panel closed"]}
+    ]},
+    {"kind":"METER","steps":[
+      {"observe":true,"expect":"panel METER result=12","also":["play id=12 clip=click8","panel closed"]}
+    ]},
+    {"kind":"CHOOSE","steps":[
+      {"afterMs":900,"tap":[1310,2013],"expect":"play id="},
+      {"afterMs":900,"tap":[1973,1900],"expect":"panel CHOOSE result=2","also":["play id=2 clip=guochang","panel closed"]}
+    ]},
+    {"kind":"TARGETS","steps":[
+      {"afterMs":900,"tap":[1250,2013],"expect":"play id=10 clip=click4_1"},
+      {"observe":true,"expect":"panel TARGETS result=14","also":["play id=14 clip=click4_a","panel closed"]}
+    ]},
+    {"kind":"PAIR","steps":[
+      {"afterMs":2000,"tap":[1309,2013],"expect":"play id=14 clip=click5"},
+      {"afterMs":1100,"tap":[1890,2013],"expect":"play id=12 clip=click4_e"},
+      {"afterMs":1100,"tap":[1973,1900],"expect":"panel PAIR result=16","also":["play id=16 clip=guochang2","panel closed"]}
+    ]},
+    {"kind":"TIMING","steps":[
+      {"afterMs":1800,"observe":true,"expect":"panel TIMING result=13","also":["play id=13 clip=click7_c","panel closed"]}
+    ]},
+    {"kind":"DRAW","steps":[
+      {"afterMs":1000,"tap":[1846,1900],"expect":"panel DRAW restart"},
+      {"afterMs":950,"tap":[1973,1900],"expect":"panel DRAW result=-1","also":["panel closed"]}
+    ]},
+    {"kind":"RHYTHM","steps":[
+      {"afterMs":2100,"tap":[1380,2013],"expect":"play id=4 clip=click1"},
+      {"afterMs":750,"tap":[1973,1611],"expect":"panel RHYTHM result=12","also":["panel closed"]}
+    ]}
+  ],
+  "rounds": [
+    {"kind":"TARGETS","steps":[
+      {"drive":"TARGETS","expect":"panel TARGETS result=","results":[16],"also":["play id=11 clip=click4_3","panel TARGETS reload complete","panel closed"]}
+    ]},
+    {"kind":"RHYTHM","steps":[
+      {"drive":"RHYTHM","expect":"panel RHYTHM result=","results":[11],"also":["panel RHYTHM hit voice","play id=9 clip=","play id=10 clip=","panel closed"]}
+    ]},
+    {"kind":"TIMING","steps":[
+      {"drive":"TIMING","expect":"panel TIMING result=","results":[12],"also":["panel closed"]}
+    ]},
+    {"kind":"DRAW","steps":[
+      {"drive":"DRAW","expect":"panel DRAW result=","results":[-1],"also":["panel closed"]}
+    ]},
+    {"kind":"CHOOSE","steps":[
+      {"drive":"CHOOSE","expect":"panel CHOOSE result=","results":[2,11],"also":["panel closed"]}
+    ]}
   ]
 }

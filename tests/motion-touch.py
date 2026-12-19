@@ -15,6 +15,8 @@ p.add_argument("serial")
 p.add_argument("--only", help="Substring of the outfit ID")
 p.add_argument("--extended", action="store_true", help="Also run rotation and optional QA pinch probe")
 p.add_argument("--output", default="touch-v1")
+p.add_argument("--rounds", action="store_true", help="Play through panels using a local UiAutomation probe")
+p.add_argument("--panels", action="store_true", help="Run additional panel inputs and settlements")
 args = p.parse_args()
 if not re.fullmatch("[a-zA-Z0-9_-]+", args.output):
     p.error("Invalid output")
@@ -23,10 +25,10 @@ pkg = "com.hemanager.viewer.qa"
 activity = pkg + "/com.hemanager.motion.BenchmarkActivity"
 
 
-def shell(command):
+def shell(command, timeout=22):
     return subprocess.check_output(
         ["adb", "-s", args.serial, "shell", command],
-        timeout=22, encoding="utf8", errors="replace"
+        timeout=timeout, encoding="utf8", errors="replace"
     ).strip()
 
 
@@ -70,7 +72,36 @@ def replay(case):
         before = log(pid)
         previous = before.count(needle)
         check_focus(pid)
-        if "rotate" in step:
+        if "drive" in step:
+            kind = step["drive"]
+            if kind not in ("DRAW", "CHOOSE", "TARGETS", "TIMING", "RHYTHM"):
+                raise ValueError("Unexpected panel")
+            result = shell(f"am instrument -w -e panel {kind} com.hemanager.motionaudit/.Login", timeout=112)
+            actual = re.search(r"completed " + kind + r" taps=([1-9][0-9]*)", result)
+            if not actual:
+                raise AssertionError("Probe did not finish: " + result[-220:])
+            print(kind, actual[0], flush=True)
+            check_focus(pid)
+            trace = expect(pid, needle, previous)
+            resolved = re.search(r"result=(-?[0-9]+)", trace)
+            if not resolved or int(resolved[1]) not in step["results"]:
+                raise AssertionError("Unexpected outcome " + trace)
+            needle = trace
+            if int(resolved[1]) > 0:
+                clip = "play id=" + resolved[1] + " clip="
+                expect(pid, clip, before.count(clip))
+                output.append(clip)
+        elif "observe" in step:
+            # Wait for a timeout or scheduled action without fabricating a touch.
+            pass
+        elif "burst" in step:
+            x, y, count = step["burst"]
+            if not (0 <= x < spec["width"] and 0 <= y < spec["height"] and 1 <= count <= 12):
+                raise ValueError("Invalid tap burst")
+            for _ in range(count):
+                check_focus(pid)
+                shell(f"input tap {int(x)} {int(y)}")
+        elif "rotate" in step:
             angle = step["rotate"]
             if angle not in (0, 1):
                 raise ValueError("Invalid angle")
@@ -108,6 +139,9 @@ def replay(case):
                         or progress <= split - .01):
                     raise AssertionError("Outside the release window: " + trace)
                 needle = trace
+        if "observe" in step or "burst" in step:
+            expect(pid, needle, previous)
+            check_focus(pid)
         for other in step.get("also", []):
             expect(pid, other, before.count(other))
             output.append(other)
@@ -129,7 +163,19 @@ if (shell("getprop ro.product.model"), shell("getprop ro.product.device")) != ("
     raise SystemExit("Wrong device")
 if shell("wm user-rotation") != "lock 1":
     raise SystemExit("Requires the original landscape lock")
-cases = [c for c in (spec["cases"] + (spec.get("extended", []) if args.extended else [])) if not args.only or args.only in c["skin"]]
+if args.panels or args.rounds:
+    cases = []
+    for branch in spec["rounds" if args.rounds else "panels"]:
+        base = next(c for c in spec["cases"] if any(s.get("expect") == "panel open " + branch["kind"] for s in c["steps"]))
+        steps = []
+        for step in base["steps"]:
+            steps.append(step)
+            if step["expect"] == "panel open " + branch["kind"]:
+                break
+        cases.append({"skin": base["skin"], "steps": steps + branch["steps"]})
+else:
+    cases = spec["cases"] + (spec.get("extended", []) if args.extended else [])
+cases = [c for c in cases if not args.only or args.only in c["skin"]]
 if not cases:
     p.error("No matching scenario")
 audit = Path("build/motion-audit")
