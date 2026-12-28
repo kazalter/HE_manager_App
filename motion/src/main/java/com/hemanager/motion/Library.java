@@ -68,8 +68,68 @@ public final class Library {
         return context.getSharedPreferences("library-" + cache.getName(), Context.MODE_PRIVATE);
     }
 
-    void watched(String id) {
-        history().edit().putLong("seen." + id, System.currentTimeMillis()).apply();
+    private static final Object JOURNAL = new Object();
+
+    public void setFavorite(String id, boolean enabled) {
+        synchronized (JOURNAL) {
+            android.content.SharedPreferences prefs = history();
+            long at = Math.max(System.currentTimeMillis(), prefs.getLong("starAt." + id, 0) + 1);
+            prefs.edit().putBoolean("star." + id, enabled).putLong("starAt." + id, at).apply();
+        }
+    }
+
+    void watched(String id, String scene) {
+        synchronized (JOURNAL) {
+            long now = System.currentTimeMillis();
+            history().edit().putLong("seen." + id, now).putLong("seenAt." + id, now)
+                    .putString("last." + id, scene).apply();
+        }
+    }
+
+    public boolean syncViewer() throws Exception {
+        android.content.SharedPreferences prefs = history();
+        java.util.Map<String, ?> snapshot = prefs.getAll();
+        JSONObject body = ViewerJournal.batch(snapshot);
+        try (Response response = execute(request("users/me/viewer/sync").post(
+                RequestBody.create(body.toString(), MediaType.get("application/json"))))) {
+            JSONObject result = new JSONObject(response.body().string());
+            JSONObject stars = result.getJSONObject("stars");
+            JSONObject seen = result.getJSONObject("history");
+            JSONObject scenes = result.getJSONObject("scenes");
+            synchronized (JOURNAL) {
+                // Don't acknowledge a change made while this request was in flight.
+                if (closed || !snapshot.equals(prefs.getAll())) return false;
+                android.content.SharedPreferences.Editor out = prefs.edit();
+                if (!Boolean.TRUE.equals(snapshot.get("viewer.migrated"))) {
+                    // Keep an account-local, immutable copy for upgrade recovery.
+                    java.util.Set<String> backup = new java.util.HashSet<>();
+                    for (String field : snapshot.keySet()) {
+                        if (field.startsWith("star.") && Boolean.TRUE.equals(snapshot.get(field))) {
+                            backup.add(field.substring(5));
+                        }
+                    }
+                    out.putStringSet("viewer.originalStars", backup);
+                }
+                for (String field : snapshot.keySet()) {
+                    if (field.startsWith("star.") || field.startsWith("starAt.")
+                            || field.startsWith("seen.") || field.startsWith("seenAt.")
+                            || field.startsWith("last.")) out.remove(field);
+                }
+                for (java.util.Iterator<String> it = stars.keys(); it.hasNext();) {
+                    String id = ViewerJournal.local(it.next());
+                    if (id != null) out.putBoolean("star." + id, true);
+                }
+                for (java.util.Iterator<String> it = seen.keys(); it.hasNext();) {
+                    String key = it.next(), id = ViewerJournal.local(key);
+                    if (id == null) continue;
+                    out.putLong("seen." + id, seen.getLong(key));
+                    String scene = scenes.optString(key);
+                    if (valid(scene)) out.putString("last." + id, scene);
+                }
+                out.putBoolean("viewer.migrated", true).apply();
+                return true;
+            }
+        }
     }
 
     public File cover(String id) throws IOException {

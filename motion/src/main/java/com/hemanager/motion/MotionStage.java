@@ -397,15 +397,9 @@ final class MotionStage extends ApplicationAdapter {
         audioTimeline = new AudioTimeline(current);
         owner.panel(null);
         if (mode.equals("play")) {
-            library.watched(current.scene.id);
             String origin = owner.getIntent().getStringExtra("origin");
             if (change == null || !change.optBoolean("panel")) {
-                library.history()
-                        .edit()
-                        .putString(
-                                "last." + (Library.valid(origin) ? origin : initial),
-                                current.scene.id)
-                        .apply();
+                library.watched(Library.valid(origin) ? origin : initial, current.scene.id);
             }
             Cover.capture(current, batch, library, io);
             if (remember)

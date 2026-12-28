@@ -358,6 +358,39 @@ public final class LibraryActivity extends Activity {
                 });
     }
 
+    private final ExecutorService syncIO = Executors.newSingleThreadExecutor();
+    private final android.os.Handler syncHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollViewer = this::syncViewer;
+    private boolean syncing, syncAgain, offline;
+
+    private void syncViewer() {
+        syncHandler.removeCallbacks(pollViewer);
+        if (library == null || refresh == null || syncIO.isShutdown()) return;
+        if (syncing) { syncAgain = true; return; }
+        Library client = library;
+        syncing = true;
+        syncIO.execute(() -> {
+            boolean done = false;
+            try { done = client.syncViewer(); } catch (Exception ignored) {
+                // Retry with the durable journal on next foreground / refresh.
+            }
+            boolean ok = done;
+            runOnUiThread(() -> {
+                syncing = false;
+                if (isDestroyed() || library == null) return;
+                if (client == library && refresh != null) {
+                    if (ok) refresh.run();
+                    else if (!offline && !syncAgain && !galleryPaused) {
+                        Toast.makeText(this, "同步暂停，已保存在本机，稍后自动重试", Toast.LENGTH_SHORT).show();
+                    }
+                    offline = !ok;
+                }
+                if (syncAgain) { syncAgain = false; syncViewer(); }
+                else if (!galleryPaused) syncHandler.postDelayed(pollViewer, 20000);
+            });
+        });
+    }
+
     private void showLibrary() {
         history = library.history();
         sort = history.getInt("sort", 0);
@@ -481,7 +514,7 @@ public final class LibraryActivity extends Activity {
         gallery.setOnItemClickListener(
                 (a, view, pos, id) -> {
                     String key = items.get(pos).optString("id");
-                    boolean resume = history.getBoolean("resume", false);
+                    boolean resume = group == 2 || history.getBoolean("resume", false);
                     String last = resume ? history.getString("last." + key, null) : null;
                     String target = Library.resolve(catalog, key, last);
                     open(target == null ? key : target, key);
@@ -578,6 +611,7 @@ public final class LibraryActivity extends Activity {
                     }
                 });
         refresh.run();
+        syncViewer();
         loadSizes();
         refreshIfStale();
         if (requested != null) {
@@ -598,6 +632,7 @@ public final class LibraryActivity extends Activity {
 
     private void reloadCatalog(boolean manual) {
         if (library == null || !reload.isEnabled() || io.isShutdown()) return;
+        if (manual) syncViewer();
         Library client = library;
         lastCheck = android.os.SystemClock.elapsedRealtime();
         reload.setEnabled(false);
@@ -775,7 +810,8 @@ public final class LibraryActivity extends Activity {
                     star, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
             star.setOnClickListener(
                     v -> {
-                        history.edit().putBoolean("star." + id, !favorite(id)).apply();
+                        library.setFavorite(id, !favorite(id));
+                        syncViewer();
                         refresh.run();
                     });
             addView(
@@ -1005,6 +1041,7 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        syncHandler.removeCallbacks(pollViewer);
         // The gallery is hidden. Keep files on disk, drop bitmap
         // references and discard any late results from the hidden gallery.
         if (gallery != null) {
@@ -1030,6 +1067,7 @@ public final class LibraryActivity extends Activity {
             login();
         } else if ((opened || returning) && refresh != null) {
             opened = false;
+            syncViewer();
             loadSizes();
             absent.clear();
             refresh.run();
@@ -1059,6 +1097,8 @@ public final class LibraryActivity extends Activity {
     @Override
     protected void onDestroy() {
         covers.evictAll();
+        syncHandler.removeCallbacks(pollViewer);
+        syncIO.shutdownNow();
         thumbnails.shutdownNow();
         io.shutdownNow();
         super.onDestroy();
