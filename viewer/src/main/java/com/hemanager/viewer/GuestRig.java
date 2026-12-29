@@ -25,15 +25,25 @@ final class GuestRig {
         boolean binary, pma;
         Map<String, File> pages = new HashMap<>();
 
-        Files(Library client, JSONObject pose) throws Exception {
+        private static File fetch(
+                Library client, String path, int mb, LoadProgress loading, double weight)
+                throws Exception {
+            if (loading == null) return client.resource(path, mb, null);
+            var part = loading.part(weight);
+            File file = client.resource(path, mb, null, part);
+            part.finish();
+            return file;
+        }
+
+        Files(Library client, JSONObject pose, LoadProgress loading) throws Exception {
             String atlasPath = path(pose.getString("atlas_url"), PREFIX);
             String skeletonPath = path(pose.getString("skeleton_url"), PREFIX);
             String folder = atlasPath.substring(0, atlasPath.lastIndexOf('/') + 1);
             if (!pose.getString("runtime").equals("4.2")
                     || !folder.equals(skeletonPath.substring(0, skeletonPath.lastIndexOf('/') + 1)))
                 throw new IOException("需要 Spine 4.2 骨骼");
-            atlas = client.resource(atlasPath, 4, null);
-            skeleton = client.resource(skeletonPath, 48, null);
+            atlas = fetch(client, atlasPath, 4, loading, 5);
+            skeleton = fetch(client, skeletonPath, 48, loading, 25);
             binary = skeletonPath.endsWith(".skel");
             if (binary) {
                 try (DataInputStream in = new DataInputStream(new FileInputStream(skeleton))) {
@@ -52,7 +62,8 @@ final class GuestRig {
             pma = names.pma;
             long sum = 0;
             for (String name : names.names) {
-                File page = client.resource(folder + safe(name), 48, null);
+                File page =
+                        fetch(client, folder + safe(name), 48, loading, 50.0 / names.names.size());
                 if ((sum += pixels(page)) > 64L << 20) throw new IOException("纹理占用超过 256 MiB");
                 pages.put(name, page);
             }

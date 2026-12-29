@@ -379,6 +379,18 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
         runOnUiThread(() -> frame.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY));
     }
 
+    void showLoading(Playback current, int percent) {
+        runOnUiThread(
+                () -> {
+                    if (scene != current
+                            || current.ready
+                            || failed
+                            || isFinishing()
+                            || isDestroyed()) return;
+                    status.setText("正在载入互动场景 · " + percent + "%");
+                });
+    }
+
     private void start() {
         if (loading != null) loading.cancel(true);
         Playback old = scene;
@@ -393,7 +405,8 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
                 game == 1 ? new Live(this) : game == 2 ? new Guest(this) : new Playback.Still(this);
         scene = next;
         status.setVisibility(View.VISIBLE);
-        status.setText("正在载入互动场景…");
+        if (game == 0) status.setText("正在载入互动场景…");
+        else showLoading(next, 0);
         status.setOnClickListener(null);
         resume.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);

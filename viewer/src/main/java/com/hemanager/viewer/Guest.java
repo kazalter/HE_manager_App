@@ -205,7 +205,8 @@ final class Guest extends Playback {
                 hasText = audio.subtitles.length() > 0;
             } catch (Exception ignored) {
             }
-        initial = new GuestRig.Files(client, pose(groups.get(0)));
+        loading.configured();
+        initial = new GuestRig.Files(client, pose(groups.get(0)), loading);
     }
 
     private String skeleton(JSONObject g) {
@@ -331,7 +332,7 @@ final class Guest extends Playback {
         waitExit = !name.isEmpty();
         if (waitExit) rig.play(name, 0, false);
         if (!skeleton(next).equals(skeleton(group)))
-            replacement = owner.worker.submit(() -> new GuestRig.Files(client, pose(next)));
+            replacement = owner.worker.submit(() -> new GuestRig.Files(client, pose(next), null));
         advanceSwitch();
     }
 

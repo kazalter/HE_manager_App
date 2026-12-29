@@ -26,9 +26,11 @@ abstract class Playback {
     float w, h, zoom = 1, dx, dy;
     boolean hasSensor, hasVoice, hasText;
     volatile boolean ready;
+    final LoadProgress loading;
 
     Playback(InteractiveActivity activity) {
         owner = activity;
+        loading = new LoadProgress(percent -> owner.showLoading(this, percent));
         client = activity.client;
         audio = activity.audio;
         source = activity.item.optJSONObject("source");

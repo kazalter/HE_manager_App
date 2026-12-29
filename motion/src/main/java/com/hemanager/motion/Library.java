@@ -286,7 +286,16 @@ public final class Library {
         }
     }
 
+    public interface TransferProgress {
+        void report(long received, long total);
+    }
+
     public File resource(String path, int mb, String digest) throws Exception {
+        return resource(path, mb, digest, null);
+    }
+
+    public File resource(String path, int mb, String digest, TransferProgress progress)
+            throws Exception {
         checkAsset(path);
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
         sha.update(path.getBytes(StandardCharsets.UTF_8));
@@ -302,13 +311,14 @@ public final class Library {
                     InputStream in = response.body().byteStream();
                     FileOutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
-                long size = 0;
+                long size = 0, total = response.body().contentLength();
                 for (int n; (n = in.read(buf)) >= 0; ) {
                     if (Thread.currentThread().isInterrupted())
                         throw new java.io.InterruptedIOException();
                     if ((size += n) > (mb << 20)) throw new IOException("素材过大");
                     if (digest != null) sha.update(buf, 0, n);
                     out.write(buf, 0, n);
+                    if (progress != null && total > 0) progress.report(size, total);
                 }
                 if (size == 0 || digest != null && !digest.equals(PreviewPack.digest(sha)))
                     throw new IOException("素材校验失败");
