@@ -605,6 +605,19 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
             }
             return true;
         }
+        // Android recycles the event before the GL runnable executes. Preserve
+        // samples for one-shot targets that could be crossed within a frame.
+        int history = event.getHistorySize();
+        float[] path = p instanceof Guest && history > 0 ? new float[3 * history] : null;
+        for (int i = 0; i < history; i++) {
+            float hx = event.getHistoricalX(i) / density, hy = event.getHistoricalY(i) / density;
+            travel = Math.max(travel, (float) Math.hypot(hx - x0, hy - y0));
+            if (path != null) {
+                path[3 * i] = hx;
+                path[3 * i + 1] = hy;
+                path[3 * i + 2] = travel;
+            }
+        }
         travel = Math.max(travel, (float) Math.hypot(x - x0, y - y0));
         float distance = travel;
         int phase =
@@ -614,7 +627,13 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
                     if (scene != p || !p.ready) return;
                     try {
                         if (phase == 0) claimed = false;
-                        if (!paused) claimed |= p.touch(phase, x, y, distance);
+                        if (!paused) {
+                            if (path != null && p instanceof Guest guest) {
+                                for (int i = 0; i < path.length && guest.needsPath(); i += 3)
+                                    claimed |= guest.touch(1, path[i], path[i + 1], path[i + 2]);
+                            }
+                            claimed |= p.touch(phase, x, y, distance);
+                        }
                         if (claimed || distance > 7) lastBlank = 0;
                         else if (phase == 2) {
                             if (time - lastBlank <= 350 && Math.hypot(x - tapX, y - tapY) <= 42) {

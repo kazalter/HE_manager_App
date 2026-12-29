@@ -24,6 +24,14 @@ public class ViewerTest {
     }
 
     @Test
+    public void dragsStartEarlyWithoutChangingTapOrHoldTolerance() {
+        assertEquals(2, slop(true, 0), 0);
+        assertEquals(2, slop(true, 2), 0);
+        assertEquals(7, slop(false, 0), 0);
+        assertEquals(14, slop(false, 1), 0);
+    }
+
+    @Test
     public void overlapAndConstrainedRotatedDrag() throws Exception {
         Vector2[] box = polygon(new JSONArray("[[0,0],[-1,1],[0,2],[1,1]]"));
         assertTrue(contains(box, new Vector2(0, 1)));

@@ -550,6 +550,11 @@ final class Guest extends Playback {
         return nearest;
     }
 
+    boolean needsPath() {
+        Gesture g = gesture;
+        return g != null && !g.complete && g.p.drag && g.p.mode == 0 && !g.p.targets.isEmpty();
+    }
+
     @Override
     boolean touch(int phase, float x, float y, float distance) {
         if (phase == 3) {
@@ -624,8 +629,11 @@ final class Guest extends Playback {
         // Free handles reverse immediately at an edge. Aimed controls keep
         // their original grab offset so the finger can steer to a target.
         if (p.targets.isEmpty()) g.offset.set(g.world).sub(world);
-        applyDrag();
-        destination(g);
+        // Free handles only need the latest sample at draw time.
+        if (!p.targets.isEmpty()) {
+            applyDrag();
+            destination(g);
+        }
     }
 
     private void constrainDrag(Gesture g, Vector2 desired) {
@@ -677,6 +685,20 @@ final class Guest extends Playback {
         // Solve all handles together, then restore the animated locals.
         if (!restore.isEmpty()) {
             rig.solve();
+            // Constraints may rotate the parent in the solve. Correct once
+            // in the resolved basis, keeping the other handles in place.
+            if (position != null) {
+                Bone bone = gesture.bone;
+                Vector2 actual = bone.localToWorld(new Vector2());
+                if (actual.dst2(gesture.world) > .0001f) {
+                    Vector2 goal = local(bone, gesture.world), current = local(bone, actual);
+                    if (goal != null && current != null) {
+                        position.add(goal.sub(current));
+                        bone.setPosition(position.x, position.y);
+                        rig.solve();
+                    }
+                }
+            }
             for (var e : restore.entrySet())
                 e.getKey().setPosition(e.getValue().x, e.getValue().y);
             restore.clear();

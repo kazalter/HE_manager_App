@@ -63,7 +63,7 @@ public class MotionActivity extends AndroidApplication
 
     private void placeBottomOverlays() {
         if (status == null || challenge == null) return;
-        int bottom = Math.max(dp(16), bottomInset);
+        int bottom = Math.max(dp(16), bottomInset) + (lower != null && !toolsHidden ? dp(56) : 0);
         if (trackBar != null && trackBar.getVisibility() == View.VISIBLE) {
             bottom += Math.max(dp(48), trackBar.getHeight()) + dp(8);
         }
@@ -79,11 +79,88 @@ public class MotionActivity extends AndroidApplication
         child.requestLayout();
     }
 
-    private View canvas, tools;
+    private View canvas, tools, lower;
+    private TextView hintButton, expandButton;
+    private HintLayer dots;
+
+    void updateHints(TouchPlan plan) {
+        if (dots == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        var markers =
+                plan == null
+                        ? java.util.Collections.<HintLayer.Marker>emptyList()
+                        : plan.markers(surfaceWidth / density, surfaceHeight / density);
+        runOnUiThread(() -> dots.show(markers));
+    }
+
+    @Override
+    public void flash(float x, float y) {
+        if (dots == null) return;
+        float density = getResources().getDisplayMetrics().density;
+        runOnUiThread(() -> dots.flash(x * surfaceWidth / density, y * surfaceHeight / density));
+    }
+
+    private volatile boolean fullscreen;
+
+    boolean landscape() {
+        return fullscreen;
+    }
+
+    boolean singleCamera() {
+        return !getPackageName().startsWith("com.hemanager.viewer");
+    }
+
+    private String orientationLabel() {
+        if (!fullscreen) return "全屏";
+        return singleCamera() ? "收起" : "竖屏";
+    }
+
+    private void orientation() {
+        postRunnable(stage::cancelTouch);
+        fullscreen = !fullscreen;
+        setRequestedOrientation(
+                fullscreen
+                        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        expandButton.setText(orientationLabel());
+        boolean accessible =
+                ((android.view.accessibility.AccessibilityManager)
+                                getSystemService(ACCESSIBILITY_SERVICE))
+                        .isTouchExplorationEnabled();
+        if (toolsHidden != (fullscreen && !accessible)) toggleTools();
+        placeBottomOverlays();
+    }
+
+    void hintAvailable(boolean available) {
+        runOnUiThread(
+                () -> {
+                    if (hintButton != null)
+                        hintButton.setVisibility(available ? View.VISIBLE : View.GONE);
+                    stageReady = true;
+                    scheduleHide();
+                });
+    }
+
+    private void toggleHint() {
+        stage.hints = !stage.hints;
+        library.history().edit().putBoolean("hints", stage.hints).apply();
+        hintButton.setTextColor(stage.hints ? 0xff82e6cc : Color.WHITE);
+        hintButton.setSelected(stage.hints);
+    }
+
+    @Override
+    public void hit(String scene, String action) {
+        runOnUiThread(() -> canvas.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY));
+    }
+
+    public int radiusPixels() {
+        return dp(22);
+    }
+
     private TextView modeButton;
     private int interaction;
     private int subtitleSize;
-    private boolean autoHide, showingPanel;
+    private boolean autoHide, showingPanel, stageReady;
     private final Runnable hide =
             () -> {
                 if (this.foreground
@@ -97,12 +174,14 @@ public class MotionActivity extends AndroidApplication
         if (tools == null) return;
         tools.removeCallbacks(hide);
         if (autoHide
+                && (stageReady || singleCamera())
+                && fullscreen
                 && !toolsHidden
                 && !stopped
                 && !showingPanel
                 && !((android.view.accessibility.AccessibilityManager)
                                 getSystemService(ACCESSIBILITY_SERVICE))
-                        .isTouchExplorationEnabled()) tools.postDelayed(hide, 5500);
+                        .isTouchExplorationEnabled()) tools.postDelayed(hide, 5000);
     }
 
     @Override
@@ -123,13 +202,14 @@ public class MotionActivity extends AndroidApplication
         } else if (interaction != 0) {
             chooseMode(0);
             if (toolsHidden) toggleTools();
-        } else super.onBackPressed();
+        } else if (fullscreen && singleCamera()) orientation();
+        else super.onBackPressed();
     }
 
     volatile boolean toolsHidden;
 
     boolean revealArea(int y) {
-        return toolsHidden && y < dp(64);
+        return false;
     }
 
     private volatile int surfaceWidth, surfaceHeight;
@@ -150,13 +230,15 @@ public class MotionActivity extends AndroidApplication
     void toggleTools() {
         runOnUiThread(
                 () -> {
-                    if (tools == null) return;
+                    if (tools == null || !fullscreen && !toolsHidden) return;
                     toolsHidden = !toolsHidden;
                     scheduleHide();
                     tools.setVisibility(toolsHidden ? View.GONE : View.VISIBLE);
-                    if (toolsHidden && !prefs.getBoolean("revealHint", false)) {
-                        Toast.makeText(this, "轻触画面顶部可显示操作栏", Toast.LENGTH_SHORT).show();
-                        prefs.edit().putBoolean("revealHint", true).apply();
+                    if (lower != null) lower.setVisibility(toolsHidden ? View.GONE : View.VISIBLE);
+                    placeBottomOverlays();
+                    if (toolsHidden && !prefs.getBoolean("doubleTapHint", false)) {
+                        Toast.makeText(this, "双击空白处或双指轻点显示操作栏", Toast.LENGTH_SHORT).show();
+                        prefs.edit().putBoolean("doubleTapHint", true).apply();
                     }
                 });
     }
@@ -230,6 +312,7 @@ public class MotionActivity extends AndroidApplication
         WindowManager.LayoutParams params = getWindow().getAttributes();
         prefs = getSharedPreferences("play", MODE_PRIVATE);
         boolean watching = mode().equals("play");
+        fullscreen = watching && !singleCamera();
         rate = watching ? prefs.getInt("rate", 0) : 0;
         quality = watching ? prefs.getInt("quality", 100) : percent();
         volume = watching ? prefs.getFloat("volume", 1) : 1;
@@ -275,6 +358,8 @@ public class MotionActivity extends AndroidApplication
         FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(Color.rgb(12, 16, 23));
         frame.addView(surface);
+        dots = new HintLayer(this);
+        frame.addView(dots);
         status = new TextView(this);
         status.setTextColor(Color.WHITE);
         subtitleSize = prefs.getInt("subtitle", 14);
@@ -294,11 +379,10 @@ public class MotionActivity extends AndroidApplication
             LinearLayout actions = new LinearLayout(this);
             actions.setBackground(panel(0xd4162030, 24));
             actions.setPadding(dp(6), 0, dp(6), 0);
-            button(actions, "返回", v -> finish());
+            button(actions, "图鉴", v -> finish());
             button(actions, "互动", v -> interaction());
             modeButton = (TextView) actions.getChildAt(1);
             modeButton.setTextColor(0xff82e4cc);
-            button(actions, "场景", v -> postRunnable(() -> stage.menu(true)));
             button(actions, "语音", v -> postRunnable(stage::voices));
             button(
                     actions,
@@ -318,7 +402,35 @@ public class MotionActivity extends AndroidApplication
                         scheduleHide();
                     });
             button(actions, "更多", v -> more());
-            button(actions, "收起", v -> toggleTools());
+            button(
+                    actions,
+                    volume == 0 ? "有声" : "静音",
+                    v -> {
+                        if (volume > 0) {
+                            prefs.edit().putFloat("beforeMute", volume).apply();
+                            volume = 0;
+                        } else volume = prefs.getFloat("beforeMute", 1);
+                        voice.options(speed, volume);
+                        prefs.edit().putFloat("volume", volume).apply();
+                        ((TextView) v).setText(volume == 0 ? "有声" : "静音");
+                    });
+            LinearLayout bottomRow = new LinearLayout(this);
+            lower = bottomRow;
+            bottomRow.setBackground(panel(0xd4162030, 24));
+            button(bottomRow, "提示点", v -> toggleHint());
+            hintButton = (TextView) bottomRow.getChildAt(0);
+            hintButton.setSelected(stage.hints);
+            hintButton.setTextColor(stage.hints ? 0xff82e6cc : Color.WHITE);
+            button(bottomRow, "镜头", v -> cameraMenu());
+            button(bottomRow, "场景", v -> postRunnable(() -> stage.menu(true)));
+            button(bottomRow, orientationLabel(), v -> orientation());
+            expandButton = (TextView) bottomRow.getChildAt(3);
+            expandButton.setTextColor(0xff82e6cc);
+            FrameLayout.LayoutParams bottomParams =
+                    new FrameLayout.LayoutParams(
+                            -2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            bottomParams.bottomMargin = dp(14);
+            frame.addView(bottomRow, bottomParams);
             addHostActions(frame, id);
             HorizontalScrollView strip = new HorizontalScrollView(this);
             strip.setHorizontalScrollBarEnabled(false);
@@ -348,7 +460,8 @@ public class MotionActivity extends AndroidApplication
                                             bottom,
                                             insets.getMandatorySystemGestureInsets().bottom);
                         bottomInset = bottom;
-                        setBottom(trackBar, bottom);
+                        setBottom(lower, bottom);
+                        setBottom(trackBar, bottom + dp(56));
                         placeBottomOverlays();
                         if (android.os.Build.VERSION.SDK_INT >= 28
                                 && insets.getDisplayCutout() != null) {
@@ -622,14 +735,28 @@ public class MotionActivity extends AndroidApplication
         modeButton.setText(new String[] {"互动", "观看", "镜头"}[n]);
         postRunnable(() -> stage.setInteraction(MotionStage.Interaction.values()[n]));
         if (n == 1 && !toolsHidden) toggleTools();
-        if (n == 2) notice("单指平移，双指缩放。返回可恢复互动");
+        if (n == 2) notice("双指平移与缩放，返回可恢复互动");
+    }
+
+    private void cameraMenu() {
+        new AlertDialog.Builder(this)
+                .setTitle("镜头")
+                .setItems(
+                        new String[] {"适应", "填充", "原始", "重置视角"},
+                        (dialog, n) ->
+                                postRunnable(
+                                        () -> {
+                                            if (n == 3) stage.resetCamera();
+                                            else stage.framing(Framing.Mode.values()[n]);
+                                        }))
+                .show();
     }
 
     private void interaction() {
         new AlertDialog.Builder(this)
                 .setTitle("观看模式")
                 .setSingleChoiceItems(
-                        new String[] {"互动　轻触角色，双指缩放", "纯观看　轻触显示或隐藏操作栏", "镜头调整　单指平移，双指缩放"},
+                        new String[] {"互动　轻触角色，双指缩放", "纯观看　横屏双击空白显示操作栏", "镜头调整　双指平移与缩放"},
                         interaction,
                         (d, n) -> {
                             d.dismiss();
@@ -681,12 +808,13 @@ public class MotionActivity extends AndroidApplication
                             "复位镜头",
                             "重置互动",
                             "播放设置",
-                            "观看背景"
+                            "观看背景",
+                            "用网页打开"
                         },
                         (d, n) -> {
                             switch (n) {
                                 case 0 -> postRunnable(() -> stage.menu(false));
-                                case 1 -> postRunnable(() -> stage.hints = !stage.hints);
+                                case 1 -> toggleHint();
                                 case 2 ->
                                         new AlertDialog.Builder(this)
                                                 .setTitle("画面构图")
@@ -711,6 +839,18 @@ public class MotionActivity extends AndroidApplication
                                 }
                                 case 5 -> options();
                                 case 6 -> background();
+                                case 7 -> {
+                                    try {
+                                        startActivity(
+                                                new Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse(
+                                                                library.web(
+                                                                        "/live2d?game=crosscore"))));
+                                    } catch (android.content.ActivityNotFoundException missing) {
+                                        notice("未找到浏览器");
+                                    }
+                                }
                             }
                         })
                 .show();
