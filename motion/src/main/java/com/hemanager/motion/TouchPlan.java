@@ -1,6 +1,6 @@
 package com.hemanager.motion;
 
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Vector3;
 import com.esotericsoftware.spine.Animation;
 import com.esotericsoftware.spine.AnimationState.TrackEntry;
 import com.esotericsoftware.spine.Bone;
@@ -38,6 +38,12 @@ final class TouchPlan implements Challenge.Player {
 
         int touchSlop();
 
+        default void flash(float x, float y) {}
+
+        default int radiusPixels() {
+            return 0;
+        }
+
         // Gesture deadlines are measured in real time even at 0.5x or 2x playback.
         default long inputNanos() {
             return System.nanoTime();
@@ -69,7 +75,8 @@ final class TouchPlan implements Challenge.Player {
     private float followAt;
     final Props props;
     private boolean lensHeld;
-    private float now, debounce, idleAt;
+    private float now, idleAt;
+    private JSONObject buffered;
     private JSONObject pendingIdle, pressed;
     private int prevX, prevY;
     private float distance;
@@ -207,11 +214,12 @@ final class TouchPlan implements Challenge.Player {
             String name = "";
             for (Animation clip : rig.skeleton.getData().getAnimations()) {
                 String n = clip.getName();
-                if (n.equalsIgnoreCase("click" + id)) {
+                if (n.matches("(?i)(click|tap|touch)_?" + id)) {
                     name = n;
                     break;
                 }
-                if (n.equalsIgnoreCase("click" + id + "_1")) name = n;
+                if (n.matches("(?i)(click|tap|touch)_?" + id + "_[0-9]+")
+                        && (name.isEmpty() || Rules.clipOrder(n, name) < 0)) name = n;
             }
             if (!change && name.isEmpty()) continue;
             x = Math.max(f.x() + size / 2, Math.min(x, f.x() + f.w() - size / 2));
@@ -388,6 +396,37 @@ final class TouchPlan implements Challenge.Player {
         play(a, force, restored, false);
     }
 
+    private Layer blocker(JSONObject a) {
+        int track = Rules.track(a);
+        Layer old = layer(track);
+        if (old != null && old.a == a && (a.has("actions") || a.has("drag") && !old.manual))
+            return null;
+        if (a.has("switch")
+                && a.optJSONObject("switch") != null
+                && !a.optJSONObject("switch").has("via")
+                && a.optJSONObject("switch").optInt("ms") == 0) return null;
+        if (layer(1) != null
+                && (track == 1
+                        || a.has("object")
+                        || a.optInt("needIdle") == 1
+                        || a.optInt("guochange") == 1)) return layer(1);
+        if (old != null
+                && (a.has("drag")
+                        || old.manual
+                        || !old.hold
+                                && (a.has("clicks") || a.optInt("guochange") == 1 || old.a == a)))
+            return old;
+        return null;
+    }
+
+    private boolean canBuffer(Layer l) {
+        return !l.manual
+                && !l.hold
+                && !l.a.has("nextClick")
+                && !l.a.has("actions")
+                && Math.abs(l.target - l.progress) * l.entry.getAnimationEnd() <= .15f;
+    }
+
     private boolean play(JSONObject a, boolean force, int restored, boolean automatic) {
         if (a == null || restored == 0 && !allowed(a, force)) return false;
         JSONObject change = restored == 0 ? a.optJSONObject("switch") : null;
@@ -404,15 +443,19 @@ final class TouchPlan implements Challenge.Player {
         JSONArray steps = a.optJSONArray("clicks");
         boolean multi = steps != null && steps.length() > 0 && track > 1;
         JSONObject repeat = a.optJSONObject("actions");
-        if (!force
-                && ((!automatic && (now < debounce || !visible(a)))
-                        || (layer(1) != null
-                                && repeat == null
-                                && (track == 1
-                                        || a.optInt("needIdle") == 1
-                                        || a.optInt("guochange") == 1))
-                        || ((multi || a.optInt("guochange") == 1) && old != null && !old.hold)))
-            return false;
+        if (!force) {
+            if (!automatic && !visible(a)) return false;
+            Layer blocked = blocker(a);
+            if (blocked != null) {
+                if (automatic
+                        || buffered != null
+                        || a.has("drag")
+                        || a.has("object")
+                        || !canBuffer(blocked)) return false;
+                buffered = a;
+                return true;
+            }
+        } else if (track == 1) buffered = null;
         if (repeat != null && old != null) {
             if (!old.a.optString("id").equals(id)
                     || old.repeats <= 0
@@ -422,7 +465,6 @@ final class TouchPlan implements Challenge.Player {
             old.progress = (float) repeat.optDouble("stopPerc");
             old.hold = false;
             old.target = 1;
-            debounce = now + .5f;
             pose(old);
             return true;
         }
@@ -432,12 +474,11 @@ final class TouchPlan implements Challenge.Player {
                 multi
                         ? (restored > 0
                                 ? restored
-                                : (old == null ? 1 : old.step % steps.length() + 1))
+                                : (old == null || old.a != a ? 1 : old.step % steps.length() + 1))
                         : 0;
         String name = restored > 0 ? a.optString("name") : variant(a);
         if (restored == 0) {
             clicked.add(id);
-            if (!name.isEmpty()) debounce = now + .5f;
             if (a.optJSONObject("idle") != null) {
                 pendingIdle = a;
                 idleAt = now + a.optJSONObject("idle").optInt("delay") / 1000f;
@@ -460,8 +501,16 @@ final class TouchPlan implements Challenge.Player {
             l.progress = restored > 0 ? l.target : step > 1 && old != null ? old.progress : 0;
             boolean continuing =
                     step > 1 && old != null && old.entry.getAnimation().getName().equals(name);
-            l.entry = rig.state.setAnimation(track, name, false);
-            l.entry.setMixDuration(a.optInt("noFade") == 1 || restored > 0 ? 0 : .2f);
+            l.entry = continuing ? old.entry : rig.state.setAnimation(track, name, false);
+            if (!continuing)
+                l.entry.setMixDuration(
+                        a.optInt("noFade") == 1 || a.optBoolean("noFade") || restored > 0
+                                ? 0
+                                : Math.min(
+                                        .2f,
+                                        l.entry.getAnimationEnd()
+                                                * Math.abs(l.target - l.progress)
+                                                * .4f));
             l.entry.setTimeScale(0);
             l.ignorePanel = exiting;
             l.manual =
@@ -533,8 +582,11 @@ final class TouchPlan implements Challenge.Player {
             }
         l.last = time + 1e-6f;
         l.entry.setTrackTime(time);
-        if (l.track == 1 && l.a.optInt("noFade") == 0 && !l.manual)
-            l.entry.setAlpha(Math.min(1, (now - l.since) / .2f));
+        if (l.track == 1
+                && l.entry.getMixingFrom() == null
+                && l.entry.getMixDuration() > 0
+                && !l.manual)
+            l.entry.setAlpha(Math.min(1, (now - l.since) / l.entry.getMixDuration()));
     }
 
     private void hold(Layer l) {
@@ -595,11 +647,20 @@ final class TouchPlan implements Challenge.Player {
         }
         if (pendingIdle != null && now >= idleAt) changeIdle();
         if (follow != null && now >= followAt) {
-            if (busy()) followAt = now + .501f;
+            if (busy()) followAt = now;
             else {
                 String key = follow;
                 follow = null;
                 play(byId.get(key), false, 0, true);
+            }
+        }
+        if (buffered != null) {
+            Layer blocked = blocker(buffered);
+            if (!visible(buffered) || blocked != null && !canBuffer(blocked)) buffered = null;
+            else if (blocked == null) {
+                JSONObject next = buffered;
+                buffered = null;
+                start(next, false, 0);
             }
         }
         int n = events.size();
@@ -634,8 +695,9 @@ final class TouchPlan implements Challenge.Player {
             if (!retain) remove(l);
         }
         String name = Rules.idleName(idle);
-        if (rig.skeleton.getData().findAnimation(name) != null)
-            rig.state.setAnimation(0, name, true);
+        if (rig.skeleton.getData().findAnimation(name) != null
+                && !name.equals(rig.state.getCurrent(0).getAnimation().getName()))
+            rig.state.setAnimation(0, name, true).setMixDuration(.35f);
         inherit(saved, pendingIdle.optJSONObject("inherit"));
         owner.trace("idle=" + name);
         pendingIdle = null;
@@ -762,7 +824,7 @@ final class TouchPlan implements Challenge.Player {
     boolean down(float x, float y, int px, int py, long started) {
         if (entering()) {
             remove(layer(1));
-            debounce = 0;
+            buffered = null;
             events.clear();
             follow = null;
             pendingIdle = null;
@@ -775,41 +837,61 @@ final class TouchPlan implements Challenge.Player {
         distance = 0;
         pressed = null;
         drag = null;
-        for (int i = actions.size() - 1; i >= 0; i--) {
-            JSONObject a = actions.get(i);
-            JSONArray zones = a.optJSONArray("rects");
-            if (zones == null || !visible(a)) continue;
-            for (int j = 0; j < zones.length(); j++) {
-                if (!Rules.hit(zones.optJSONArray(j), x, y)) continue;
-                owner.hit(rig.scene.id, a.optString("id"));
-                pressed = a;
-                if (a.optJSONObject("object") != null) {
-                    if (busy()) {
-                        pressed = null;
-                        return true;
-                    }
-                    if (a.optInt("gesture") != 6 && props.begin(a)) {
-                        clicked.add(a.optString("id"));
-                        voice(a, -1);
-                    }
-                    return true;
-                }
-                if (a.optJSONObject("drag") != null && a.optInt("gesture") != 0) {
-                    if (busy()) {
-                        pressed = null;
-                        return true;
-                    }
-                    Layer l = layer(Rules.track(a));
-                    if (l != null && l.a == a && l.hold && l.deadline == Float.POSITIVE_INFINITY) {
-                        drag = l;
-                        l.hold = false;
-                        l.manual = true;
-                    } else if (l == null) start(a, false, 0);
-                }
+        JSONObject a =
+                hit(
+                        x,
+                        y,
+                        owner.radiusPixels()
+                                * rig.camera.viewportWidth
+                                / Math.max(1, owner.viewWidth()));
+        if (a == null) return false;
+        owner.flash(px / (float) owner.pixelWidth(), py / (float) owner.pixelHeight());
+        owner.hit(rig.scene.id, a.optString("id"));
+        pressed = a;
+        if (a.optJSONObject("object") != null) {
+            if (blocker(a) != null) {
+                pressed = null;
                 return true;
             }
+            if (a.optInt("gesture") != 6 && props.begin(a)) {
+                clicked.add(a.optString("id"));
+                voice(a, -1);
+            }
+            return true;
         }
-        return false;
+        if (a.optJSONObject("drag") != null && a.optInt("gesture") != 0) {
+            if (blocker(a) != null) {
+                pressed = null;
+                return true;
+            }
+            Layer l = layer(Rules.track(a));
+            if (l != null && l.a == a && !l.manual) {
+                drag = l;
+                l.hold = false;
+                l.manual = true;
+            } else if (l == null) start(a, false, 0);
+        }
+        return true;
+    }
+
+    private JSONObject hit(float x, float y, float radius) {
+        JSONObject closest = null;
+        for (int i = actions.size() - 1; i >= 0; i--) {
+            JSONObject a = actions.get(i);
+            JSONArray rects = a.optJSONArray("rects");
+            if (rects == null || !visible(a)) continue;
+            for (int j = 0; j < rects.length(); j++) {
+                JSONArray rect = rects.optJSONArray(j);
+                if (rect == null || rect.length() < 4) continue;
+                if (Rules.hit(rect, x, y)) return a;
+                float distance = (float) Math.hypot(x - rect.optDouble(0), y - rect.optDouble(1));
+                if (distance < radius) {
+                    closest = a;
+                    radius = distance;
+                }
+            }
+        }
+        return closest;
     }
 
     void move(int x, int y) {
@@ -880,6 +962,7 @@ final class TouchPlan implements Challenge.Player {
     }
 
     void cancel() {
+        buffered = null;
         lensHeld = false;
         props.drop(true);
         if (drag != null) remove(drag);
@@ -887,31 +970,60 @@ final class TouchPlan implements Challenge.Player {
         pressed = null;
     }
 
-    void draw(ShapeRenderer shapes) {
-        shapes.setProjectionMatrix(rig.camera.combined);
-        shapes.begin(ShapeRenderer.ShapeType.Line);
-        for (int k = 0; k < actions.size(); k++) {
-            JSONObject a = actions.get(k);
-            if (!visible(a)) continue;
-            if (a.has("switch")) shapes.setColor(.3f, 1, .7f, 1);
-            else if (a.optInt("gesture") > 0) shapes.setColor(1, .8f, .3f, 1);
-            else shapes.setColor(.45f, .82f, 1, 1);
+    boolean hasZones() {
+        for (JSONObject a : actions)
+            if (a.optJSONArray("rects") != null && a.optJSONArray("rects").length() > 0)
+                return true;
+        return false;
+    }
+
+    List<HintLayer.Marker> markers(float width, float height) {
+        List<HintLayer.Marker> out = new ArrayList<>();
+        for (JSONObject a : zones()) {
+            int gesture = a.optInt("gesture");
+            Layer current = layer(Rules.track(a)), block = blocker(a);
+            String type = "tap", symbol = null;
+            JSONArray steps = a.optJSONArray("clicks");
+            if (a.has("switch")) {
+                type = "scene";
+                symbol = "▱";
+            } else if (gesture == 6) {
+                type = "hold";
+                symbol = "⌕";
+            } else if (a.has("object")) {
+                type = "drag";
+                symbol = props.isRemoved(a) ? "↶" : "✥";
+            } else if (gesture >= 1 && gesture <= 4 && a.has("drag")) {
+                type = "drag";
+                symbol = new String[] {"", "←", "→", "↑", "↓"}[gesture];
+            } else if (steps != null && steps.length() > 1) {
+                int step = current != null && current.a == a ? current.step : 0;
+                symbol = Integer.toString(step % steps.length() + 1);
+            }
             JSONArray rects = a.optJSONArray("rects");
-            for (int i = 0; rects != null && i < rects.length(); i++) {
-                JSONArray p = rects.optJSONArray(i);
-                float w = (float) p.optDouble(2), h = (float) p.optDouble(3);
-                shapes.rect(
-                        (float) p.optDouble(0) - w / 2,
-                        (float) p.optDouble(1) - h / 2,
-                        w / 2,
-                        h / 2,
-                        w,
-                        h,
-                        1,
-                        1,
-                        (float) p.optDouble(4, 0));
+            for (int i = 0; i < rects.length(); i++) {
+                JSONArray rect = rects.optJSONArray(i);
+                if (rect == null || rect.length() < 4) continue;
+                Vector3 pos =
+                        rig.camera.project(
+                                new Vector3(
+                                        (float) rect.optDouble(0), (float) rect.optDouble(1), 0));
+                HintLayer.Marker marker =
+                        new HintLayer.Marker(
+                                pos.x * width / owner.pixelWidth(),
+                                height * (1 - pos.y / owner.pixelHeight()),
+                                type,
+                                0);
+                marker.symbol = symbol;
+                marker.enabled =
+                        block == null
+                                || !a.has("drag")
+                                        && !a.has("object")
+                                        && buffered == null
+                                        && canBuffer(block);
+                out.add(marker);
             }
         }
-        shapes.end();
+        return out;
     }
 }

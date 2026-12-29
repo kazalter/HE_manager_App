@@ -11,10 +11,10 @@ import com.badlogic.gdx.graphics.g2d.TextureAtlas.TextureAtlasData.Page;
  * MeshAttachment.updateRegion() divide by Texture dimensions. Keep those logical dimensions here,
  * while GL upload and memory accounting use the physical TextureData.
  */
-final class AtlasTexture extends Texture {
+public final class AtlasTexture extends Texture {
     private final int width, height;
 
-    AtlasTexture(Page page, TextureData data) {
+    public AtlasTexture(Page page, TextureData data) {
         super(data);
         width = Math.round(page.width);
         height = Math.round(page.height);
@@ -30,7 +30,7 @@ final class AtlasTexture extends Texture {
         return height > 0 ? height : super.getHeight();
     }
 
-    static TextureAtlas pack(TextureAtlas.TextureAtlasData pages) {
+    public static TextureAtlas pack(TextureAtlas.TextureAtlasData pages) {
         // libGDX sets rotate only for 90 degrees. Both quarter turns swap the packed axes.
         for (var region : pages.getRegions()) if (region.degrees == 270) region.rotate = true;
         return new TextureAtlas(pages);

@@ -43,7 +43,12 @@ public final class LibraryActivity extends Activity {
     private TextView reload;
     private long lastCheck;
     private final Set<String> fetching = new HashSet<>();
-    private int group, sort;
+    private int group, sort, game, automaticColumns, maxColumns;
+    private final JSONArray[] other = new JSONArray[3];
+    private final boolean[] loading = new boolean[3], failed = new boolean[3];
+    private final TextView[] games = new TextView[3];
+    private TextView syncStatus;
+    private int restorePosition;
     private final Map<String, Long> sizes = new HashMap<>();
     private Runnable refresh;
     private SharedPreferences history;
@@ -75,6 +80,7 @@ public final class LibraryActivity extends Activity {
         out.putString("pendingSkin", requested);
         out.putString("pendingScene", requestedScene);
         out.putInt("group", group);
+        out.putInt("game", game);
         if (filter != null) out.putString("query", filter.getText().toString());
         if (gallery != null) out.putInt("firstVisible", gallery.getFirstVisiblePosition());
     }
@@ -92,6 +98,8 @@ public final class LibraryActivity extends Activity {
             requested = saved.getString("pendingSkin");
             requestedScene = saved.getString("pendingScene");
             group = saved.getInt("group", 0);
+            game = saved.getInt("game", 0);
+            restorePosition = saved.getInt("firstVisible", 0);
         } else if (OPEN.equals(getIntent().getAction())) {
             String from = getCallingPackage();
             String allowed =
@@ -260,10 +268,11 @@ public final class LibraryActivity extends Activity {
                         InputType.TYPE_CLASS_TEXT
                                 | InputType.TYPE_TEXT_VARIATION_URI
                                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        server.setText(address);
+        server.setText(address.isEmpty() ? "http://192.168.0.101:8011" : address);
         server.setId(R.id.server_address);
         server.setSaveEnabled(true);
-        EditText user = field("用户名", InputType.TYPE_CLASS_TEXT);
+        EditText user =
+                field("用户名", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         EditText password =
                 field("密码", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         user.setId(R.id.account);
@@ -297,7 +306,14 @@ public final class LibraryActivity extends Activity {
         body.addView(info);
         connect.setOnClickListener(
                 v -> {
-                    String url = server.getText().toString().trim();
+                    String url =
+                            server.getText()
+                                    .toString()
+                                    .trim()
+                                    .replace('：', ':')
+                                    .replace('。', '.')
+                                    .replace('、', '/')
+                                    .replace('／', '/');
                     String name = user.getText().toString().trim();
                     String secret = password.getText().toString();
                     if (url.isEmpty()) {
@@ -359,36 +375,53 @@ public final class LibraryActivity extends Activity {
     }
 
     private final ExecutorService syncIO = Executors.newSingleThreadExecutor();
-    private final android.os.Handler syncHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final android.os.Handler syncHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable pollViewer = this::syncViewer;
     private boolean syncing, syncAgain, offline;
 
     private void syncViewer() {
         syncHandler.removeCallbacks(pollViewer);
         if (library == null || refresh == null || syncIO.isShutdown()) return;
-        if (syncing) { syncAgain = true; return; }
+        if (syncing) {
+            syncAgain = true;
+            return;
+        }
         Library client = library;
         syncing = true;
-        syncIO.execute(() -> {
-            boolean done = false;
-            try { done = client.syncViewer(); } catch (Exception ignored) {
-                // Retry with the durable journal on next foreground / refresh.
-            }
-            boolean ok = done;
-            runOnUiThread(() -> {
-                syncing = false;
-                if (isDestroyed() || library == null) return;
-                if (client == library && refresh != null) {
-                    if (ok) refresh.run();
-                    else if (!offline && !syncAgain && !galleryPaused) {
-                        Toast.makeText(this, "同步暂停，已保存在本机，稍后自动重试", Toast.LENGTH_SHORT).show();
+        syncIO.execute(
+                () -> {
+                    boolean done = false;
+                    try {
+                        done = client.syncViewer();
+                    } catch (Exception ignored) {
+                        // Retry with the durable journal on next foreground / refresh.
                     }
-                    offline = !ok;
-                }
-                if (syncAgain) { syncAgain = false; syncViewer(); }
-                else if (!galleryPaused) syncHandler.postDelayed(pollViewer, 20000);
-            });
-        });
+                    boolean ok = done;
+                    runOnUiThread(
+                            () -> {
+                                syncing = false;
+                                if (isDestroyed() || library == null) return;
+                                if (client == library && refresh != null) {
+                                    syncStatus.setVisibility(
+                                            ok || syncAgain ? View.GONE : View.VISIBLE);
+                                    if (ok) refresh.run();
+                                    else if (!offline && !syncAgain && !galleryPaused) {
+                                        Toast.makeText(
+                                                        this,
+                                                        "同步暂停，已保存在本机，稍后自动重试",
+                                                        Toast.LENGTH_SHORT)
+                                                .show();
+                                    }
+                                    offline = !ok;
+                                }
+                                if (syncAgain) {
+                                    syncAgain = false;
+                                    syncViewer();
+                                } else if (!galleryPaused)
+                                    syncHandler.postDelayed(pollViewer, 20000);
+                            });
+                });
     }
 
     private void showLibrary() {
@@ -401,7 +434,7 @@ public final class LibraryActivity extends Activity {
         root().addView(page);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView brand = label(sw < 440 ? "HE" : "HE   /   VIEWER", 14, accent);
+        TextView brand = label(sw < 395 ? "HE" : "HE Viewer", 18, accent);
         brand.setTypeface(Typeface.DEFAULT_BOLD);
         brand.setLetterSpacing(.08f);
         brand.setSingleLine();
@@ -430,23 +463,66 @@ public final class LibraryActivity extends Activity {
                                         })
                                 .show());
         bar.addView(order, dp(56), dp(48));
-        TextView cache = label("缓存", 14, dim);
-        cache.setGravity(Gravity.CENTER);
-        cache.setOnClickListener(v -> manageStorage());
-        bar.addView(cache, dp(64), dp(48));
-        TextView exit = label("退出登录", 14, dim);
-        exit.setGravity(Gravity.CENTER);
-        exit.setOnClickListener(
-                v -> {
-                    Library.forget(this);
-                    disconnect();
-                    login();
-                });
-        bar.addView(exit, dp(84), dp(48));
+        TextView layout = label("列数", 14, dim);
+        layout.setGravity(Gravity.CENTER);
+        layout.setOnClickListener(v -> chooseColumns());
+        bar.addView(layout, dp(54), dp(48));
+        TextView more = label("•••", 16, accent);
+        more.setGravity(Gravity.CENTER);
+        more.setContentDescription("更多选项");
+        more.setOnClickListener(
+                v ->
+                        new AlertDialog.Builder(this)
+                                .setItems(
+                                        new String[] {"打开网页版", "管理图鉴缓存", "退出登录"},
+                                        (dialog, n) -> {
+                                            if (n == 0) Games.web(this, library, game);
+                                            if (n == 1) manageStorage();
+                                            if (n == 2)
+                                                new AlertDialog.Builder(this)
+                                                        .setMessage("退出当前账号？")
+                                                        .setNegativeButton("取消", null)
+                                                        .setPositiveButton(
+                                                                "退出登录",
+                                                                (confirm, ok) -> {
+                                                                    Library.forget(this);
+                                                                    disconnect();
+                                                                    login();
+                                                                })
+                                                        .show();
+                                        })
+                                .show());
+        bar.addView(more, dp(48), dp(48));
         page.addView(bar);
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackground(panel(surface));
+        for (int i = 0; i < games.length; i++) {
+            final int target = i;
+            TextView button = games[i] = label(Games.TITLES[i], sw < 390 ? 13 : 15, ink);
+            button.setGravity(Gravity.CENTER);
+            button.setOnClickListener(
+                    v -> {
+                        if (game == target) return;
+                        game = target;
+                        restorePosition = 0;
+                        group = 0;
+                        filter.setText("");
+                        refresh.run();
+                        gallery.setSelection(0);
+                        if (game != 0 && other[game] == null) loadOther(game);
+                    });
+            nav.addView(button, new LinearLayout.LayoutParams(0, dp(46), 1));
+        }
+        page.addView(nav);
+        syncStatus = label("同步暂停，改动已保存在本机 · 点此重试", 14, 0xfff2c886);
+        syncStatus.setGravity(Gravity.CENTER);
+        syncStatus.setVisibility(View.GONE);
+        syncStatus.setOnClickListener(v -> syncViewer());
+        page.addView(syncStatus, -1, dp(44));
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(sw >= 660 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, dp(14), 0, 0);
         TextView title = label("交错战线", sw >= 660 ? 28 : 23, ink);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         if (sw >= 660) head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -459,7 +535,7 @@ public final class LibraryActivity extends Activity {
         ribbon.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
         tabs.clear();
-        String[] labels = {"全部", "收藏", "最近", "含互动", "多场景", "ASMR", "有语音", "已缓存"};
+        String[] labels = {"全部", "收藏", "最近", "有语音", "含互动", "多场景", "ASMR", "静态", "已缓存"};
         for (int i = 0; i < labels.length; i++) {
             int n = i;
             TextView tab = label(labels[i], 14, dim);
@@ -478,7 +554,22 @@ public final class LibraryActivity extends Activity {
         page.addView(ribbon);
         gallery = new GridView(this);
         int columns = Math.max(1, (sw - 2 * gutter + 12) / (sw >= 660 ? 210 : 154));
-        gallery.setNumColumns(columns);
+        maxColumns = getResources().getConfiguration().smallestScreenWidthDp >= 600 ? 6 : 4;
+        automaticColumns = Math.min(columns, maxColumns);
+        applyColumns();
+        gallery.setOnTouchListener(
+                new View.OnTouchListener() {
+                    float origin;
+
+                    public boolean onTouch(View view, MotionEvent event) {
+                        if (event.getActionMasked() == MotionEvent.ACTION_DOWN)
+                            origin = view.canScrollVertically(-1) ? Float.NaN : event.getY();
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                                && event.getY() - origin > dp(90)
+                                && !view.canScrollVertically(-1)) reloadCatalog(true);
+                        return false;
+                    }
+                });
         gallery.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         gallery.setHorizontalSpacing(dp(12));
         gallery.setVerticalSpacing(dp(14));
@@ -513,7 +604,13 @@ public final class LibraryActivity extends Activity {
         gallery.setAdapter(adapter);
         gallery.setOnItemClickListener(
                 (a, view, pos, id) -> {
-                    String key = items.get(pos).optString("id");
+                    JSONObject item = items.get(pos);
+                    String key = item.optString("id");
+                    if (game != 0 || item.optBoolean("still")) {
+                        opened = true;
+                        InteractiveActivity.open(this, library, game, item);
+                        return;
+                    }
                     boolean resume = group == 2 || history.getBoolean("resume", false);
                     String last = resume ? history.getString("last." + key, null) : null;
                     String target = Library.resolve(catalog, key, last);
@@ -523,6 +620,11 @@ public final class LibraryActivity extends Activity {
                 (a, view, pos, id) -> {
                     JSONObject rowItem = items.get(pos);
                     String key = rowItem.optString("id"), role = rowItem.optString("character");
+                    if (game != 0 || rowItem.optBoolean("still")) {
+                        group = 0;
+                        filter.setText(role);
+                        return true;
+                    }
                     new AlertDialog.Builder(this)
                             .setTitle(rowItem.optString("name"))
                             .setItems(
@@ -540,40 +642,51 @@ public final class LibraryActivity extends Activity {
                 });
         refresh =
                 () -> {
+                    for (int i = 0; i < games.length; i++) {
+                        games[i].setBackground(game == i ? panel(0xff24544f) : null);
+                        games[i].setTextColor(game == i ? accent : dim);
+                        games[i].setSelected(game == i);
+                    }
+                    order.setVisibility(game == 0 ? View.VISIBLE : View.GONE);
                     for (int i = 0; i < tabs.size(); i++) {
+                        tabs.get(i).setVisibility(game != 0 && i > 2 ? View.GONE : View.VISIBLE);
                         tabs.get(i).setBackground(i == group ? panel(0xff1b423f) : null);
                         tabs.get(i).setTextColor(i == group ? accent : dim);
                         tabs.get(i).setSelected(i == group);
                     }
                     items.clear();
                     String query = filter.getText().toString().trim().toLowerCase(Locale.ROOT);
-                    for (int i = 0; i < catalog.length(); i++) {
-                        JSONObject item = catalog.optJSONObject(i);
-                        if (!Library.dynamic(item)) continue;
+                    JSONArray rows = game == 0 ? catalog : other[game];
+                    for (int i = 0; rows != null && i < rows.length(); i++) {
+                        JSONObject item = rows.optJSONObject(i);
+                        if (item == null
+                                || game == 0
+                                        && (!item.optBoolean("installed")
+                                                || !Library.valid(item.optString("id")))) continue;
                         String id = item.optString("id");
-                        if (!(item.optString("character") + " " + item.optString("name") + " " + id)
-                                .toLowerCase(Locale.ROOT)
-                                .contains(query)) continue;
+                        if (!Games.matches(item, query)) continue;
                         boolean match =
                                 switch (group) {
                                     case 1 -> favorite(id);
                                     case 2 -> seen(item) > 0;
-                                    case 3 -> item.optInt("actions") > 0;
+                                    case 3 -> item.optBoolean("voiceReady");
                                     case 4 ->
+                                            !item.optBoolean("still") && item.optInt("actions") > 0;
+                                    case 5 ->
                                             item.optJSONArray("scenes") != null
                                                     && item.optJSONArray("scenes").length() > 1;
-                                    case 5 ->
+                                    case 6 ->
                                             id.contains("_asmr")
                                                     || id.equals(item.optString("asmrScene"));
-                                    case 6 -> item.optBoolean("voiceReady");
-                                    case 7 -> sizes.containsKey(id);
-                                    default -> true;
+                                    case 7 -> item.optBoolean("still");
+                                    case 8 -> sizes.containsKey(id);
+                                    default -> !item.optBoolean("still");
                                 };
                         if (match) items.add(item);
                     }
-                    if (group == 2 || sort == 3)
+                    if (group == 2 || game == 0 && sort == 3)
                         Collections.sort(items, (a, b) -> Long.compare(seen(b), seen(a)));
-                    else if (sort == 1) {
+                    else if (game == 0 && sort == 1) {
                         java.text.Collator collator = java.text.Collator.getInstance(Locale.CHINA);
                         Collections.sort(
                                 items,
@@ -581,12 +694,16 @@ public final class LibraryActivity extends Activity {
                                         collator.compare(
                                                 a.optString("character"),
                                                 b.optString("character")));
-                    } else if (sort == 2)
+                    } else if (game == 0 && sort == 2)
                         Collections.sort(
                                 items,
                                 (a, b) ->
                                         Integer.compare(b.optInt("actions"), a.optInt("actions")));
-                    title.setText(getString(R.string.catalog_count, items.size()));
+                    title.setText(
+                            (game == 2 ? "有缘之客" : group == 7 ? "静态插画" : "动态装束")
+                                    + "  "
+                                    + items.size()
+                                    + " 项");
                     empty.setText(
                             group == 1
                                     ? "点封面上的星标收藏装束"
@@ -596,6 +713,21 @@ public final class LibraryActivity extends Activity {
                                                     query.isEmpty() && group == 0
                                                             ? R.string.empty_catalog
                                                             : R.string.empty_search));
+                    if (game > 0 && items.isEmpty()) {
+                        if (loading[game]) empty.setText("正在读取图鉴…");
+                        else if (failed[game]) empty.setText("图鉴读取失败，点此重试");
+                        else if (group == 0) empty.setText("没有匹配的场景");
+                    }
+                    if (!items.isEmpty() || game > 0 && loading[game])
+                        empty.setOnClickListener(null);
+                    else if (group != 0 || !query.isEmpty()) {
+                        empty.append(" · 查看全部");
+                        empty.setOnClickListener(
+                                v -> {
+                                    group = 0;
+                                    filter.setText("");
+                                });
+                    } else empty.setOnClickListener(v -> reloadCatalog(true));
                     adapter.notifyDataSetChanged();
                 };
         filter.addTextChangedListener(
@@ -611,6 +743,7 @@ public final class LibraryActivity extends Activity {
                     }
                 });
         refresh.run();
+        if (game > 0) loadOther(game);
         syncViewer();
         loadSizes();
         refreshIfStale();
@@ -623,6 +756,68 @@ public final class LibraryActivity extends Activity {
         }
     }
 
+    private void applyColumns() {
+        int columns = history.getInt("columns", 0);
+        gallery.setNumColumns(columns == 0 ? automaticColumns : Math.min(columns, maxColumns));
+    }
+
+    private void chooseColumns() {
+        String[] options = new String[maxColumns + 1];
+        options[0] = "自动布局";
+        for (int i = 1; i <= maxColumns; i++) options[i] = i + " 列";
+        new AlertDialog.Builder(this)
+                .setTitle("图鉴列数")
+                .setSingleChoiceItems(
+                        options,
+                        Math.min(maxColumns, history.getInt("columns", 0)),
+                        (dialog, n) -> {
+                            history.edit().putInt("columns", n).apply();
+                            int pos = gallery.getFirstVisiblePosition();
+                            applyColumns();
+                            refresh.run();
+                            gallery.setSelection(pos);
+                            dialog.dismiss();
+                        })
+                .show();
+    }
+
+    private void loadOther(int target) {
+        if (loading[target]) return;
+        loading[target] = true;
+        lastCheck = android.os.SystemClock.elapsedRealtime();
+        refresh.run();
+        Library client = library;
+        io.execute(
+                () -> {
+                    JSONArray result = null;
+                    try {
+                        result = Games.load(client, target);
+                        client.refreshCovers();
+                    } catch (Exception ignored) {
+                        /* missing covers still allow selection */
+                    }
+                    JSONArray rows = result;
+                    runOnUiThread(
+                            () -> {
+                                if (isDestroyed() || client != library) return;
+                                loading[target] = false;
+                                failed[target] = rows == null;
+                                if (client.expired()) {
+                                    endExpiredSession();
+                                    return;
+                                }
+                                if (rows != null) other[target] = rows;
+                                if (game != target) return;
+                                resetThumbnails();
+                                refresh.run();
+                                if (restorePosition > 0) {
+                                    gallery.setSelection(restorePosition);
+                                    restorePosition = 0;
+                                }
+                            });
+                });
+    }
+
     private void refreshIfStale() {
         if (!opened
                 && reload != null
@@ -633,6 +828,10 @@ public final class LibraryActivity extends Activity {
     private void reloadCatalog(boolean manual) {
         if (library == null || !reload.isEnabled() || io.isShutdown()) return;
         if (manual) syncViewer();
+        if (game > 0) {
+            loadOther(game);
+            return;
+        }
         Library client = library;
         lastCheck = android.os.SystemClock.elapsedRealtime();
         reload.setEnabled(false);
@@ -791,6 +990,7 @@ public final class LibraryActivity extends Activity {
     private final class Card extends LinearLayout {
         private final TextView star, name, subtitle;
         private final ImageView image;
+        private final FrameLayout top;
         private String id;
 
         Card() {
@@ -798,7 +998,7 @@ public final class LibraryActivity extends Activity {
             setOrientation(VERTICAL);
             setBackground(panel(surface));
             setClipToOutline(true);
-            FrameLayout top = new FrameLayout(LibraryActivity.this);
+            top = new FrameLayout(LibraryActivity.this);
             image = new ImageView(LibraryActivity.this);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             top.addView(image, new FrameLayout.LayoutParams(-1, -1));
@@ -832,6 +1032,12 @@ public final class LibraryActivity extends Activity {
 
         void bind(JSONObject item) {
             id = item.optString("id");
+            int width = gallery.getColumnWidth();
+            if (width > 0) top.getLayoutParams().height = Math.round(width * 450f / 640);
+            boolean small = width < dp(154);
+            star.getLayoutParams().width = star.getLayoutParams().height = dp(small ? 38 : 48);
+            star.setTextSize(small ? 19 : 24);
+            name.setTextSize(small ? 13 : 16);
             String character = item.optString("character", "交错画廊");
             name.setText(item.optString("name"));
             String detail =
@@ -849,7 +1055,11 @@ public final class LibraryActivity extends Activity {
                                     : R.string.card_detail,
                             character,
                             detail));
-            setContentDescription(character + " " + name.getText() + "，长按查看角色与缓存");
+            if (game == 1) subtitle.setText(character);
+            if (game == 2)
+                subtitle.setText(character + " · 场景 " + id.replace("bd2/illust_dating", ""));
+            if (item.optBoolean("still")) subtitle.setText(character + " · 静态插画");
+            setContentDescription(name.getText() + " " + subtitle.getText());
             int[] tones = {0xff234456, 0xff42405e, 0xff215055, 0xff593c4c, 0xff263e62};
             image.setBackground(
                     new GradientDrawable(
@@ -1085,7 +1295,10 @@ public final class LibraryActivity extends Activity {
         sizes.clear();
         refresh = null;
         tabs.clear();
-        group = 0;
+        group = game = 0;
+        Arrays.fill(other, null);
+        Arrays.fill(loading, false);
+        Arrays.fill(failed, false);
         opened = false;
         library = null;
         catalog = null;

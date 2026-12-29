@@ -46,6 +46,7 @@ final class MotionStage extends ApplicationAdapter {
 
     Interaction interaction = Interaction.PLAY;
     volatile boolean hints;
+    private long hintFrame;
     boolean paused;
     private boolean remember;
 
@@ -94,6 +95,7 @@ final class MotionStage extends ApplicationAdapter {
             String mode,
             long start) {
         this.owner = owner;
+        hints = mode.equals("play") && library.history().getBoolean("hints", true);
         this.library = library;
         this.io = io;
         this.loader = new RigLoader(owner, library, io);
@@ -122,7 +124,9 @@ final class MotionStage extends ApplicationAdapter {
         private int mask;
         private float startX, startY;
         private boolean consumed, moving, pinched, pending;
-        private long pressedAt;
+        private long pressedAt, lastTap;
+        private float tapX, tapY;
+        private boolean twoTap;
 
         // Wait briefly for the second pointer before picking up a prop, interrupting
         // an intro or starting a drag. A quick tap is committed on release.
@@ -145,6 +149,7 @@ final class MotionStage extends ApplicationAdapter {
 
         void clear() {
             mask = 0;
+            lastTap = 0;
             pending = false;
             if (plan != null) plan.cancel();
         }
@@ -160,6 +165,8 @@ final class MotionStage extends ApplicationAdapter {
                 pending = false;
                 plan.cancel();
                 pinched = true;
+                twoTap = !moving && System.nanoTime() - pressedAt < 220_000_000L;
+                lastTap = 0;
             } else {
                 startX = xs[p];
                 startY = ys[p];
@@ -178,6 +185,7 @@ final class MotionStage extends ApplicationAdapter {
             int w = Gdx.graphics.getWidth(), h = Gdx.graphics.getHeight();
             float unit = current.camera.viewportWidth / w;
             if (mask == 3) {
+                if (Math.hypot(nx - ox, ny - oy) > sx(owner.touchSlop()) * .5f) twoTap = false;
                 if (interaction == Interaction.WATCH) return true;
                 float tx = xs[1 - p], ty = ys[1 - p];
                 float distance = (float) Math.hypot(tx - ox, ty - oy);
@@ -201,9 +209,7 @@ final class MotionStage extends ApplicationAdapter {
                 moving |= Math.hypot(nx - startX, ny - startY) > sx(owner.touchSlop());
                 beginSingle(moving);
                 if (consumed) plan.move(Math.round(nx), Math.round(ny));
-                else if (moving
-                        && (interaction == Interaction.CAMERA
-                                || interaction == Interaction.PLAY && current.view.zoom > 1)) {
+                else if (moving && interaction == Interaction.CAMERA && owner.singleCamera()) {
                     current.view.move(
                             ox - w * .5f, oy - h * .5f, nx - w * .5f, ny - h * .5f, 1, unit);
                     fit(current);
@@ -224,13 +230,28 @@ final class MotionStage extends ApplicationAdapter {
             if (!touchDragged(x, y, p)) return false;
             mask &= ~(1 << p);
             if (!pinched) {
-                if (consumed) plan.up(Math.round(sx(x)), Math.round(sy(y)));
-                else if (!moving
-                        && (paused
-                                || interaction != Interaction.PLAY
-                                || owner.toolsHidden
-                                || !plan.fallback())) owner.toggleTools();
-            }
+                if (consumed) {
+                    plan.up(Math.round(sx(x)), Math.round(sy(y)));
+                    lastTap = 0;
+                } else if (!moving) {
+                    long time = System.nanoTime();
+                    if (owner.landscape()
+                            && time - lastTap < 350_000_000L
+                            && Math.hypot(x - tapX, y - tapY) < owner.touchSlop() * 5) {
+                        owner.toggleTools();
+                        lastTap = 0;
+                    } else if (!paused && interaction == Interaction.PLAY && plan.fallback())
+                        lastTap = 0;
+                    else {
+                        lastTap = time;
+                        tapX = x;
+                        tapY = y;
+                    }
+                }
+            } else if (mask == 0
+                    && twoTap
+                    && System.nanoTime() - pressedAt < 350_000_000L
+                    && owner.landscape()) owner.toggleTools();
             if (mask == 0 && (moving || pinched) && interaction != Interaction.WATCH) {
                 saveCamera();
                 owner.trace("camera zoom=" + current.view.zoom);
@@ -409,6 +430,7 @@ final class MotionStage extends ApplicationAdapter {
         }
         owner.info("");
         plan.resume(old, change);
+        owner.hintAvailable(plan.hasZones());
         fit(current);
         if (cut == null) loading = false;
         String overlay = plan.overlay();
@@ -509,6 +531,7 @@ final class MotionStage extends ApplicationAdapter {
         plan = new TouchPlan(current, owner, this::load);
         audioTimeline = new AudioTimeline(current);
         plan.overlay();
+        owner.hintAvailable(plan.hasZones());
         owner.info("");
     }
 
@@ -599,7 +622,10 @@ final class MotionStage extends ApplicationAdapter {
             drawLens();
             plan.props.draw(batch, shapes);
             if (cut != null && cutTime >= 0) cut.draw(batch);
-            if (hints && !loading) plan.draw(shapes);
+            if (mode.equals("play") && (begin - hintFrame > 35_000_000L || paused)) {
+                hintFrame = begin;
+                owner.updateHints(hints && !loading && !paused && !plan.hasPanel() ? plan : null);
+            }
         }
         long end = System.nanoTime();
         if (!ready) {

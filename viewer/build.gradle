@@ -1,6 +1,10 @@
 plugins { id "com.android.application" }
 
+def cubismSdk = file(System.getenv("CUBISM_SDK") ?: "../../HE-Viewer-iOS/.cubism/CubismSdkForNative-5-r.5")
 android {
+    ndkVersion "27.2.12479018"
+    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
+    sourceSets.main.assets.srcDir "${cubismSdk}/Framework/src/Rendering/OpenGL/Shaders/StandardES"
     namespace "com.hemanager.viewer"
     compileSdk 35
     defaultConfig {
@@ -8,8 +12,15 @@ android {
         if (project.hasProperty("motionQA")) applicationIdSuffix ".qa"
         minSdk 23
         targetSdk 35
-        versionCode 7
-        versionName "0.4.0"
+        versionCode 16
+        versionName "0.7.2"
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+        externalNativeBuild {
+            cmake {
+                arguments "-DCUBISM_SDK=${cubismSdk}", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+                if (project.hasProperty("quickjsDir")) arguments "-DFETCHCONTENT_SOURCE_DIR_QUICKJS=${project.property('quickjsDir')}"
+            }
+        }
     }
     buildTypes {
         release {
@@ -24,4 +35,9 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
-dependencies { implementation project(":motion") }
+dependencies {
+    implementation project(":motion")
+    implementation "com.esotericsoftware.spine:spine-libgdx:4.2.12"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20240303"
+}

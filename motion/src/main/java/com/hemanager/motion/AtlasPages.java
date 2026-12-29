@@ -7,11 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Validate every page before any texture request. A SkeletonRenderer has one blend mode. */
-final class AtlasPages {
-    final List<String> names = new ArrayList<>();
-    boolean pma;
+public final class AtlasPages {
+    public final List<String> names = new ArrayList<>();
+    public boolean pma;
 
-    AtlasPages(Reader reader) throws IOException {
+    public AtlasPages(Reader reader) throws IOException {
         BufferedReader in = new BufferedReader(reader);
         boolean header = false, next = true, marked = false;
         for (String raw; (raw = in.readLine()) != null; ) {

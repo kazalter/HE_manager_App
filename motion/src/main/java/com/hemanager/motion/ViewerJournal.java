@@ -1,11 +1,12 @@
 package com.hemanager.motion;
 
-import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Transport only CrossCore keys. A missing local item is never a delete. */
+import java.util.Map;
+
+/** Legacy CrossCore IDs stay unqualified on disk. A missing local item is never a delete. */
 final class ViewerJournal {
     static final String PREFIX = "crosscore/";
 
@@ -17,26 +18,48 @@ final class ViewerJournal {
             int dot = field.indexOf('.');
             if (dot < 0) continue;
             String id = field.substring(dot + 1);
-            if (!Library.valid(id)) continue;
-            String key = PREFIX + id;
+            String key = Library.valid(id) ? PREFIX + id : interactive(id) ? id : null;
+            if (key == null) continue;
             Object value = snapshot.get(field);
-            if (first && field.startsWith("star.") && Boolean.TRUE.equals(value)
+            if (first
+                    && field.startsWith("star.")
+                    && Boolean.TRUE.equals(value)
                     && !snapshot.containsKey("starAt." + id)) {
                 legacy.put(key);
             } else if (field.startsWith("starAt.") && value instanceof Long at) {
-                edits.put(new JSONObject().put("key", key).put("at", at)
-                        .put("star", Boolean.TRUE.equals(snapshot.get("star." + id))));
-            } else if (field.startsWith("seen.") && value instanceof Long at && at > 0
+                edits.put(
+                        new JSONObject()
+                                .put("key", key)
+                                .put("at", at)
+                                .put("star", Boolean.TRUE.equals(snapshot.get("star." + id))));
+            } else if (field.startsWith("seen.")
+                    && value instanceof Long at
+                    && at > 0
                     && (first || snapshot.containsKey("seenAt." + id))) {
                 String scene = (String) snapshot.get("last." + id);
-                edits.put(new JSONObject().put("key", key).put("at", at).put("seen", true)
-                        .put("scene", Library.valid(scene) ? scene : id));
+                edits.put(
+                        new JSONObject()
+                                .put("key", key)
+                                .put("at", at)
+                                .put("seen", true)
+                                .put(
+                                        "scene",
+                                        interactive(id) ? "" : Library.valid(scene) ? scene : id));
             }
         }
-        return new JSONObject().put("legacy", legacy).put("edits", edits);
+        JSONObject body = new JSONObject().put("legacy", legacy).put("edits", edits);
+        if (snapshot.get("languageAt") instanceof Long at)
+            body.put("language_at", at).put("language", snapshot.get("language"));
+        return body;
+    }
+
+    static boolean interactive(String id) {
+        return (id.startsWith("bd2/") || id.startsWith("azur/"))
+                && Library.valid(id.substring(id.indexOf('/') + 1));
     }
 
     static String local(String key) {
+        if (interactive(key)) return key;
         if (!key.startsWith(PREFIX)) return null;
         String id = key.substring(PREFIX.length());
         return Library.valid(id) ? id : null;
