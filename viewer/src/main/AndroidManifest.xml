@@ -4,6 +4,7 @@
         <package android:name="com.hemanager.mobile.motionqa" />
     </queries>
     <application
+        android:largeHeap="true"
         android:label="HE Viewer"
         android:icon="@drawable/ic_viewer"
         android:usesCleartextTraffic="true"
@@ -11,6 +12,9 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/no_transfer"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".InteractiveActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"/>
         <activity
             android:name=".LibraryActivity"
             android:exported="true"

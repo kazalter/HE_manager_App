@@ -78,11 +78,24 @@ public final class Library {
         }
     }
 
-    void watched(String id, String scene) {
+    public void language(String code) {
+        if (!"ja-JP".equals(code) && !"ko-KR".equals(code)) return;
+        synchronized (JOURNAL) {
+            long stamp =
+                    Math.max(System.currentTimeMillis(), history().getLong("languageAt", 0) + 1);
+            history().edit().putString("language", code).putLong("languageAt", stamp).apply();
+        }
+    }
+
+    public void watched(String id, String scene) {
         synchronized (JOURNAL) {
             long now = System.currentTimeMillis();
-            history().edit().putLong("seen." + id, now).putLong("seenAt." + id, now)
-                    .putString("last." + id, scene).apply();
+            history()
+                    .edit()
+                    .putLong("seen." + id, now)
+                    .putLong("seenAt." + id, now)
+                    .putString("last." + id, scene)
+                    .apply();
         }
     }
 
@@ -90,8 +103,13 @@ public final class Library {
         android.content.SharedPreferences prefs = history();
         java.util.Map<String, ?> snapshot = prefs.getAll();
         JSONObject body = ViewerJournal.batch(snapshot);
-        try (Response response = execute(request("users/me/viewer/sync").post(
-                RequestBody.create(body.toString(), MediaType.get("application/json"))))) {
+        try (Response response =
+                execute(
+                        request("users/me/viewer/sync")
+                                .post(
+                                        RequestBody.create(
+                                                body.toString(),
+                                                MediaType.get("application/json"))))) {
             JSONObject result = new JSONObject(response.body().string());
             JSONObject stars = result.getJSONObject("stars");
             JSONObject seen = result.getJSONObject("history");
@@ -111,21 +129,26 @@ public final class Library {
                     out.putStringSet("viewer.originalStars", backup);
                 }
                 for (String field : snapshot.keySet()) {
-                    if (field.startsWith("star.") || field.startsWith("starAt.")
-                            || field.startsWith("seen.") || field.startsWith("seenAt.")
+                    if (field.startsWith("star.")
+                            || field.startsWith("starAt.")
+                            || field.startsWith("seen.")
+                            || field.startsWith("seenAt.")
                             || field.startsWith("last.")) out.remove(field);
                 }
-                for (java.util.Iterator<String> it = stars.keys(); it.hasNext();) {
+                for (java.util.Iterator<String> it = stars.keys(); it.hasNext(); ) {
                     String id = ViewerJournal.local(it.next());
                     if (id != null) out.putBoolean("star." + id, true);
                 }
-                for (java.util.Iterator<String> it = seen.keys(); it.hasNext();) {
+                for (java.util.Iterator<String> it = seen.keys(); it.hasNext(); ) {
                     String key = it.next(), id = ViewerJournal.local(key);
                     if (id == null) continue;
                     out.putLong("seen." + id, seen.getLong(key));
                     String scene = scenes.optString(key);
                     if (valid(scene)) out.putString("last." + id, scene);
                 }
+                String language = result.optString("language");
+                if ("ja-JP".equals(language) || "ko-KR".equals(language))
+                    out.putString("language", language).remove("languageAt");
                 out.putBoolean("viewer.migrated", true).apply();
                 return true;
             }
@@ -206,9 +229,9 @@ public final class Library {
         return execute(builder, false);
     }
 
-    private Response execute(Request.Builder builder, boolean audio) throws IOException {
+    private Response execute(Request.Builder builder, boolean largeFile) throws IOException {
         okhttp3.Call call = http.newCall(builder.build());
-        if (audio) call.timeout().timeout(5, TimeUnit.MINUTES);
+        if (largeFile) call.timeout().timeout(5, TimeUnit.MINUTES);
         Response r = call.execute();
         if (r.isSuccessful() && r.body() != null) return r;
         r.close();
@@ -232,6 +255,82 @@ public final class Library {
         }
     }
 
+    /** Only decoded paths below the three viewer asset roots may carry this session. */
+    static void checkAsset(String path) throws IOException {
+        if (!(path.startsWith("l2d/models/")
+                || path.equals("bd2/spine/viewer")
+                || path.startsWith("bd2/spine/preview/guest/")
+                || path.startsWith("bd2/spine/preview/guest-subtitles/")
+                || path.startsWith("bd2/spine/preview/guest-audio/")))
+            throw new IOException("资源路径无效");
+        for (String part : path.split("/", -1)) {
+            if (part.isEmpty()
+                    || part.equals(".")
+                    || part.equals("..")
+                    || part.matches("(?s).*[\\\\:%?#\\p{Cntrl}].*"))
+                throw new IOException("资源路径无效");
+        }
+    }
+
+    public String document(String path, int mb) throws Exception {
+        checkAsset(path);
+        try (Response response = execute(request(path));
+                InputStream in = response.body().byteStream()) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) >= 0; ) {
+                if (out.size() + n > (mb << 20)) throw new IOException("配置过大");
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        }
+    }
+
+    public File resource(String path, int mb, String digest) throws Exception {
+        checkAsset(path);
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        sha.update(path.getBytes(StandardCharsets.UTF_8));
+        File folder = new File(cache, ".interactive");
+        if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory())
+            throw new IOException("无法创建缓存");
+        File file = new File(folder, PreviewPack.digest(sha));
+        if (fresh(file) && file.length() <= (mb << 20)) return file;
+        File tmp = File.createTempFile("part", ".tmp", folder);
+        try {
+            sha.reset();
+            try (Response response = execute(request(path), true);
+                    InputStream in = response.body().byteStream();
+                    FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[65536];
+                long size = 0;
+                for (int n; (n = in.read(buf)) >= 0; ) {
+                    if (Thread.currentThread().isInterrupted())
+                        throw new java.io.InterruptedIOException();
+                    if ((size += n) > (mb << 20)) throw new IOException("素材过大");
+                    if (digest != null) sha.update(buf, 0, n);
+                    out.write(buf, 0, n);
+                }
+                if (size == 0 || digest != null && !digest.equals(PreviewPack.digest(sha)))
+                    throw new IOException("素材校验失败");
+            }
+            if (closed || !tmp.renameTo(file)) throw new IOException("无法保存缓存");
+            return file;
+        } finally {
+            tmp.delete();
+        }
+    }
+
+    public String web(String route) {
+        return webAddress(base, route);
+    }
+
+    static String webAddress(HttpUrl server, String route) {
+        // HE Manager exposes the API directly on 8010 and the web frontend on 8011.
+        HttpUrl.Builder url = server.newBuilder();
+        if (server.port() == 8010) url.port(8011);
+        return url.fragment(route).build().toString();
+    }
+
     public JSONArray catalog() throws Exception {
         try (Response r = execute(request(ROOT + "catalog"))) {
             JSONObject result = new JSONObject(r.body().string());
@@ -239,7 +338,8 @@ public final class Library {
             java.util.Map<String, String> next = new java.util.HashMap<>();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
-                if (!dynamic(row)) continue;
+                if (row == null || !row.optBoolean("installed") || !valid(row.optString("id")))
+                    continue;
                 String digest = row.optString("preview");
                 if (digest.matches("[a-f0-9]{64}")) next.put(row.optString("id"), digest);
             }
@@ -344,7 +444,15 @@ public final class Library {
         return revisions.containsKey(id);
     }
 
+    private volatile JSONObject interactiveCovers = new JSONObject();
+
+    public void refreshCovers() throws Exception {
+        interactiveCovers = new JSONObject(document("l2d/models/.he-viewer-covers/index.json", 2));
+    }
+
     public File thumbnail(String id) throws Exception {
+        if (ViewerJournal.interactive(id))
+            return image("interactive", id, interactiveCovers.optString(id), 512 * 1024);
         checkId(id);
         String rev = revisions.get(id);
         if (rev != null) {
@@ -388,7 +496,14 @@ public final class Library {
         File tmp = File.createTempFile("tile", ".tmp", dir);
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            try (Response r = execute(request(ROOT + "previews/" + group + "/" + id));
+            try (Response r =
+                            execute(
+                                    request(
+                                            group.equals("interactive")
+                                                    ? "l2d/models/.he-viewer-covers/"
+                                                            + revision
+                                                            + ".jpg"
+                                                    : ROOT + "previews/" + group + "/" + id));
                     InputStream input = r.body().byteStream();
                     FileOutputStream output = new FileOutputStream(tmp)) {
                 int size = 0;
@@ -402,7 +517,7 @@ public final class Library {
             }
             String actual = PreviewPack.digest(hash);
             if (!revision.equals(actual)) throw new IOException("预览已更新");
-            verifyImage(tmp, group.equals("covers") ? 640 : 2048);
+            verifyImage(tmp, group.equals("backgrounds") ? 2048 : 640);
             if (closed || expired || !tmp.renameTo(path)) throw new IOException("无法保存预览");
             return path;
         } finally {
