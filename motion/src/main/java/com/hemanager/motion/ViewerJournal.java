@@ -44,7 +44,13 @@ final class ViewerJournal {
                                 .put("seen", true)
                                 .put(
                                         "scene",
-                                        interactive(id) ? "" : Library.valid(scene) ? scene : id));
+                                        id.startsWith("bd2-costume/")
+                                                ? ("cutscene".equals(scene)
+                                                        ? "cutscene"
+                                                        : "standing")
+                                                : interactive(id)
+                                                        ? ""
+                                                        : Library.valid(scene) ? scene : id));
             }
         }
         JSONObject body = new JSONObject().put("legacy", legacy).put("edits", edits);
@@ -54,7 +60,7 @@ final class ViewerJournal {
     }
 
     static boolean interactive(String id) {
-        return (id.startsWith("bd2/") || id.startsWith("azur/"))
+        return (id.startsWith("bd2-costume/") || id.startsWith("bd2/") || id.startsWith("azur/"))
                 && Library.valid(id.substring(id.indexOf('/') + 1));
     }
 

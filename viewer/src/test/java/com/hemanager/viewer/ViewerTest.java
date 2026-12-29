@@ -24,6 +24,22 @@ public class ViewerTest {
     }
 
     @Test
+    public void costumeModesShareOneFavoriteAndIgnoreMissingSources() throws Exception {
+        var rows =
+                Games.parse(
+                        2,
+                        "{characters:[{name:'角色',costumes:["
+                            + "{id:'a',name:'晨星',standing:{},cutscene:{}},{id:'a',standing:{}},"
+                            + "{id:'b',standing:{},cutscene:null},{id:'../bad',cutscene:{}}]}]}");
+        assertEquals(3, rows.length());
+        assertEquals("bd2-costume/a", rows.getJSONObject(0).getString("id"));
+        assertEquals("bd2-costume/a", rows.getJSONObject(1).getString("id"));
+        assertEquals(1, rows.getJSONObject(0).getInt("section"));
+        assertEquals(2, rows.getJSONObject(1).getInt("section"));
+        assertTrue(Games.matches(rows.getJSONObject(1), "角色 晨星"));
+    }
+
+    @Test
     public void dragsStartEarlyWithoutChangingTapOrHoldTolerance() {
         assertEquals(2, slop(true, 0), 0);
         assertEquals(2, slop(true, 2), 0);

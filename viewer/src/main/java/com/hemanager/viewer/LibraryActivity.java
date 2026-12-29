@@ -43,7 +43,7 @@ public final class LibraryActivity extends Activity {
     private TextView reload;
     private long lastCheck;
     private final Set<String> fetching = new HashSet<>();
-    private int group, sort, game, automaticColumns, maxColumns;
+    private int group, sort, game, section, automaticColumns, maxColumns;
     private final JSONArray[] other = new JSONArray[3];
     private final boolean[] loading = new boolean[3], failed = new boolean[3];
     private final TextView[] games = new TextView[3];
@@ -81,6 +81,7 @@ public final class LibraryActivity extends Activity {
         out.putString("pendingScene", requestedScene);
         out.putInt("group", group);
         out.putInt("game", game);
+        out.putInt("section", section);
         if (filter != null) out.putString("query", filter.getText().toString());
         if (gallery != null) out.putInt("firstVisible", gallery.getFirstVisiblePosition());
     }
@@ -99,6 +100,7 @@ public final class LibraryActivity extends Activity {
             requestedScene = saved.getString("pendingScene");
             group = saved.getInt("group", 0);
             game = saved.getInt("game", 0);
+            section = saved.getInt("section", 0);
             restorePosition = saved.getInt("firstVisible", 0);
         } else if (OPEN.equals(getIntent().getAction())) {
             String from = getCallingPackage();
@@ -514,6 +516,21 @@ public final class LibraryActivity extends Activity {
             nav.addView(button, new LinearLayout.LayoutParams(0, dp(46), 1));
         }
         page.addView(nav);
+        LinearLayout categories = new LinearLayout(this);
+        for (int i = 0; i < Games.SECTIONS.length; i++) {
+            int target = i;
+            TextView button = label(Games.SECTIONS[i], sw < 390 ? 13 : 15, ink);
+            button.setGravity(Gravity.CENTER);
+            button.setOnClickListener(
+                    v -> {
+                        section = target;
+                        restorePosition = 0;
+                        refresh.run();
+                        gallery.setSelection(0);
+                    });
+            categories.addView(button, new LinearLayout.LayoutParams(0, dp(46), 1));
+        }
+        page.addView(categories);
         syncStatus = label("同步暂停，改动已保存在本机 · 点此重试", 14, 0xfff2c886);
         syncStatus.setGravity(Gravity.CENTER);
         syncStatus.setVisibility(View.GONE);
@@ -608,7 +625,8 @@ public final class LibraryActivity extends Activity {
                     String key = item.optString("id");
                     if (game != 0 || item.optBoolean("still")) {
                         opened = true;
-                        InteractiveActivity.open(this, library, game, item);
+                        if (game == 2 && section != 0) CostumeActivity.open(this, library, item);
+                        else InteractiveActivity.open(this, library, game, item);
                         return;
                     }
                     boolean resume = group == 2 || history.getBoolean("resume", false);
@@ -647,6 +665,13 @@ public final class LibraryActivity extends Activity {
                         games[i].setTextColor(game == i ? accent : dim);
                         games[i].setSelected(game == i);
                     }
+                    categories.setVisibility(game == 2 ? View.VISIBLE : View.GONE);
+                    for (int i = 0; i < categories.getChildCount(); i++) {
+                        TextView button = (TextView) categories.getChildAt(i);
+                        button.setTextColor(section == i ? accent : dim);
+                        button.setBackground(section == i ? panel(0xff1b423f) : null);
+                        button.setSelected(section == i);
+                    }
                     order.setVisibility(game == 0 ? View.VISIBLE : View.GONE);
                     for (int i = 0; i < tabs.size(); i++) {
                         tabs.get(i).setVisibility(game != 0 && i > 2 ? View.GONE : View.VISIBLE);
@@ -664,6 +689,7 @@ public final class LibraryActivity extends Activity {
                                         && (!item.optBoolean("installed")
                                                 || !Library.valid(item.optString("id")))) continue;
                         String id = item.optString("id");
+                        if (game == 2 && item.optInt("section") != section) continue;
                         if (!Games.matches(item, query)) continue;
                         boolean match =
                                 switch (group) {
@@ -700,7 +726,7 @@ public final class LibraryActivity extends Activity {
                                 (a, b) ->
                                         Integer.compare(b.optInt("actions"), a.optInt("actions")));
                     title.setText(
-                            (game == 2 ? "有缘之客" : group == 7 ? "静态插画" : "动态装束")
+                            (game == 2 ? Games.SECTIONS[section] : group == 7 ? "静态插画" : "动态装束")
                                     + "  "
                                     + items.size()
                                     + " 项");
@@ -1033,7 +1059,9 @@ public final class LibraryActivity extends Activity {
         void bind(JSONObject item) {
             id = item.optString("id");
             int width = gallery.getColumnWidth();
-            if (width > 0) top.getLayoutParams().height = Math.round(width * 450f / 640);
+            if (width > 0)
+                top.getLayoutParams().height =
+                        id.startsWith("bd2-costume/") ? width : Math.round(width * 450f / 640);
             boolean small = width < dp(154);
             star.getLayoutParams().width = star.getLayoutParams().height = dp(small ? 38 : 48);
             star.setTextSize(small ? 19 : 24);
@@ -1057,7 +1085,10 @@ public final class LibraryActivity extends Activity {
                             detail));
             if (game == 1) subtitle.setText(character);
             if (game == 2)
-                subtitle.setText(character + " · 场景 " + id.replace("bd2/illust_dating", ""));
+                subtitle.setText(
+                        section == 0
+                                ? character + " · 场景 " + id.replace("bd2/illust_dating", "")
+                                : character);
             if (item.optBoolean("still")) subtitle.setText(character + " · 静态插画");
             setContentDescription(name.getText() + " " + subtitle.getText());
             int[] tones = {0xff234456, 0xff42405e, 0xff215055, 0xff593c4c, 0xff263e62};

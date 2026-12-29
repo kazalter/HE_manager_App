@@ -25,7 +25,7 @@ final class GuestRig {
         boolean binary, pma;
         Map<String, File> pages = new HashMap<>();
 
-        private static File fetch(
+        static File fetch(
                 Library client, String path, int mb, LoadProgress loading, double weight)
                 throws Exception {
             if (loading == null) return client.resource(path, mb, null);
