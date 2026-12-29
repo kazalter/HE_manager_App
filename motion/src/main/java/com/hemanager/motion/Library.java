@@ -259,6 +259,11 @@ public final class Library {
     static void checkAsset(String path) throws IOException {
         if (!(path.startsWith("l2d/models/")
                 || path.equals("bd2/spine/viewer")
+                || path.startsWith("bd2/spine/char/")
+                || path.startsWith("bd2/spine/cutscene/")
+                || path.startsWith("bd2/spine/preview/release/standing/")
+                || path.startsWith("bd2/spine/preview/release/cutscene/")
+                || path.startsWith("bd2/spine/preview/cutscene/")
                 || path.startsWith("bd2/spine/preview/guest/")
                 || path.startsWith("bd2/spine/preview/guest-subtitles/")
                 || path.startsWith("bd2/spine/preview/guest-audio/")))

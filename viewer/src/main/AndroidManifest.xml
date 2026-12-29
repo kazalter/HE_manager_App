@@ -14,6 +14,9 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name="com.hemanager.motion.MotionActivity"
             android:screenOrientation="sensorLandscape"/>
+        <activity android:name=".CostumeActivity" android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"/>
         <activity android:name=".InteractiveActivity" android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"/>

@@ -24,6 +24,12 @@ public class ViewerJournalTest {
         assertFalse(retry.getJSONArray("edits").getJSONObject(0).getBoolean("star"));
         assertEquals("azur/alpha", ViewerJournal.local("azur/alpha"));
         assertNull(ViewerJournal.local("bd2/../alpha"));
+        assertEquals("bd2-costume/001", ViewerJournal.local("bd2-costume/001"));
+        data.clear();
+        data.put("seen.bd2-costume/001", 400L);
+        data.put("last.bd2-costume/001", "cutscene");
+        var edit = ViewerJournal.batch(data).getJSONArray("edits").getJSONObject(0);
+        assertEquals("cutscene", edit.getString("scene"));
         assertEquals("alpha", ViewerJournal.local("crosscore/alpha"));
     }
 

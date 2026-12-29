@@ -13,6 +13,9 @@ import java.util.*;
 
 final class Games {
     static final String[] TITLES = {"交错战线", "碧蓝航线", "棕色尘埃 2"};
+    static final String[] SECTIONS = {"有缘之客", "人物立绘", "人物动画"};
+    static final String[] MODES = {"guest", "standing", "cutscene"};
+
     static final String[] SLUG = {"crosscore", "azur", "bd2"};
 
     static JSONArray load(Library client, int game) throws Exception {
@@ -30,7 +33,25 @@ final class Games {
             JSONArray characters = new JSONObject(data).getJSONArray("characters");
             for (int i = 0; i < characters.length(); i++) {
                 JSONObject row = characters.getJSONObject(i);
-                append(result, seen, game, row.optString("name"), row.optJSONArray("guests"));
+                String role = row.optString("name");
+                append(result, seen, game, role, row.optJSONArray("guests"));
+                JSONArray suits = row.optJSONArray("costumes");
+                for (int j = 0; suits != null && j < suits.length(); j++) {
+                    JSONObject suit = suits.optJSONObject(j);
+                    if (suit == null || !Library.valid(suit.optString("id"))) continue;
+                    String key = "bd2-costume/" + suit.getString("id");
+                    for (int mode = 1; mode < MODES.length; mode++) {
+                        JSONObject source = suit.optJSONObject(MODES[mode]);
+                        if (source == null || !seen.add(MODES[mode] + "/" + key)) continue;
+                        result.put(
+                                new JSONObject()
+                                        .put("id", key)
+                                        .put("section", mode)
+                                        .put("source", source)
+                                        .put("name", suit.optString("name", suit.getString("id")))
+                                        .put("character", role));
+                    }
+                }
             }
         }
         return result;
