@@ -48,10 +48,6 @@ final class Live extends Playback {
         super(owner);
     }
 
-    private byte[] resource(String file) throws Exception {
-        return read(new FileInputStream(client.resource(folder + safe(file), 48, null)));
-    }
-
     // Cubism 5-r.5 requires decimal numbers terminated by a comma or newline.
     static byte[] decimal(String json) {
         StringBuilder out = new StringBuilder(json.length() + 256);
@@ -134,6 +130,7 @@ final class Live extends Playback {
         JSONArray textures = files.getJSONArray("Textures");
         if (textures.length() < 1 || textures.length() > 32 || refs.size() > 1024)
             throw new IOException("模型文件数量无效");
+        loading.configured();
         ExecutorService pool = Executors.newFixedThreadPool(5);
         try {
             Map<String, Future<byte[]>> jobs = new LinkedHashMap<>();
@@ -143,9 +140,13 @@ final class Live extends Playback {
                         id,
                         pool.submit(
                                 () -> {
+                                    var part = loading.part(30.0 / refs.size());
                                     byte[] raw;
                                     try {
-                                        raw = resource(name);
+                                        File file =
+                                                client.resource(
+                                                        folder + safe(name), 48, null, part);
+                                        raw = read(new FileInputStream(file));
                                     } catch (IOException missing) {
                                         if (Arrays.asList(
                                                                 ":controller",
@@ -154,10 +155,13 @@ final class Live extends Playback {
                                                                 ":voices")
                                                         .contains(id)
                                                 && missing.getMessage() != null
-                                                && missing.getMessage().endsWith("404"))
+                                                && missing.getMessage().endsWith("404")) {
+                                            part.finish();
                                             return null;
+                                        }
                                         throw missing;
                                     }
+                                    part.finish();
                                     if (!id.startsWith(":")) return motion(text(raw));
                                     if (id.equals(":physics") || id.equals(":pose"))
                                         return decimal(text(raw));
@@ -166,9 +170,11 @@ final class Live extends Playback {
             }
             long sum = 0;
             for (int i = 0; i < textures.length(); i++) {
-                File page = client.resource(folder + safe(textures.getString(i)), 48, null);
+                var part = loading.part(50.0 / textures.length());
+                File page = client.resource(folder + safe(textures.getString(i)), 48, null, part);
                 if ((sum += pixels(page)) > 64L << 20) throw new IOException("纹理占用超过 256 MiB");
                 pages.add(page);
+                part.finish();
             }
             for (Map.Entry<String, Future<byte[]>> e : jobs.entrySet()) {
                 byte[] value = e.getValue().get();
