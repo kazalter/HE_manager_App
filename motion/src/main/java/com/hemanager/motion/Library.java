@@ -42,10 +42,6 @@ public final class Library {
             java.util.Collections.emptyMap();
     private volatile java.util.Map<String, String> revisions = java.util.Collections.emptyMap();
 
-    interface Progress {
-        void report(String label);
-    }
-
     public static Library restore(Context context) throws Exception {
         JSONObject payload = SessionVault.open(context);
         if (payload == null) return null;
@@ -577,7 +573,7 @@ public final class Library {
         return file(id, name, audio, null);
     }
 
-    private File file(String id, String name, boolean audio, Progress progress) throws Exception {
+    private File file(String id, String name, boolean audio, LoadProgress.Part progress) throws Exception {
         checkId(id);
         if (!validFile(name)) throw new IOException("无效素材名");
         String part = audio ? "voice/" : "";
@@ -585,8 +581,9 @@ public final class Library {
         if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory())
             throw new IOException("无法创建缓存");
         File path = new File(folder, name);
-        if (fresh(path)) return path;
-        return transfer(id, name, audio, progress, part, folder, path);
+        if (!fresh(path)) transfer(id, name, audio, progress, part, folder, path);
+        if (progress != null) progress.finish();
+        return path;
     }
 
     private static boolean fresh(File path) {
@@ -606,11 +603,11 @@ public final class Library {
         return new AudioSource(http, request(ROOT + id + "/files/voice/" + name).build());
     }
 
-    private File transfer(
+    private void transfer(
             String id,
             String name,
             boolean audio,
-            Progress progress,
+            TransferProgress progress,
             String part,
             File folder,
             File path)
@@ -621,7 +618,7 @@ public final class Library {
                     InputStream in = r.body().byteStream();
                     FileOutputStream out = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[65536];
-                long size = 0, last = android.os.SystemClock.elapsedRealtime();
+                long size = 0;
                 long total = r.body().contentLength();
                 for (int n; (n = in.read(buf)) != -1; ) {
                     if ((size += n) > (audio ? 512L : 128L) * 1024 * 1024)
@@ -629,21 +626,11 @@ public final class Library {
                     out.write(buf, 0, n);
                     if (Thread.currentThread().isInterrupted())
                         throw new java.io.InterruptedIOException();
-                    if (progress != null
-                            && android.os.SystemClock.elapsedRealtime() - last >= 250) {
-                        last = android.os.SystemClock.elapsedRealtime();
-                        progress.report(
-                                (name.endsWith("json") ? "骨骼" : "图集")
-                                        + "  "
-                                        + (total > 0
-                                                ? size * 100 / total + "%"
-                                                : size / 1024 + " KiB"));
-                    }
+                    if (progress != null && total > 0) progress.report(size, total);
                 }
                 if (size == 0 || total >= 0 && size != total) throw new IOException("素材下载不完整");
             }
             if (closed || !tmp.renameTo(path)) throw new IOException("无法保存缓存");
-            return path;
         } finally {
             tmp.delete();
         }
@@ -665,20 +652,22 @@ public final class Library {
         }
     }
 
-    Scene load(String id, Progress progress) throws Exception {
+    Scene load(String id, LoadProgress progress) throws Exception {
         checkId(id);
         JSONObject data;
         try (Response r = execute(request(ROOT + id + "/scene"))) {
             data = new JSONObject(r.body().string());
         }
-        File atlas = file(id, "character.atlas", false);
+        progress.configured();
+        File atlas = file(id, "character.atlas", false, progress.part(5));
         AtlasPages pages;
         try (java.io.FileReader in = new java.io.FileReader(atlas)) {
             pages = new AtlasPages(in);
         }
-        for (String page : pages.names) file(id, page, false, progress);
-        Scene scene =
-                new Scene(id, atlas, file(id, "character.json", false, progress), data, pages.pma);
+        File skeleton = file(id, "character.json", false, progress.part(25));
+        for (String page : pages.names)
+            file(id, page, false, progress.part(50.0 / pages.names.size()));
+        Scene scene = new Scene(id, atlas, skeleton, data, pages.pma);
         JSONArray actions = data.optJSONArray("actions");
         for (int i = 0; actions != null && i < actions.length(); i++) {
             JSONObject prop = actions.getJSONObject(i).optJSONObject("object");

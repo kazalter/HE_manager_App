@@ -14,6 +14,28 @@ import java.util.concurrent.ExecutorService;
 
 /** Prepare one scene at a time. The GL thread uploads at most one atlas page per frame. */
 final class RigLoader {
+    // A transition and its target share one percentage, even when one rig is in memory.
+    enum Step {
+        OUTFIT("正在载入装束", 0, 100),
+        SWITCH("正在切换场景", 0, 100),
+        TARGET("正在切换场景", 0, 75),
+        BRIDGE("正在切换场景", 75, 100),
+        LENS("正在载入透镜", 0, 100);
+
+        final String title;
+        final int start, end;
+
+        Step(String title, int start, int end) {
+            this.title = title;
+            this.start = start;
+            this.end = end;
+        }
+
+        String label(int percent) {
+            return title + " · " + (start + (end - start) * percent / 100) + "%";
+        }
+    }
+
     interface Failure {
         void accept(Exception error);
     }
@@ -54,11 +76,13 @@ final class RigLoader {
         final Callback callback;
         final Failure failed;
         final boolean cut;
+        final LoadProgress progress;
         int next;
 
-        Pending(Library.Scene scene, boolean cut, Callback callback, Failure failed)
+        Pending(Library.Scene scene, boolean cut, Callback callback, Failure failed, LoadProgress progress)
                 throws java.io.IOException {
             this.failed = failed;
+            this.progress = progress;
             this.scene = scene;
             this.cut = cut;
             this.callback = callback;
@@ -138,12 +162,12 @@ final class RigLoader {
         recent.clear();
     }
 
-    synchronized void request(String id, boolean cut, Callback callback, Failure failed) {
+    synchronized void request(String id, Step step, Callback callback, Failure failed) {
         if (closed || io.isShutdown()) return;
         int ticket = ++generation;
         if (pendingTask != null) pendingTask.cancel(true);
         pendingTask = null;
-        owner.progress("");
+        boolean cut = step == Step.BRIDGE;
         if (prepared != null) {
             prepared.free();
             prepared = null;
@@ -152,23 +176,25 @@ final class RigLoader {
         if (hit != null) {
             retained -= hit.textureBytes();
             hit.rewind(cut);
+            owner.progress("");
             callback.ready(hit);
             return;
         }
+        owner.progress(step.label(0));
+        LoadProgress progress =
+                new LoadProgress(
+                        percent -> {
+                            synchronized (RigLoader.this) {
+                                if (!closed && generation == ticket)
+                                    owner.progress(step.label(percent));
+                            }
+                        });
         pendingTask =
                 io.submit(
                         () -> {
                             try {
                                 long start = SystemClock.elapsedRealtime();
-                                Library.Scene scene =
-                                        library.load(
-                                                id,
-                                                owner.mode().equals("play")
-                                                        ? label -> {
-                                                            if (!closed && generation == ticket)
-                                                                owner.progress("正在下载 · " + label);
-                                                        }
-                                                        : null);
+                                Library.Scene scene = library.load(id, progress);
                                 if (closed
                                         || ticket != generation
                                         || Thread.currentThread().isInterrupted()) return;
@@ -200,7 +226,8 @@ final class RigLoader {
                                             });
                                     return;
                                 }
-                                Pending next = new Pending(scene, cut, callback, failed);
+                                Pending next = new Pending(scene, cut, callback, failed, progress);
+                                progress.part(5).finish();
                                 long decoded = 0;
                                 for (TextureData data : next.sources)
                                     decoded += 4L * data.getWidth() * data.getHeight();
@@ -258,6 +285,7 @@ final class RigLoader {
                 page.texture = new AtlasTexture(page, p.sources.get(p.next++));
                 page.texture.setFilter(page.minFilter, page.magFilter);
                 page.texture.setWrap(page.uWrap, page.vWrap);
+                p.progress.part(4.0 / p.sources.size()).finish();
                 Log.i("HEMotion", "uploadUs=" + (System.nanoTime() - gl) / 1000);
                 return;
             }

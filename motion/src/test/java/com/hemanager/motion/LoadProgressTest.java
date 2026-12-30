@@ -1,4 +1,4 @@
-package com.hemanager.viewer;
+package com.hemanager.motion;
 
 import static org.junit.Assert.*;
 
@@ -9,6 +9,20 @@ import java.util.Arrays;
 import java.util.List;
 
 public class LoadProgressTest {
+    @Test
+    public void crossCoreKeepsProgressAcrossBridgeAndStartsFreshForStill() {
+        assertEquals("正在切换场景 · 0%", RigLoader.Step.TARGET.label(0));
+        assertEquals(RigLoader.Step.TARGET.label(100), RigLoader.Step.BRIDGE.label(0));
+        assertEquals("正在切换场景 · 99%", RigLoader.Step.BRIDGE.label(99));
+        List<Integer> values = new ArrayList<>();
+        LoadProgress still = new LoadProgress(values::add);
+        var image = still.part(90);
+        image.report(1, 2);
+        image.finish();
+        image.finish();
+        assertEquals(Arrays.asList(45, 90), values);
+    }
+
     @Test
     public void guestCountsCachedAndUnknownLengthPagesOnce() {
         List<Integer> values = new ArrayList<>();

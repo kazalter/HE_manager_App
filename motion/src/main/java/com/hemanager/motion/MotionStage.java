@@ -290,22 +290,24 @@ final class MotionStage extends ApplicationAdapter {
         bodyWait = 0;
         loading = true;
         requested = id;
+        String via = sw == null ? "" : sw.optString("via", "");
+        cutLength = sw == null ? 0 : sw.optInt("ms", 1000) / 1000f;
+        boolean withBridge = !via.isEmpty() && cutLength > 0;
+        RigLoader.Step step = current == null ? RigLoader.Step.OUTFIT : RigLoader.Step.SWITCH;
         loader.request(
                 id,
-                false,
+                withBridge ? RigLoader.Step.TARGET : step,
                 next -> {
                     target = next;
                     fit(target);
                     change = sw;
-                    String via = sw == null ? "" : sw.optString("via", "");
-                    cutLength = sw == null ? 0 : sw.optInt("ms", 1000) / 1000f;
-                    if (via.isEmpty() || cutLength <= 0) {
+                    if (!withBridge) {
                         prepared = true;
                         return;
                     }
                     loader.request(
                             via,
-                            true,
+                            RigLoader.Step.BRIDGE,
                             bridge -> {
                                 cut = bridge;
                                 fit(cut);
@@ -437,7 +439,7 @@ final class MotionStage extends ApplicationAdapter {
         if (!overlay.isEmpty())
             loader.request(
                     overlay,
-                    false,
+                    RigLoader.Step.LENS,
                     layer -> {
                         lens = layer;
                         phone = new PhoneLens(current, plan.lensSlots);
