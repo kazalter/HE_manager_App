@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Matrix4;
 import com.hemanager.motion.Library;
+import com.hemanager.motion.LoadProgress;
 
 import org.json.*;
 
@@ -156,9 +157,11 @@ abstract class Playback {
 
         void prepare() throws Exception {
             if (!Library.valid(key)) throw new IOException();
+            var imageLoad = loading.part(90);
             page =
                     client.resource(
-                            "l2d/models/crosscore/" + key + "/files/character.png", 48, null);
+                            "l2d/models/crosscore/" + key + "/files/character.png", 48, null, imageLoad);
+            imageLoad.finish();
             if (pixels(page) > 64L << 20) throw new IOException("图片过大");
         }
 

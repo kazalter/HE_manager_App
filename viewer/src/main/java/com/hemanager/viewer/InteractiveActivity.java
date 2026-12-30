@@ -118,7 +118,7 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
         caption.setBackground(panel());
         messages.addView(caption);
         frame.addView(messages, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        status = text("正在载入互动场景…", 16);
+        status = text("", 16);
         status.setBackground(panel());
         frame.addView(status, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         resume = text("继续", 17);
@@ -387,7 +387,8 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
                             || failed
                             || isFinishing()
                             || isDestroyed()) return;
-                    status.setText("正在载入互动场景 · " + percent + "%");
+                    String title = game == 0 ? "正在载入立绘" : "正在载入互动场景";
+                    status.setText(title + " · " + percent + "%");
                 });
     }
 
@@ -405,8 +406,7 @@ public final class InteractiveActivity extends AndroidApplication implements Sen
                 game == 1 ? new Live(this) : game == 2 ? new Guest(this) : new Playback.Still(this);
         scene = next;
         status.setVisibility(View.VISIBLE);
-        if (game == 0) status.setText("正在载入互动场景…");
-        else showLoading(next, 0);
+        showLoading(next, 0);
         status.setOnClickListener(null);
         resume.setVisibility(View.GONE);
         progress.setVisibility(View.GONE);

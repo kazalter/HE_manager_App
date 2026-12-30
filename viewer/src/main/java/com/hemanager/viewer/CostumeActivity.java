@@ -11,6 +11,7 @@ import android.widget.*;
 
 import com.hemanager.motion.AtlasPages;
 import com.hemanager.motion.Library;
+import com.hemanager.motion.LoadProgress;
 
 import org.json.JSONObject;
 

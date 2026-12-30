@@ -1,10 +1,8 @@
-package com.hemanager.viewer;
-
-import com.hemanager.motion.Library;
+package com.hemanager.motion;
 
 /** One load attempt. File sizes are only known after each GET, so weight groups by work. */
-final class LoadProgress {
-    interface Listener {
+public final class LoadProgress {
+    public interface Listener {
         void update(int percent);
     }
 
@@ -12,7 +10,7 @@ final class LoadProgress {
     private double completed;
     private int last;
 
-    LoadProgress(Listener listener) {
+    public LoadProgress(Listener listener) {
         this.listener = listener;
     }
 
@@ -26,7 +24,7 @@ final class LoadProgress {
         }
     }
 
-    final class Part implements Library.TransferProgress {
+    public final class Part implements Library.TransferProgress {
         private final double weight;
         private double fraction;
 
@@ -39,7 +37,7 @@ final class LoadProgress {
         }
 
         // Includes cache hits, unknown content length and absent optional files.
-        void finish() {
+        public void finish() {
             update(1);
         }
 
@@ -50,11 +48,11 @@ final class LoadProgress {
         }
     }
 
-    Part part(double weight) {
+    public Part part(double weight) {
         return new Part(weight);
     }
 
-    void configured() {
+    public void configured() {
         advance(10);
     }
 }

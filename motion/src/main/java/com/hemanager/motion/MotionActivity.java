@@ -374,7 +374,7 @@ public class MotionActivity extends AndroidApplication
         frame.addView(
                 status,
                 new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-        info("正在读取装束…");
+        progress("正在载入装束 · 0%");
         if (mode().equals("play")) {
             LinearLayout actions = new LinearLayout(this);
             actions.setBackground(panel(0xd4162030, 24));
